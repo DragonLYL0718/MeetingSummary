@@ -1,0 +1,354 @@
+import 'dart:convert';
+
+import 'package:drift/drift.dart' show Value;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../core/format.dart';
+import '../data/database.dart';
+import '../state/services.dart';
+import 'theme.dart';
+import 'widgets.dart';
+
+/// One recording in a list, selectable for multi-select actions.
+class RecordingRow extends ConsumerWidget {
+  const RecordingRow({
+    super.key,
+    required this.rec,
+    this.selected = false,
+    this.onTap,
+    this.onToggle,
+    this.showProject = false,
+    this.summarized = false,
+    this.menu,
+  });
+
+  final Recording rec;
+  final bool selected;
+  final VoidCallback? onTap;
+  final ValueChanged<bool>? onToggle;
+  final bool showProject;
+  final bool summarized;
+  final List<PopupMenuEntry<String>>? menu;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = context.c;
+    final start = fromMs(rec.startedAt);
+    Project? project;
+    if (showProject && rec.projectId != null) {
+      project = ref.watch(projectsProvider).value?.where((p) => p.id == rec.projectId).firstOrNull;
+    }
+    final meta = [
+      if (project != null) project.name,
+      '${cnDate(start)} ${hm(start)}',
+      duration(rec.durationMs),
+      if (rec.languages.isNotEmpty) _langs(rec.languages),
+    ].join(' · ');
+    final tags = [
+      if (rec.refineStatus == 'running') const Tag('精修中', tone: Tone.amber),
+      if (rec.refineStatus == 'done') const Tag('已精修', tone: Tone.green),
+      if (rec.refineStatus == 'failed') const Tag('精修失败', tone: Tone.red),
+      if (summarized) const Tag('已总结', tone: Tone.blue),
+    ];
+    final r = BorderRadius.circular(14);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Material(
+        color: selected ? c.selected : c.canvas,
+        shape: RoundedRectangleBorder(borderRadius: r, side: BorderSide(color: selected ? Colors.transparent : c.border)),
+        child: InkWell(
+          borderRadius: r,
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(8, 10, 8, 10),
+            child: Row(children: [
+              if (onToggle != null)
+                Checkbox(value: selected, onChanged: (v) => onToggle!(v ?? false))
+              else
+                const SizedBox(width: 8),
+              const SizedBox(width: 4),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(rec.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TStyle.bodyStrong(context)),
+                  const SizedBox(height: 2),
+                  Text(meta, maxLines: 1, overflow: TextOverflow.ellipsis, style: TStyle.caption(context)),
+                  if (!context.isDesktop && tags.isNotEmpty) ...[
+                    const SizedBox(height: 6),
+                    Wrap(spacing: 6, children: tags),
+                  ],
+                ]),
+              ),
+              if (context.isDesktop) ...[
+                const SizedBox(width: 8),
+                Wrap(spacing: 6, children: tags),
+              ],
+              if (menu != null)
+                PopupMenuButton<String>(
+                  icon: Icon(Icons.more_horiz, color: c.text3, size: 20),
+                  itemBuilder: (_) => menu!,
+                  onSelected: (v) => _onMenu(context, ref, v),
+                ),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+
+  static String _langs(String codes) => codes
+      .split(',')
+      .map((l) => l.startsWith('zh') || l.startsWith('cmn') ? '中文' : (l.startsWith('en') ? 'English' : l))
+      .toSet()
+      .join(' / ');
+
+  Future<void> _onMenu(BuildContext context, WidgetRef ref, String v) async {
+    final repo = ref.read(repoProvider);
+    switch (v) {
+      case 'move':
+        final target = await pickProject(context, ref, title: '移动到…');
+        if (target != null) await repo.moveRecordings([rec.id], target.id);
+      case 'rename':
+        final t = await promptText(context, title: '重命名', initial: rec.title);
+        if (t != null && t.trim().isNotEmpty) {
+          await repo.updateRecording(rec.id, RecordingsCompanion(title: Value(t.trim())));
+        }
+      case 'delete':
+        if (await confirm(context, '删除「${rec.title}」？', '转录和本机音频都会删除。')) {
+          await repo.deleteRecording(rec.id);
+        }
+    }
+  }
+}
+
+const recordingMenu = [
+  PopupMenuItem(value: 'rename', child: Text('重命名')),
+  PopupMenuItem(value: 'move', child: Text('移动到…')),
+  PopupMenuItem(value: 'delete', child: Text('删除')),
+];
+
+/// Result of [pickProject]: id null means the unfiled inbox.
+class ProjectChoice {
+  const ProjectChoice(this.id);
+  final String? id;
+}
+
+Future<ProjectChoice?> pickProject(BuildContext context, WidgetRef ref, {String title = '选择项目', String? current}) {
+  return showDialog<ProjectChoice>(
+    context: context,
+    builder: (ctx) {
+      final projects = ref.read(projectsProvider).value ?? const [];
+      final c = ctx.c;
+      Widget item(String? id, String name, Color color) => ListTile(
+        dense: true,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        selected: id == current,
+        selectedTileColor: c.selected,
+        leading: id == null ? Icon(Icons.inbox_outlined, size: 18, color: c.text2) : Dot(color, size: 10),
+        title: Text(name, style: TStyle.body(ctx)),
+        onTap: () => Navigator.pop(ctx, ProjectChoice(id)),
+      );
+      return AlertDialog(
+        title: Text(title, style: TStyle.title(ctx)),
+        content: SizedBox(
+          width: 360,
+          child: ListView(shrinkWrap: true, children: [
+            item(null, '未归档', c.text3),
+            for (final p in projects) item(p.id, p.name, c.project(p.color)),
+            const Divider(),
+            ListTile(
+              dense: true,
+              leading: Icon(Icons.add, size: 18, color: c.brand),
+              title: Text('新建项目', style: TStyle.body(ctx).copyWith(color: c.brand)),
+              onTap: () async {
+                final id = await createProjectDialog(ctx, ref);
+                if (id != null && ctx.mounted) Navigator.pop(ctx, ProjectChoice(id));
+              },
+            ),
+          ]),
+        ),
+      );
+    },
+  );
+}
+
+Future<String?> createProjectDialog(BuildContext context, WidgetRef ref) async {
+  final name = await promptText(context, title: '新建项目', hint: '例如：每周组会');
+  if (name == null || name.trim().isEmpty) return null;
+  final count = ref.read(projectsProvider).value?.length ?? 0;
+  return ref.read(repoProvider).createProject(name.trim(), color: count % 6);
+}
+
+Future<String?> promptText(BuildContext context, {required String title, String initial = '', String? hint, int lines = 1}) {
+  final ctl = TextEditingController(text: initial);
+  return showDialog<String>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: Text(title, style: TStyle.title(ctx)),
+      content: SizedBox(
+        width: 380,
+        child: TextField(
+          controller: ctl,
+          autofocus: true,
+          minLines: lines,
+          maxLines: lines,
+          decoration: InputDecoration(hintText: hint),
+          onSubmitted: lines == 1 ? (v) => Navigator.pop(ctx, v) : null,
+        ),
+      ),
+      actions: [
+        Btn('取消', kind: BtnKind.ghost, onPressed: () => Navigator.pop(ctx)),
+        Btn('确定', kind: BtnKind.primary, onPressed: () => Navigator.pop(ctx, ctl.text)),
+      ],
+    ),
+  );
+}
+
+Future<bool> confirm(BuildContext context, String title, String body, {String ok = '删除'}) async {
+  final r = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: Text(title, style: TStyle.title(ctx)),
+      content: Text(body, style: TStyle.body(ctx)),
+      actions: [
+        Btn('取消', kind: BtnKind.ghost, onPressed: () => Navigator.pop(ctx, false)),
+        Btn(ok, kind: BtnKind.record, onPressed: () => Navigator.pop(ctx, true)),
+      ],
+    ),
+  );
+  return r ?? false;
+}
+
+/// Ids of recordings already used by a summary.
+Set<String> summarizedIds(List<Summary> summaries) {
+  final out = <String>{};
+  for (final s in summaries) {
+    try {
+      out.addAll((jsonDecode(s.recordingIds) as List).cast<String>());
+    } catch (_) {}
+  }
+  return out;
+}
+
+final allSummariesProvider = StreamProvider<List<Summary>>((ref) => ref.watch(repoProvider).watchSummaries());
+
+/// Pushes a page in the current content navigator.
+Future<T?> openPage<T>(BuildContext context, Widget page) =>
+    Navigator.of(context).push<T>(MaterialPageRoute(builder: (_) => page));
+
+/// Standard scrollable page body with the design's paddings.
+class PageBody extends StatelessWidget {
+  const PageBody({super.key, required this.children, this.maxWidth = 1100, this.bottom = 32});
+  final List<Widget> children;
+  final double maxWidth;
+  final double bottom;
+
+  @override
+  Widget build(BuildContext context) {
+    final desktop = context.isDesktop;
+    return ListView(
+      padding: EdgeInsets.fromLTRB(desktop ? 40 : 20, desktop ? 36 : 12, desktop ? 40 : 20, bottom),
+      children: [
+        Align(
+          alignment: Alignment.topLeft,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: maxWidth),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Kicker + big title + trailing actions.
+class PageHeader extends StatelessWidget {
+  const PageHeader({super.key, required this.kicker, required this.title, this.subtitle, this.actions = const [], this.back = false});
+  final String kicker;
+  final String title;
+  final String? subtitle;
+  final List<Widget> actions;
+  final bool back;
+
+  @override
+  Widget build(BuildContext context) {
+    final desktop = context.isDesktop;
+    final iconActions = actions.isNotEmpty && actions.every((a) => a is CircleIconBtn);
+    final head = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      if (back && Navigator.of(context).canPop())
+        Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: CircleIconBtn(Icons.arrow_back, size: 34, onPressed: () => Navigator.of(context).maybePop()),
+        ),
+      Kicker(kicker),
+      const SizedBox(height: 8),
+      Text(title, style: TStyle.display(context)),
+      if (subtitle != null) ...[const SizedBox(height: 6), Text(subtitle!, style: TStyle.caption(context).copyWith(fontSize: 14))],
+    ]);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 24),
+      child: desktop || iconActions
+          ? Row(crossAxisAlignment: desktop ? CrossAxisAlignment.end : CrossAxisAlignment.start, children: [
+              Expanded(child: head),
+              Wrap(spacing: 8, runSpacing: 8, children: actions),
+            ])
+          : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              head,
+              if (actions.isNotEmpty) ...[const SizedBox(height: 14), Wrap(spacing: 8, runSpacing: 8, children: actions)],
+            ]),
+    );
+  }
+}
+
+/// Page wrapper: transparent over the desktop ambient background, full screen on phones.
+class PageFrame extends StatelessWidget {
+  const PageFrame({super.key, required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => context.isDesktop
+      ? Material(type: MaterialType.transparency, child: child)
+      : Scaffold(
+          backgroundColor: context.c.page,
+          body: Ambient(child: SafeArea(bottom: false, child: child)),
+        );
+}
+
+/// Open action items in a compact list with a done checkbox.
+class TodoTile extends ConsumerWidget {
+  const TodoTile(this.item, {super.key, this.showProject = true});
+  final ActionItem item;
+  final bool showProject;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = context.c;
+    final project = showProject && item.projectId != null
+        ? ref.watch(projectsProvider).value?.where((p) => p.id == item.projectId).firstOrNull
+        : null;
+    final meta = [item.owner, ?project?.name, item.due].where((s) => s.isNotEmpty).join(' · ');
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Checkbox(
+          value: item.done,
+          onChanged: (v) => ref.read(repoProvider).updateActionItem(item.id, ActionItemsCompanion(done: Value(v ?? false))),
+        ),
+        const SizedBox(width: 4),
+        Expanded(
+          child: Padding(
+            padding: const EdgeInsets.only(top: 9),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(item.body,
+                  style: TStyle.body(context).copyWith(
+                    decoration: item.done ? TextDecoration.lineThrough : null,
+                    color: item.done ? c.text3 : c.text1,
+                  )),
+              if (meta.isNotEmpty) Text(meta, style: TStyle.caption(context)),
+            ]),
+          ),
+        ),
+      ]),
+    );
+  }
+}

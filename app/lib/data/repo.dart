@@ -1,0 +1,239 @@
+import 'dart:io';
+
+import 'package:drift/drift.dart';
+import 'package:uuid/uuid.dart';
+
+import '../core/memory.dart';
+import 'database.dart';
+
+const _uuid = Uuid();
+String newId() => _uuid.v4();
+int nowMs() => DateTime.now().millisecondsSinceEpoch;
+
+/// All reads and writes go through here so every write bumps updatedAt and dirty.
+class Repo {
+  Repo(this.db);
+  final AppDatabase db;
+
+  // ---------- projects ----------
+
+  Stream<List<Project>> watchProjects() => (db.select(db.projects)
+        ..where((p) => p.deleted.equals(false) & p.archived.equals(false))
+        ..orderBy([(p) => OrderingTerm.asc(p.createdAt)]))
+      .watch();
+
+  Stream<Project?> watchProject(String id) =>
+      (db.select(db.projects)..where((p) => p.id.equals(id))).watchSingleOrNull();
+
+  Future<Project?> project(String id) =>
+      (db.select(db.projects)..where((p) => p.id.equals(id))).getSingleOrNull();
+
+  Future<String> createProject(String name, {int color = 0, String description = ''}) async {
+    final id = newId();
+    final t = nowMs();
+    await db.transaction(() async {
+      await db.into(db.projects).insert(ProjectsCompanion.insert(
+        id: id,
+        name: name,
+        color: Value(color),
+        description: Value(description),
+        createdAt: t,
+        updatedAt: t,
+      ));
+      await addMemoryRevision(id, defaultMemory, 'template');
+    });
+    return id;
+  }
+
+  Future<void> updateProject(String id, ProjectsCompanion c) =>
+      (db.update(db.projects)..where((p) => p.id.equals(id)))
+          .write(c.copyWith(updatedAt: Value(nowMs()), dirty: const Value(true)));
+
+  /// Deleting a project keeps its recordings: they move to the unfiled inbox.
+  Future<void> deleteProject(String id) async {
+    await db.transaction(() async {
+      final recs = await (db.select(db.recordings)..where((r) => r.projectId.equals(id))).get();
+      await moveRecordings(recs.map((r) => r.id).toList(), null);
+      await updateProject(id, const ProjectsCompanion(deleted: Value(true)));
+    });
+  }
+
+  // ---------- memory ----------
+
+  Stream<List<MemoryRevision>> watchMemory(String projectId) => (db.select(db.memoryRevisions)
+        ..where((m) => m.projectId.equals(projectId) & m.deleted.equals(false))
+        ..orderBy([(m) => OrderingTerm.desc(m.createdAt)]))
+      .watch();
+
+  Future<String> currentMemory(String projectId) async {
+    final row = await (db.select(db.memoryRevisions)
+          ..where((m) => m.projectId.equals(projectId) & m.deleted.equals(false))
+          ..orderBy([(m) => OrderingTerm.desc(m.createdAt)])
+          ..limit(1))
+        .getSingleOrNull();
+    return row?.content ?? defaultMemory;
+  }
+
+  Future<void> addMemoryRevision(String projectId, String content, String source) async {
+    final t = nowMs();
+    await db.into(db.memoryRevisions).insert(MemoryRevisionsCompanion.insert(
+      id: newId(),
+      projectId: projectId,
+      content: content,
+      source: Value(source),
+      createdAt: t,
+      updatedAt: t,
+    ));
+  }
+
+  // ---------- recordings ----------
+
+  Stream<List<Recording>> watchRecordings({String? projectId, bool unfiled = false, int? limit}) {
+    final q = db.select(db.recordings)
+      ..where((r) {
+        var cond = r.deleted.equals(false) & r.endedAt.isNotNull();
+        if (projectId != null) cond = cond & r.projectId.equals(projectId);
+        if (unfiled) cond = cond & r.projectId.isNull();
+        return cond;
+      })
+      ..orderBy([(r) => OrderingTerm.desc(r.startedAt)]);
+    if (limit != null) q.limit(limit);
+    return q.watch();
+  }
+
+  Stream<Recording?> watchRecording(String id) =>
+      (db.select(db.recordings)..where((r) => r.id.equals(id))).watchSingleOrNull();
+
+  Future<Recording?> recording(String id) =>
+      (db.select(db.recordings)..where((r) => r.id.equals(id))).getSingleOrNull();
+
+  Future<List<Recording>> recordingsByIds(List<String> ids) =>
+      (db.select(db.recordings)
+            ..where((r) => r.id.isIn(ids))
+            ..orderBy([(r) => OrderingTerm.asc(r.startedAt)]))
+          .get();
+
+  Future<void> insertRecording(RecordingsCompanion c) => db.into(db.recordings).insert(c);
+
+  Future<void> updateRecording(String id, RecordingsCompanion c) =>
+      (db.update(db.recordings)..where((r) => r.id.equals(id)))
+          .write(c.copyWith(updatedAt: Value(nowMs()), dirty: const Value(true)));
+
+  Future<void> moveRecordings(List<String> ids, String? projectId) async {
+    for (final id in ids) {
+      await updateRecording(id, RecordingsCompanion(projectId: Value(projectId)));
+    }
+  }
+
+  Future<void> deleteRecording(String id) async {
+    final rec = await recording(id);
+    await deleteAudio(rec);
+    await updateRecording(id, const RecordingsCompanion(deleted: Value(true)));
+  }
+
+  Future<void> deleteAudio(Recording? rec) async {
+    if (rec?.audioPath == null) return;
+    final f = File(rec!.audioPath!);
+    if (await f.exists()) await f.delete();
+    await updateRecording(rec.id, const RecordingsCompanion(
+      audioPath: Value(null),
+      audioStatus: Value('deleted'),
+    ));
+  }
+
+  /// Recordings whose app session ended mid-recording (crash, force quit).
+  Future<List<Recording>> unfinishedRecordings() =>
+      (db.select(db.recordings)..where((r) => r.endedAt.isNull() & r.deleted.equals(false))).get();
+
+  // ---------- transcripts ----------
+
+  Stream<List<Transcript>> watchTranscripts(String recordingId) => (db.select(db.transcripts)
+        ..where((t) => t.recordingId.equals(recordingId) & t.deleted.equals(false))
+        ..orderBy([(t) => OrderingTerm.desc(t.createdAt)]))
+      .watch();
+
+  /// The best transcript of a recording: refined if there is one.
+  Future<Transcript?> bestTranscript(String recordingId) async {
+    final all = await (db.select(db.transcripts)
+          ..where((t) => t.recordingId.equals(recordingId) & t.deleted.equals(false)))
+        .get();
+    if (all.isEmpty) return null;
+    return all.firstWhere((t) => t.kind == 'refined', orElse: () => all.first);
+  }
+
+  Future<void> saveTranscript({
+    required String id,
+    required String recordingId,
+    required String kind,
+    required String model,
+    required String segments,
+    required String plainText,
+  }) async {
+    final t = nowMs();
+    await db.into(db.transcripts).insertOnConflictUpdate(TranscriptsCompanion.insert(
+      id: id,
+      recordingId: recordingId,
+      kind: kind,
+      model: Value(model),
+      segments: Value(segments),
+      plainText: Value(plainText),
+      createdAt: t,
+      updatedAt: t,
+    ));
+  }
+
+  Future<void> updateTranscript(String id, TranscriptsCompanion c) =>
+      (db.update(db.transcripts)..where((t) => t.id.equals(id)))
+          .write(c.copyWith(updatedAt: Value(nowMs()), dirty: const Value(true)));
+
+  // ---------- summaries ----------
+
+  Stream<List<Summary>> watchSummaries({String? projectId, int? limit}) {
+    final q = db.select(db.summaries)
+      ..where((s) {
+        var cond = s.deleted.equals(false);
+        if (projectId != null) cond = cond & s.projectId.equals(projectId);
+        return cond;
+      })
+      ..orderBy([(s) => OrderingTerm.desc(s.createdAt)]);
+    if (limit != null) q.limit(limit);
+    return q.watch();
+  }
+
+  Stream<Summary?> watchSummary(String id) =>
+      (db.select(db.summaries)..where((s) => s.id.equals(id))).watchSingleOrNull();
+
+  Future<void> insertSummary(SummariesCompanion c) => db.into(db.summaries).insert(c);
+
+  Future<void> updateSummary(String id, SummariesCompanion c) =>
+      (db.update(db.summaries)..where((s) => s.id.equals(id)))
+          .write(c.copyWith(updatedAt: Value(nowMs()), dirty: const Value(true)));
+
+  // ---------- action items ----------
+
+  Stream<List<ActionItem>> watchActionItems({String? projectId, String? summaryId, bool openOnly = false}) =>
+      (db.select(db.actionItems)
+            ..where((a) {
+              var cond = a.deleted.equals(false);
+              if (projectId != null) cond = cond & a.projectId.equals(projectId);
+              if (summaryId != null) cond = cond & a.summaryId.equals(summaryId);
+              if (openOnly) cond = cond & a.done.equals(false);
+              return cond;
+            })
+            ..orderBy([(a) => OrderingTerm.asc(a.done), (a) => OrderingTerm.asc(a.createdAt)]))
+          .watch();
+
+  Future<void> insertActionItem(ActionItemsCompanion c) => db.into(db.actionItems).insert(c);
+
+  Future<void> updateActionItem(String id, ActionItemsCompanion c) =>
+      (db.update(db.actionItems)..where((a) => a.id.equals(id)))
+          .write(c.copyWith(updatedAt: Value(nowMs()), dirty: const Value(true)));
+
+  // ---------- local key/value ----------
+
+  Future<String?> kv(String key) async =>
+      (await (db.select(db.localKv)..where((k) => k.key.equals(key))).getSingleOrNull())?.value;
+
+  Future<void> setKv(String key, String value) =>
+      db.into(db.localKv).insertOnConflictUpdate(LocalKvCompanion.insert(key: key, value: value));
+}

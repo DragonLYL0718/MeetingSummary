@@ -1,0 +1,151 @@
+import 'package:drift/drift.dart';
+import 'package:drift_flutter/drift_flutter.dart';
+
+part 'database.g.dart';
+
+// Every synced table carries updatedAt (ms since epoch, last-writer-wins),
+// a soft-delete flag and a local dirty flag that the sync engine clears.
+
+class Projects extends Table {
+  TextColumn get id => text()();
+  TextColumn get name => text()();
+  TextColumn get description => text().withDefault(const Constant(''))();
+  IntColumn get color => integer().withDefault(const Constant(0))();
+  TextColumn get summaryPrompt => text().withDefault(const Constant(''))();
+  TextColumn get template => text().withDefault(const Constant('meeting'))();
+  TextColumn get languageCodes => text().withDefault(const Constant(''))();
+  TextColumn get translateTo => text().nullable()();
+  TextColumn get audioPolicy => text().nullable()();
+  TextColumn get vocabulary => text().withDefault(const Constant(''))();
+  TextColumn get speakers => text().withDefault(const Constant('{}'))();
+  BoolColumn get archived => boolean().withDefault(const Constant(false))();
+  IntColumn get createdAt => integer()();
+  IntColumn get updatedAt => integer()();
+  BoolColumn get deleted => boolean().withDefault(const Constant(false))();
+  BoolColumn get dirty => boolean().withDefault(const Constant(true))();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+class MemoryRevisions extends Table {
+  TextColumn get id => text()();
+  TextColumn get projectId => text()();
+  TextColumn get content => text()();
+  TextColumn get source => text().withDefault(const Constant('user'))();
+  IntColumn get createdAt => integer()();
+  IntColumn get updatedAt => integer()();
+  BoolColumn get deleted => boolean().withDefault(const Constant(false))();
+  BoolColumn get dirty => boolean().withDefault(const Constant(true))();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+class Recordings extends Table {
+  TextColumn get id => text()();
+  TextColumn get projectId => text().nullable()();
+  TextColumn get title => text()();
+  IntColumn get startedAt => integer()();
+  IntColumn get endedAt => integer().nullable()();
+  IntColumn get durationMs => integer().withDefault(const Constant(0))();
+  TextColumn get device => text().withDefault(const Constant(''))();
+  // Local file path; never synced.
+  TextColumn get audioPath => text().nullable()();
+  // local | deleted | none
+  TextColumn get audioStatus => text().withDefault(const Constant('local'))();
+  TextColumn get languages => text().withDefault(const Constant(''))();
+  TextColumn get marks => text().withDefault(const Constant('[]'))();
+  // none | running | done | failed
+  TextColumn get refineStatus => text().withDefault(const Constant('none'))();
+  IntColumn get createdAt => integer()();
+  IntColumn get updatedAt => integer()();
+  BoolColumn get deleted => boolean().withDefault(const Constant(false))();
+  BoolColumn get dirty => boolean().withDefault(const Constant(true))();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+class Transcripts extends Table {
+  TextColumn get id => text()();
+  TextColumn get recordingId => text()();
+  // live | refined
+  TextColumn get kind => text()();
+  TextColumn get model => text().withDefault(const Constant(''))();
+  // JSON list of Segment.
+  TextColumn get segments => text().withDefault(const Constant('[]'))();
+  TextColumn get plainText => text().withDefault(const Constant(''))();
+  IntColumn get createdAt => integer()();
+  IntColumn get updatedAt => integer()();
+  BoolColumn get deleted => boolean().withDefault(const Constant(false))();
+  BoolColumn get dirty => boolean().withDefault(const Constant(true))();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+class Summaries extends Table {
+  TextColumn get id => text()();
+  TextColumn get projectId => text().nullable()();
+  TextColumn get recordingIds => text().withDefault(const Constant('[]'))();
+  TextColumn get title => text()();
+  // JSON SummaryContent.
+  TextColumn get content => text().withDefault(const Constant('{}'))();
+  TextColumn get model => text().withDefault(const Constant(''))();
+  TextColumn get prompt => text().withDefault(const Constant(''))();
+  // JSON list of MemorySuggestion (with status).
+  TextColumn get suggestions => text().withDefault(const Constant('[]'))();
+  IntColumn get createdAt => integer()();
+  IntColumn get updatedAt => integer()();
+  BoolColumn get deleted => boolean().withDefault(const Constant(false))();
+  BoolColumn get dirty => boolean().withDefault(const Constant(true))();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+class ActionItems extends Table {
+  TextColumn get id => text()();
+  TextColumn get projectId => text().nullable()();
+  TextColumn get summaryId => text().nullable()();
+  TextColumn get body => text()();
+  TextColumn get owner => text().withDefault(const Constant(''))();
+  TextColumn get due => text().withDefault(const Constant(''))();
+  BoolColumn get done => boolean().withDefault(const Constant(false))();
+  IntColumn get createdAt => integer()();
+  IntColumn get updatedAt => integer()();
+  BoolColumn get deleted => boolean().withDefault(const Constant(false))();
+  BoolColumn get dirty => boolean().withDefault(const Constant(true))();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+// Device-local key/value store (sync cursors, preferences). Never synced.
+class LocalKv extends Table {
+  TextColumn get key => text()();
+  TextColumn get value => text()();
+
+  @override
+  Set<Column> get primaryKey => {key};
+}
+
+@DriftDatabase(
+  tables: [
+    Projects,
+    MemoryRevisions,
+    Recordings,
+    Transcripts,
+    Summaries,
+    ActionItems,
+    LocalKv,
+  ],
+)
+class AppDatabase extends _$AppDatabase {
+  AppDatabase([QueryExecutor? executor])
+    : super(executor ?? driftDatabase(name: 'meeting_summary'));
+
+  @override
+  int get schemaVersion => 1;
+}
