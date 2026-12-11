@@ -1,0 +1,509 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>会议摘要应用架构方案</title>
+<meta name="claude:search" content="一份以项目为核心的跨平台会议录音、实时转录、翻译与 AI 总结应用的架构方案。页面用地铁线路图展示从录音到总结再到项目记忆的流程，并比较转录服务、客户端框架和同步后端，列出数据模型、Prompt 设计、各端页面清单、产品建议和路线图。类似技术方案书或架构决策记录。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&family=Noto+Sans+SC:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#0e1116);--ink:light-dark(#111318,#e9ebef);--mute:light-dark(#555b66,#a3a9b4);
+--rule:light-dark(#e3e5e9,#262b33);--panel:light-dark(#f4f5f7,#161a21);
+--red:#e6261f;--blue:light-dark(#0a5cff,#4f8dff);--amber:#ffb400;--green:#00a05a;
+--line-blue:#0a5cff}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.65 Figtree,"Noto Sans SC","PingFang SC","Microsoft YaHei",system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1240px;margin:0 auto}
+.text{max-width:72ch}
+h1{font-size:clamp(32px,5vw,52px);line-height:1.08;font-weight:800;margin:0 0 14px}
+h2{font-size:clamp(24px,3vw,32px);line-height:1.15;font-weight:800;margin:0 0 14px}
+h3{font-size:19px;line-height:1.3;font-weight:800;margin:26px 0 8px}
+p{margin:0 0 12px}
+.meta{color:var(--mute);font-size:14px;margin-bottom:18px}
+.lead{font-size:18px;max-width:70ch}
+a{color:var(--blue)}
+section{border-top:1px solid var(--rule)}
+.scroll,pre{overflow-x:auto}
+.metro svg{display:block;width:100%;min-width:760px;height:auto}
+.metro text{fill:currentColor;font-family:Figtree,"Noto Sans SC",sans-serif}
+.metro .nm{font-size:18px;font-weight:800}
+.metro .sb{font-size:13px;fill:var(--mute)}
+.metro .st{fill:var(--bg);stroke:var(--ink);stroke-width:5}
+figure{margin:18px 0 0}
+figcaption{color:var(--mute);font-size:14px;margin-top:8px;max-width:80ch}
+nav.toc{position:static;background:var(--bg);border-block:1px solid var(--rule);padding:10px max(5vw,16px);display:flex;gap:6px 18px;flex-wrap:wrap;font-size:15px}
+nav.toc a{text-decoration:none;color:var(--ink);padding:6px 0;font-weight:600}
+nav.toc a:hover{color:var(--blue)}
+@media(min-width:900px){nav.toc{position:sticky;top:0;z-index:5}}
+.dec{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:14px;margin-top:18px}
+.dec div{background:var(--panel);border-radius:10px;padding:16px 18px}
+.dec b{display:block;font-size:17px;margin-bottom:4px}
+.dec .rec{color:var(--red);font-weight:800}
+.kicker{display:inline-block;font-weight:800;color:var(--red)}
+table{border-collapse:collapse;width:100%;font-size:15px;margin:12px 0 6px}
+th,td{text-align:left;vertical-align:top;padding:9px 10px;border-bottom:1px solid var(--rule)}
+th{font-weight:800;background:var(--panel)}
+td:first-child{font-weight:600}
+tr.pick td{background:color-mix(in srgb,var(--red) 8%,transparent)}
+.bars{margin:14px 0 4px;display:grid;gap:8px}
+.bar{display:grid;grid-template-columns:minmax(0,15em) minmax(0,1fr) 5.5em;gap:10px;align-items:center;font-size:15px}
+.bar i{display:block;height:18px;border-radius:9px;background:var(--line-blue)}
+.bar.hi i{background:var(--red)}
+.bar span:last-child{font-variant-numeric:tabular-nums;font-weight:600}
+@media(max-width:600px){.bar{grid-template-columns:minmax(0,1fr) 4.8em}.bar i{grid-column:1/-1;grid-row:2}}
+.steps{list-style:none;padding:0;margin:14px 0;counter-reset:s;display:grid;gap:10px}
+.steps li{counter-increment:s;display:grid;grid-template-columns:34px minmax(0,1fr);gap:12px;align-items:start}
+.steps li::before{content:counter(s);width:30px;height:30px;border-radius:50%;background:var(--ink);color:var(--bg);display:grid;place-items:center;font-weight:800;font-size:14px}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:10px 40px}
+pre{background:var(--panel);border-radius:10px;padding:16px;font:13.5px/1.6 ui-monospace,SFMono-Regular,Menlo,Consolas,"Noto Sans SC",monospace;margin:8px 0 0;white-space:pre}
+.codehead{display:flex;justify-content:space-between;align-items:center;margin-top:18px;gap:12px}
+button{font:inherit;font-weight:600;min-height:44px;padding:0 18px;border-radius:22px;border:1.5px solid var(--ink);background:var(--bg);color:var(--ink);cursor:pointer}
+button:focus-visible,a:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+ul.tight{padding-left:20px;margin:6px 0 12px}ul.tight li{margin:4px 0}
+.pri{display:grid;gap:12px;margin-top:12px}
+.pri div{display:grid;grid-template-columns:5.5em minmax(0,1fr);gap:12px;padding:12px 0;border-bottom:1px solid var(--rule)}
+.pri b.t{font-weight:800}
+.tag{font-size:13px;font-weight:800;border-radius:6px;padding:2px 8px;justify-self:start;align-self:start;color:#fff}
+.t1{background:var(--red)}.t2{background:var(--line-blue)}.t3{background:#6b7280}
+.road{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:0;margin-top:16px}
+.road div{border-top:8px solid var(--amber);padding:14px 16px 6px 0}
+.road div:nth-child(1){border-color:var(--red)}.road div:nth-child(2){border-color:var(--line-blue)}.road div:nth-child(3){border-color:var(--amber)}.road div:nth-child(4){border-color:var(--green)}.road div:nth-child(5){border-color:#6b7280}
+.road b{display:block;font-size:17px}
+.note{color:var(--mute);font-size:14px}
+footer{color:var(--mute);font-size:14px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--rule)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute);font-weight:600}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<header class="band"><div class="wrap">
+<h1>会议摘要应用：架构方案</h1>
+<p class="meta">草案，2026 年 12 月 11 日。价格和模型名都在当天从官方页面核实过。请先看完「需要你决定的 5 件事」，确认后再进入 Figma 设计和开发。</p>
+<p class="lead"><span class="kicker">结论：</span>用 Flutter 写一套代码，覆盖 Windows、macOS、安卓和网页。每台设备先把数据存在本机 SQLite 里，再通过 Supabase 在多端同步。实时转录默认用 Gemini Transcribe Live 1：它在 Gemini API 免费层里不收费，能自动识别 88 种语言，也能处理中英混说。停止录音后，再用 Gemini Transcribe 1 精修一遍，补上说话人和时间戳。总结和翻译也走 Gemini，所有 API key 都由用户在设置里自己填。</p>
+
+<figure class="metro">
+<div class="scroll">
+<svg viewBox="0 0 980 360" role="img" aria-label="流程线路图：录音、实时转录、实时翻译、保存，然后精修、总结、更新记忆，记忆再回到下一次总结；保存后的数据经 Supabase 同步到 Windows、macOS、安卓和网页。">
+<path d="M70 140H475" stroke="#e6261f" stroke-width="14" stroke-linecap="round" fill="none"/>
+<path d="M475 140H755" stroke="#0a5cff" stroke-width="14" stroke-linecap="round" fill="none"/>
+<path d="M755 140H895V240H790L755 205V150" stroke="#00a05a" stroke-width="14" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+<path d="M475 140V285" stroke="#ffb400" stroke-width="14" stroke-linecap="round" fill="none"/>
+<path d="M200 285H720" stroke="#ffb400" stroke-width="14" stroke-linecap="round" fill="none"/>
+<g>
+<circle class="st" cx="70" cy="140" r="12"/><circle class="st" cx="205" cy="140" r="12"/><circle class="st" cx="340" cy="140" r="12"/>
+<circle class="st" cx="475" cy="140" r="12"/><circle class="st" cx="615" cy="140" r="12"/><circle class="st" cx="755" cy="140" r="12"/><circle class="st" cx="895" cy="140" r="12"/>
+<circle class="st" cx="200" cy="285" r="10"/><circle class="st" cx="330" cy="285" r="10"/><rect class="st" x="447" y="271" width="56" height="28" rx="14"/><circle class="st" cx="610" cy="285" r="10"/><circle class="st" cx="720" cy="285" r="10"/>
+</g>
+<g text-anchor="middle">
+<text class="nm" x="70" y="62">录音</text><text class="sb" x="70" y="84">麦克风</text><text class="sb" x="70" y="102">桌面端可录系统声音</text>
+<text class="nm" x="205" y="62">实时转录</text><text class="sb" x="205" y="84">Gemini Live</text><text class="sb" x="205" y="102">自动识别语言</text>
+<text class="nm" x="340" y="62">实时翻译</text><text class="sb" x="340" y="84">可选</text><text class="sb" x="340" y="102">逐句显示译文</text>
+<text class="nm" x="475" y="62">保存</text><text class="sb" x="475" y="84">选择项目</text><text class="sb" x="475" y="102">先存本机</text>
+<text class="nm" x="615" y="62">精修</text><text class="sb" x="615" y="84">说话人</text><text class="sb" x="615" y="102">时间戳</text>
+<text class="nm" x="755" y="62">总结</text><text class="sb" x="755" y="84">可多选录音</text><text class="sb" x="755" y="102">模板 + 记忆</text>
+<text class="nm" x="895" y="62">更新记忆</text><text class="sb" x="895" y="84">AI 提议修改</text><text class="sb" x="895" y="102">你来确认</text>
+<text class="sb" x="842" y="268">下次总结的上下文</text>
+<text class="nm" x="200" y="322" style="font-size:15px">Windows</text>
+<text class="nm" x="330" y="322" style="font-size:15px">macOS</text>
+<text class="nm" x="475" y="322">Supabase</text><text class="sb" x="475" y="342">登录 · 同步 · 音频存储</text>
+<text class="nm" x="610" y="322" style="font-size:15px">安卓</text>
+<text class="nm" x="720" y="322" style="font-size:15px">网页</text>
+</g>
+</svg>
+</div>
+<figcaption>红线是录音流程，蓝线是总结流程，绿线是项目记忆的循环，黄线是多端同步。四个客户端都连到同一个 Supabase 账号，离线时照常使用，联网后自动同步。</figcaption>
+</figure>
+</div></header>
+
+<section class="band" id="decide"><div class="wrap">
+<h2>需要你决定的 5 件事</h2>
+<p class="text">每一项我都写了推荐。你可以直接回复「都按推荐」，也可以逐条改。</p>
+<div class="dec">
+<div><b>1. 客户端框架</b><span class="rec">推荐 Flutter。</span>一套代码出 Windows、macOS、安卓、网页，iOS 和 Linux 以后也能免费带上。备选是 Tauri 2 + React：安装包更小，但安卓端较新，后台录音要自己写原生插件。</div>
+<div><b>2. 同步后端</b><span class="rec">推荐 Supabase，同步逻辑自己写。</span>它开源、可自托管，登录、数据库、文件存储、实时推送都有。开源用户只需要建一个免费 Supabase 项目。也可以先做「仅本地」版本，同步放到第二阶段。</div>
+<div><b>3. 网页端能不能录音</b><span class="rec">推荐也能录。</span>浏览器可以拿到麦克风并实时转录，所以网页不必只能查看。限制是网页录不到其他软件的声音，标签页放到后台时也可能被浏览器降速。</div>
+<div><b>4. GitHub 仓库</b><span class="rec">推荐仓库名 <code>MeetingSummary</code>，公开，MIT 许可。</span>如果想等 MVP 做好再公开，可以先建私有仓库。如果不希望别人拿去做闭源的收费服务，可以改用 AGPL-3.0。</div>
+<div><b>5. 首发平台顺序</b><span class="rec">推荐先做 macOS 和安卓，</span>然后是 Windows 和网页。你在 Mac 上开发，调试最快。手机是会议现场最常用的录音设备。</div>
+</div>
+</div></section>
+
+<nav class="toc scroll" aria-label="章节">
+<a href="#stt">转录 API 核实</a><a href="#arch">整体架构</a><a href="#record">录音流程</a><a href="#data">数据模型</a><a href="#prompt">总结与 Prompt</a><a href="#memory">项目记忆</a><a href="#pages">各端页面</a><a href="#ideas">完善建议</a><a href="#road">路线图</a><a href="#risk">风险</a><a href="#src">来源</a>
+</nav>
+
+<section class="band" id="stt"><div class="wrap">
+<h2>Google 转录：你的判断对一半</h2>
+<div class="text">
+<p>Google Cloud Speech-to-Text 的新版 V2（含 Chirp 3 模型）<b>没有免费额度</b>，从第一分钟起按 $0.016/分钟收费，约合每小时 $0.96。「每月 60 分钟免费」只适用于旧版 V1，而 V1 用不了 Chirp 3。</p>
+<p>真正同时满足「免费、实时、自动识别语言」的是 Gemini API 里的 <b>Gemini Transcribe Live 1</b>（模型名 <code>gemini-transcribe-live-1</code>）。它在免费层不收费；付费层约每小时 $0.38。不填语言代码时，它会在 88 种语言里自动识别，包括一句话里中英混说，中文普通话和粤语都在列。它还能接收最多 1,000 个自定义词，用来提高人名和术语的识别率。</p>
+<p>它有三个限制，都会影响设计：</p>
+<ul class="tight">
+<li><b>单次会话最长 10 分钟。</b>客户端要在 10 分钟内无缝换一条新连接，并让前后两段音频略微重叠。</li>
+<li><b>实时流里没有说话人区分，也没有时间戳。</b>停止后，用 Gemini Transcribe 1 处理整段音频来补上。它支持最长 8 小时音频、词级时间戳、最多 8 个说话人。</li>
+<li><b>免费层的数据会被 Google 用于改进产品</b>（定价页上写明），付费层不会。对敏感会议，设置里要明确提示，并允许换成付费层或其他服务。</li>
+</ul>
+<p><b>关于语言设置：</b>提供「自动识别」（默认）和「指定语言提示」两种。指定提示时可以给多个语言，例如中文加英语，能进一步提高准确率。</p>
+<p><b>关于实时翻译：</b>推荐把每一句「最终结果」连同前几句上下文，交给 Gemini 3.5 Flash-Lite 翻成目标语言，译文比原文晚一句左右出现。这个模型免费层可用，付费层每百万输入 token 只要 $0.30。Gemini 4 Live Translate 输出的是语音而不是文字，约每分钟 $0.037，用来在屏幕上显示译文不划算。</p>
+</div>
+
+<div class="scroll">
+<table class="stack">
+<thead><tr><th>方案</th><th>实时</th><th>自动识别语言</th><th>说话人</th><th>价格</th><th>在本应用中的角色</th></tr></thead>
+<tbody>
+<tr class="pick"><td>Gemini Transcribe Live 1</td><td>是，先出临时结果，再出最终结果</td><td>是，88 种，支持混说</td><td>否</td><td>免费层免费；付费约 $0.38/小时</td><td>默认实时转录</td></tr>
+<tr class="pick"><td>Gemini Transcribe 1</td><td>否，录完再处理，最长 8 小时</td><td>是，93 种</td><td>是，最多 8 人，带词级时间戳</td><td>免费层每天 300 次请求；付费约 $0.19/小时</td><td>停止后精修</td></tr>
+<tr><td>Cloud STT V2 · Chirp 3</td><td>是</td><td>是，语言设为 auto，也可给多个语言</td><td>只在非流式模式</td><td>$0.016/分钟，无免费额度</td><td>可选；适合已有 GCP 账号的机构</td></tr>
+<tr><td>Cloud STT V1</td><td>是</td><td>否，要手动指定</td><td>有</td><td>每月前 60 分钟免费，之后 $0.016 到 $0.024/分钟</td><td>不推荐，模型较旧</td></tr>
+<tr><td>Soniox</td><td>是</td><td>是，60 多种，支持混说</td><td>是</td><td>厂商标价实时约 $0.12/小时，翻译在同一条流里</td><td>便宜的付费备选；国内网络也能用</td></tr>
+<tr><td>设备端 sherpa-onnx</td><td>是，流式 Zipformer 模型</td><td>中英等少数语言</td><td>需另加模型</td><td>免费，离线</td><td>后期加入，用于隐私和离线</td></tr>
+</tbody>
+</table>
+</div>
+<p class="note">Deepgram Nova-3 和 AssemblyAI 也支持流式转录，但据 Soniox 的对比页，它们更贵，支持中英混说的语言也更少，所以没有列为首选。</p>
+
+<h3>每小时音频的转录费用（付费层）</h3>
+<div class="bars" id="bars"></div>
+<p class="note">按定价页标价换算。Soniox 是厂商自报价格。一场 1 小时会议走完整个流程（实时转录、精修、逐句翻译、总结），付费层大约 $0.7，这是按 2027 年 1 月 1 日起的 Gemini 3.8 Flash 价格估算的；只用免费层则是 $0。</p>
+</div></section>
+
+<section class="band" id="arch"><div class="wrap">
+<h2>整体架构：本地优先，云端只做同步</h2>
+<div class="cols">
+<div>
+<h3>客户端：Flutter</h3>
+<p>Flutter 对 Windows 和 macOS 的支持是官方的，安卓很成熟，网页也能用同一套代码。录音用 <code>record</code> 包，它可以在各平台以流的形式输出 16 位 PCM 音频，正好对接实时转录。桌面端录系统声音、安卓后台录音，这两块需要少量原生代码。</p>
+<p>主要组件：状态管理用 Riverpod，本地数据库用 drift（SQLite，网页端用 WASM 版），网络连接用 WebSocket 直连 Gemini Live。</p>
+</div>
+<div>
+<h3>数据：先存本机，再同步</h3>
+<p>每台设备都把完整数据存在本机 SQLite 里，断网也能录音、查看、总结。同步引擎在后台把改动推到 Supabase，再拉回其他设备的改动。</p>
+<p>用户可以选三种模式：<b>仅本地</b>（默认，不用注册）、<b>连接自己的 Supabase</b>（填项目地址和 anon key，运行我们提供的 SQL 脚本）、以后再加<b>官方托管</b>。</p>
+</div>
+<div>
+<h3>AI 调用：用户自带 key，客户端直连</h3>
+<p>转录、翻译、总结都由客户端直接调用服务商，不经过我们的服务器，所以开源项目不需要替用户付 API 费用。API key 存在系统钥匙串里（macOS Keychain、Windows 凭据管理器、安卓 Keystore），<b>默认不同步</b>。网页端只能存在浏览器里，会提示风险。</p>
+</div>
+<div>
+<h3>可替换的服务商</h3>
+<p>转录、翻译、总结各有一个接口，Gemini 是默认实现。之后可以接入 Soniox、Cloud STT Chirp 3、OpenAI 兼容接口（可覆盖 DeepSeek、通义千问、OpenRouter、本地 Ollama）和 Anthropic Claude。模型名放在设置里可改，因为 Google 的模型更新很快。</p>
+</div>
+</div>
+
+<h3>框架对比</h3>
+<div class="scroll">
+<table class="stack">
+<thead><tr><th></th><th>Flutter（推荐）</th><th>Tauri 2 + React</th><th>React Native</th></tr></thead>
+<tbody>
+<tr><td>Windows / macOS</td><td>官方支持</td><td>官方支持，安装包最小</td><td>社区维护</td></tr>
+<tr><td>安卓</td><td>成熟</td><td>2.0 起才支持，较新</td><td>成熟</td></tr>
+<tr><td>网页</td><td>同一套代码</td><td>同一套前端</td><td>要额外适配</td></tr>
+<tr><td>流式录音</td><td><code>record</code> 包各平台可用</td><td>要靠 Rust 或原生插件</td><td>要靠原生模块</td></tr>
+<tr><td>安卓后台录音</td><td>有前台服务插件</td><td>要自己写 Kotlin 插件</td><td>有插件</td></tr>
+</tbody>
+</table>
+</div>
+
+<h3>同步后端对比</h3>
+<div class="scroll">
+<table class="stack">
+<thead><tr><th>方案</th><th>优点</th><th>缺点</th></tr></thead>
+<tbody>
+<tr class="pick"><td>Supabase，同步自己写</td><td>开源可自托管；数据库、登录、文件存储、实时推送一站式；免费层有 500 MB 数据库和 1 GB 文件存储</td><td>同步逻辑要自己写，但本应用的数据模型简单，可控</td></tr>
+<tr><td>Supabase + PowerSync</td><td>离线同步现成</td><td>多一个服务，开源用户要部署两样东西</td></tr>
+<tr><td>PocketBase</td><td>单个程序，自托管最简单</td><td>用户得有自己的服务器；没有现成的离线同步</td></tr>
+<tr><td>Firebase</td><td>离线同步现成</td><td>不开源，无法自托管</td></tr>
+<tr><td>只用网盘文件夹同步</td><td>不需要后端</td><td>网页端读不到；冲突难处理</td></tr>
+</tbody>
+</table>
+</div>
+
+<h3>同步怎么做</h3>
+<ul class="tight">
+<li>所有记录用客户端生成的 UUIDv7 作主键，离线新建也不会撞号。</li>
+<li>每条记录带修改时间和删除标记。服务端用触发器给每次写入分配递增序号；客户端推送本地改动，再拉取「序号大于上次位置」的改动。Supabase 实时推送只负责通知「有新改动」。</li>
+<li>普通字段冲突时以最后一次修改为准。记忆文件和总结只追加新版本、从不覆盖，所以两台设备同时改也不会丢内容，App 会提示合并。</li>
+<li>音频文件上传到 Supabase Storage，支持断点续传；其他设备需要回放时再下载。</li>
+<li>数据库开启行级权限，每个用户只能读写自己的数据。以后做团队共享项目，再加一张成员表。</li>
+<li>Supabase 免费项目 7 天没有访问会暂停。因为数据本来就在本机，暂停不影响使用，恢复后会自动补同步。</li>
+</ul>
+
+<h3>代码仓库结构</h3>
+<pre>MeetingSummary/
+├─ app/                  Flutter 应用（android / macos / windows / web，以后加 ios / linux）
+│  └─ lib/
+│     ├─ core/           领域模型、Prompt 构建、同步引擎
+│     ├─ providers/      转录、翻译、总结的服务商适配
+│     ├─ audio/          采集、编码、系统声音、会话轮换
+│     ├─ data/           drift 数据库与读写层
+│     └─ ui/             页面，按桌面和手机自适应
+├─ supabase/             SQL 迁移、行级权限、存储策略
+├─ docs/                 架构文档、决策记录、Prompt 设计
+└─ design/               Figma 链接与导出图</pre>
+</div></section>
+
+<section class="band" id="record"><div class="wrap">
+<h2>录音流程：边录边存，断网也不丢</h2>
+<ol class="steps">
+<li><div><b>开始录音。</b>在项目页点录音，默认存到这个项目；在首页点录音，结束时再选项目。桌面端可以选「麦克风」「系统声音」或两者混合（macOS 用 Core Audio，Windows 用 WASAPI 回环），这样线上会议对方的声音也能录到。安卓端用前台服务，锁屏也能继续录。</div></li>
+<li><div><b>音频分三路。</b>采集到的 16 kHz 单声道 PCM 每 100 毫秒一块，同时送去三处：写入本机文件（边录边写，App 崩溃也不丢），送到实时转录，送到音量显示。</div></li>
+<li><div><b>实时转录。</b>界面先显示灰色的临时结果，说话人停顿后换成最终结果并存进数据库。客户端用「这块音频是第几毫秒发出的」来估算每句的时间。每 9 分钟左右换一条新连接，前后重叠 2 秒并去重。断网时继续录音，联网后再补转录。</div></li>
+<li><div><b>实时翻译（可选）。</b>每句最终结果连同前三句一起送去翻译，译文显示在原文下方。可以在录音中随时开关，也可以换目标语言。</div></li>
+<li><div><b>录音中打点。</b>点一下「标记」记下当前时间，或者顺手打一行笔记。这些标记会进入总结的 Prompt，告诉模型哪里重要。</div></li>
+<li><div><b>停止并保存。</b>选择项目（或放进「未归档」），可以改标题。之后在后台把音频压缩成 Opus（约每小时 11 MB），再按设置决定是否精修。</div></li>
+<li><div><b>精修（推荐默认开启）。</b>把整段音频交给 Gemini Transcribe 1，得到带说话人和词级时间戳的转录，作为新版本保存，实时版本也保留。用户可以把「说话人 1」改名为真实姓名，项目会记住。</div></li>
+<li><div><b>按设置处理音频。</b>全局、项目、单条录音三级都可以设置，下级覆盖上级。如果选「不保存音频」，会先等精修完成再删除。</div></li>
+</ol>
+
+<h3>音频保留选项</h3>
+<div class="scroll">
+<table class="stack">
+<thead><tr><th>选项</th><th>能回放</th><th>能重新转录</th><th>占用</th></tr></thead>
+<tbody>
+<tr><td>保留并同步到云端</td><td>所有设备</td><td>能</td><td>本机和云端各约 11 MB/小时；1 GB 免费存储约可放 90 小时</td></tr>
+<tr class="pick"><td>只保留在录音的设备上（建议默认）</td><td>仅本机</td><td>能</td><td>仅本机</td></tr>
+<tr><td>精修完成后删除</td><td>不能</td><td>不能</td><td>无</td></tr>
+<tr><td>不保存（只留文字）</td><td>不能</td><td>不能，也不做精修</td><td>无</td></tr>
+</tbody>
+</table>
+</div>
+</div></section>
+
+<section class="band" id="data"><div class="wrap">
+<h2>数据模型</h2>
+<div class="scroll">
+<table class="stack">
+<thead><tr><th>表</th><th>关键字段</th><th>说明</th></tr></thead>
+<tbody>
+<tr><td>projects</td><td>名称、简介、颜色、默认模板、总结 Prompt、语言与翻译设置、音频保留策略、是否归档</td><td>项目是一切的中心</td></tr>
+<tr><td>memory_revisions</td><td>项目、Markdown 正文、来源（用户编辑或某次总结）、创建时间</td><td>只追加；最新一条就是当前记忆</td></tr>
+<tr><td>recordings</td><td>项目（可为空，即未归档）、标题、开始和结束时间、时区、设备、音频状态、存储位置、识别出的语言</td><td>移动到别的项目只改项目字段</td></tr>
+<tr><td>transcripts</td><td>录音、版本类型（实时或精修）、服务商与模型、创建时间</td><td>一条录音可以有多个版本</td></tr>
+<tr><td>segments</td><td>转录版本、序号、起止毫秒、说话人、文字、语言</td><td>本机建全文索引，用于搜索</td></tr>
+<tr><td>translations</td><td>句子、目标语言、译文</td><td>可随时换语言重新生成</td></tr>
+<tr><td>markers</td><td>录音、时间点、笔记</td><td>录音中的打点</td></tr>
+<tr><td>speakers</td><td>项目、标签、显示名</td><td>「说话人 1 是张三」按项目记住</td></tr>
+<tr><td>summaries</td><td>项目、包含的录音列表、模板、Prompt 快照、模型、Markdown 正文、结构化 JSON、版本</td><td>保存当时的 Prompt，方便对比和复现</td></tr>
+<tr><td>action_items</td><td>项目、来源总结、内容、负责人、截止日期、状态</td><td>跨会议追踪待办</td></tr>
+<tr><td>prompt_templates</td><td>范围（全局或项目）、名称、正文</td><td>内置模板加用户自定义</td></tr>
+<tr><td>settings</td><td>界面语言、默认服务商、默认语言等</td><td>API key 不在这里，只存本机钥匙串</td></tr>
+</tbody>
+</table>
+</div>
+<p class="text"><b>移动和移出：</b>录音移到别的项目，或移出到「未归档」时，已经生成的总结不动，但会标注「其中有录音已移走」，并提供「在新项目里重新总结」的按钮。</p>
+</div></section>
+
+<section class="band" id="prompt"><div class="wrap">
+<h2>总结与 Prompt：把时间和项目背景都交给模型</h2>
+<div class="text">
+<p>总结的 Prompt 分六层拼起来：固定的系统要求、项目背景、本次会议的时间信息、转录正文、模板任务、要求输出的结构。用户在项目设置里能改模板和附加要求，生成前也能预览完整 Prompt。</p>
+<h3>时间信息怎么用</h3>
+<ul class="tight">
+<li><b>会议日期、星期、时区：</b>让模型把「下周三」「月底」换算成具体日期，写进待办的截止时间。</li>
+<li><b>每段录音的起止时间和中间的间隔：</b>选了多段录音时，按时间排序并标出间隔。间隔短于 30 分钟，默认当作同一场会议的不同片段；间隔更长，就切换成「多场会议汇总」模式，按会议分节写。</li>
+<li><b>和上次会议相隔多久：</b>配合上次的待办列表，写出「自上次会议以来」完成了什么、还卡在哪。</li>
+<li><b>转录里每句话的时间：</b>总结的每一条都附上时间引用，点一下就能跳到转录和音频的对应位置。</li>
+<li><b>录音中的打点：</b>作为「用户标记的重点时刻」单独列出。</li>
+</ul>
+<h3>长会议</h3>
+<p>Gemini 的上下文很长，大多数会议可以整段放进去。超过设定长度（例如几个小时的工作坊），先按 20 分钟一段分别总结，再合并成最终总结。</p>
+</div>
+<div class="codehead"><h3 style="margin:0">Prompt 骨架</h3><button type="button" data-copy="tpl" id="copy-tpl">复制</button></div>
+<pre id="tpl">【系统】
+你是「{项目名}」的会议记录助手。只依据下面提供的转录和项目资料写作，不要编造。
+听不清或不确定的内容标注「待确认」。输出语言：{输出语言}。
+
+【项目背景】
+项目简介：{项目简介}
+项目记忆：{memory.md 全文}
+人名和术语：{词表}
+尚未完成的待办：{未完成待办列表}
+最近 {N} 次会议的摘要：{摘要列表}
+
+【本次会议】
+日期：2026-12-11（星期五），时区：{时区}
+录音片段：
+  #1 14:00–14:32（32 分钟）
+  #2 14:40–15:05（25 分钟），与上一段间隔 8 分钟
+距上次会议：7 天
+用户标记的重点：14:12「预算」，14:51「下周的演示」
+
+【转录】
+[#1 14:00:05] 说话人 A（张三）：……
+[#1 14:00:31] 说话人 B：……
+
+【任务】
+{模板说明，例如：组会 / 用户访谈 / 项目例会 / 讲座 / 一对一}
+{用户在项目设置里写的附加要求}
+把相对时间换算成具体日期，以会议日期为准。
+
+【输出 JSON】
+{
+  "title": "", "tldr": "",
+  "key_points":    [{"text": "", "refs": ["#1 14:12"]}],
+  "decisions":     [{"text": "", "refs": []}],
+  "action_items":  [{"task": "", "owner": "", "due": "2026-12-16", "refs": []}],
+  "open_questions": [],
+  "timeline":      [{"start": "14:00", "end": "14:20", "topic": ""}],
+  "since_last_meeting": "",
+  "memory_update": {"add": [], "change": [], "resolve_action_items": []}
+}</pre>
+<p class="note">示例中的日期、时间和人名都是示意。</p>
+<h3>默认模型</h3>
+<p class="text">总结默认用 Gemini 3.8 Flash（免费层可用；付费层到 2026 年 12 月 31 日为每百万 token 输入 $0.75、输出 $3.75，2027 年 1 月 1 日起翻倍）。翻译用 Gemini 3.5 Flash-Lite。需要更强推理时，可以在设置里换成付费模型或其他服务商。</p>
+</div></section>
+
+<section class="band" id="memory"><div class="wrap">
+<h2>项目记忆：AI 提议，你来确认</h2>
+<div class="cols">
+<div>
+<p>每个项目有一份 Markdown 记忆文件，默认分成这几节：</p>
+<ul class="tight">
+<li>项目概述和目标</li>
+<li>人物和角色（也用于说话人命名）</li>
+<li>术语表（同时作为转录的自定义词）</li>
+<li>已做出的决定（带日期）</li>
+<li>进行中的事项</li>
+<li>时间线（每次会议一行）</li>
+<li>总结偏好（例如「待办要写负责人」「用英文写专有名词」）</li>
+</ul>
+</div>
+<div>
+<p>每次生成总结时，模型顺带给出 <code>memory_update</code>：要新增什么、要改什么、哪些待办已完成。App 用对比视图逐条展示，你可以接受、修改或拒绝。项目设置里可以打开「自动接受」。</p>
+<p>每次改动都存一个新版本，可以查看历史、一键回退。你在总结里说「记住这个偏好」，也会变成一条记忆修改建议。</p>
+<p>术语表里的人名和术语会自动作为自定义词传给 Gemini 转录，对研究项目里的专有名词帮助很大。</p>
+</div>
+</div>
+</div></section>
+
+<section class="band" id="pages"><div class="wrap">
+<h2>各端页面清单（Figma 设计的输入）</h2>
+<div class="cols">
+<div>
+<h3>桌面端（Windows、macOS）</h3>
+<p class="note">布局：左侧栏是项目列表，右侧是主区。</p>
+<ol class="tight">
+<li>首页：最近录音、未归档录音、大号录音按钮</li>
+<li>项目页：录音列表（可多选）、总结列表、待办、记忆摘要</li>
+<li>录音中：原文和译文上下对照、音量、计时、打点和笔记、输入源切换、暂停和停止</li>
+<li>保存对话框：选项目、新建项目或放进未归档、改标题</li>
+<li>录音详情：带说话人和时间的转录、音频播放器、译文开关、移动、精修</li>
+<li>生成总结：所选录音的时间轴（显示间隔）、模板、附加要求、Prompt 预览、模型</li>
+<li>总结详情：结构化内容、时间引用可跳转、编辑、重新生成、版本、记忆修改建议</li>
+<li>项目设置：基本信息、总结 Prompt、记忆编辑器和历史、词表和说话人、语言和翻译、音频保留</li>
+<li>全局设置：API key、各环节的服务商和模型、默认语言、存储、账号和同步、隐私提示</li>
+<li>首次使用引导：填 key、选同步方式</li>
+</ol>
+</div>
+<div>
+<h3>安卓</h3>
+<p class="note">布局：底部导航（项目、录音、设置）加居中的录音按钮。</p>
+<ol class="tight">
+<li>项目列表和项目页（单栏）</li>
+<li>全屏录音页，通知栏可暂停和停止</li>
+<li>保存到项目的底部弹窗</li>
+<li>录音详情和总结详情（单栏，标签切换）</li>
+<li>生成总结（分步：选录音、选模板、确认）</li>
+<li>设置（与桌面同内容，分组列表）</li>
+<li>快捷设置开关或桌面小部件，一键开始录音</li>
+</ol>
+<h3>网页</h3>
+<ol class="tight">
+<li>登录页</li>
+<li>项目、录音、总结浏览，与桌面布局一致</li>
+<li>全文搜索</li>
+<li>导出和只读分享链接</li>
+<li>如果你在第 3 项选「也能录」，再加录音页</li>
+</ol>
+</div>
+</div>
+</div></section>
+
+<section class="band" id="ideas"><div class="wrap">
+<h2>完善建议，按优先级</h2>
+<div class="pri" id="pri"></div>
+</div></section>
+
+<section class="band" id="road"><div class="wrap">
+<h2>路线图</h2>
+<div class="road">
+<div><b>第 0 步：设计</b>确认方案后，我新建 Figma 文件，先做设计规范，再做三端主要页面，请你审阅。</div>
+<div><b>第 1 步：本地版</b>macOS 和安卓。项目、录音、实时转录和翻译、保存和移动、多段总结、模板和记忆、设置里填 key。</div>
+<div><b>第 2 步：同步</b>Supabase 登录、同步、音频上传；加上 Windows 和网页端。</div>
+<div><b>第 3 步：精修与追踪</b>精修转录、说话人命名、待办追踪、时间引用跳转、全文搜索、导入音频文件。</div>
+<div><b>第 4 步：扩展</b>系统声音录制、设备端转录、与项目对话、导出和分享、更多服务商。</div>
+</div>
+</div></section>
+
+<section class="band" id="risk"><div class="wrap">
+<h2>风险和未决问题</h2>
+<ul class="tight text">
+<li><b>Gemini 的模型名和价格变化很快。</b>定价页上已经有好几个被标成「上一代」的转录模型。所以模型名放进设置，服务商可替换。</li>
+<li><b>免费层的数据用途。</b>免费层的会议内容会被 Google 用于改进产品。免费层在哪些地区可用、限额多少，以 Google 页面为准。</li>
+<li><b>中国大陆直连不了 Google。</b>需要靠可替换的服务商（例如 Soniox 或国内的转录和大模型服务）。</li>
+<li><b>10 分钟会话上限。</b>换连接的瞬间可能丢半句，靠重叠和精修兜底。</li>
+<li><b>系统声音录制需要原生代码。</b>macOS 要申请屏幕录制或音频捕获权限，Windows 回环相对简单，安卓录不到其他通话软件的声音。</li>
+<li><b>录音前要征得同意。</b>不少地区要求告知被录音的人。App 首次录音时给出提示。</li>
+<li><b>Flutter 的 <code>record</code> 包各平台细节不同</b>（采样率、编码格式），开发第一周先在三个平台各录一段做验证。</li>
+</ul>
+</div></section>
+
+<section class="band" id="src"><div class="wrap">
+<h2>来源</h2>
+<ul class="tight">
+<li><a href="https://cloud.google.com/speech-to-text/pricing">Google Cloud Speech-to-Text 定价</a>（V2 标准 $0.016/分钟、动态批量 $0.003/分钟、V1 每月 60 分钟免费）</li>
+<li><a href="https://docs.cloud.google.com/speech-to-text/docs/models/chirp-3">Chirp 3 模型文档</a>（支持流式、自动识别语言、流式下不支持说话人区分）</li>
+<li><a href="https://aistudio.google.com/docs/live-api/live-transcribe">Gemini Live 实时转录文档</a>（88 种语言、10 分钟会话、无说话人和时间戳、临时令牌）</li>
+<li><a href="https://aistudio.google.com/docs/pricing">Gemini API 定价</a>（Transcribe Live 1、Transcribe 1、Live Translate、Flash、Flash-Lite）</li>
+<li><a href="https://aistudio.google.com/docs/rate-limits">Gemini API 速率限制</a>（Transcribe 1 免费层每天 300 次请求；Transcribe Live 1 免费层每分钟 5 万 token）</li>
+<li><a href="https://soniox.com/compare/stt/pricing">Soniox 价格对比页</a>（厂商自报）</li>
+<li><a href="https://k2-fsa.github.io/sherpa/onnx/">sherpa-onnx 文档</a>（设备端离线转录）</li>
+<li><a href="https://supabase.com/pricing">Supabase 定价</a>（免费层 500 MB 数据库、1 GB 文件存储、7 天不活跃暂停）</li>
+<li><a href="https://pub.dev/packages/record">Flutter record 包</a></li>
+</ul>
+</div></section>
+
+<footer class="band"><div class="wrap">项目文件夹：Work/MeetingSummary。本页同时保存在 docs/architecture.html。</div></footer>
+
+<script>
+{
+const bars=[["设备端 sherpa-onnx",0],["Soniox 实时（厂商标价）",0.12],["Gemini Transcribe 1（精修）",0.19],["Gemini Transcribe Live 1（实时）",0.38,1],["Cloud STT V2 · Chirp 3",0.96],["Gemini 4 Live Translate（语音到语音）",2.21]];
+const max=2.21;
+document.getElementById('bars').innerHTML=bars.map(([n,v,h])=>`<div class="bar${h?' hi':''}"><span>${n}</span><i style="width:${Math.max(v/max*100,1)}%"></i><span>$${v.toFixed(2)}</span></div>`).join('');
+const pri=[
+["高","两遍转录","实时版用来看，停止后自动精修出说话人和时间戳。实时体验和最终质量兼得。"],
+["高","项目词表喂给转录","记忆里的人名和术语自动作为自定义词（最多 1,000 个），专有名词识别率会明显提高。"],
+["高","录音中打点和笔记","一键标记重要时刻，进入总结 Prompt，比模型自己猜重点更可靠。"],
+["高","时间引用回溯","总结的每一条都能点回转录和音频的原处，方便核对，也让人更信任 AI 总结。"],
+["高","崩溃和断网不丢数据","边录边写盘；断网继续录，联网后补转录。"],
+["中","跨会议待办追踪","待办单独成表，下次会议自动带出「上次的待办现在怎样了」。"],
+["中","会前简报","在项目页开始录音前，先展示上次的摘要和未完成待办，当作议程。"],
+["中","桌面端录系统声音","线上会议（Zoom、Teams、腾讯会议）对方的声音也能录到。"],
+["中","说话人命名并记住","把「说话人 1」改成真名后，项目里的后续会议沿用。"],
+["中","与项目对话","问「上次关于预算我们怎么定的？」，回答附带会议和时间引用。"],
+["中","导入已有音频","上传录音文件做转录和总结，网页端也能用。"],
+["中","研究场景模板","组会、用户访谈（按主题归纳、保留原话引用）、讲座、一对一等。"],
+["低","导出和分享","导出 Markdown、PDF、Notion、Obsidian；生成只读分享链接。"],
+["低","用量和费用面板","按服务商显示本月转录分钟数和估算费用，免费层快到上限时提醒。"],
+["低","设备端转录","离线、隐私或国内网络环境下使用。"],
+["低","日历集成","按日历事件自动命名录音、带出参会人。"],
+["低","端到端加密和团队项目","面向多人协作的后期功能。"]];
+const cls={"高":"t1","中":"t2","低":"t3"};
+document.getElementById('pri').innerHTML=pri.map(([p,t,d])=>`<div><span class="tag ${cls[p]}">${p}</span><span><b class="t">${t}。</b>${d}</span></div>`).join('');
+for(const b of document.querySelectorAll('[data-copy]')){
+b.addEventListener('click',async()=>{
+const t=document.getElementById(b.dataset.copy).textContent;
+try{await navigator.clipboard.writeText(t);b.textContent='已复制'}catch(e){b.textContent='复制失败，请手动选择'}
+setTimeout(()=>{b.textContent='复制'},1800);
+});
+}
+}
+</script>
+</body>
+</html>
