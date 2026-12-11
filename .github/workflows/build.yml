@@ -60,10 +60,13 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v5
-      - uses: subosito/flutter-action@v2
-        with:
-          flutter-version: ${{ env.FLUTTER_VERSION }}
-          cache: true
+      # flutter-action needs unzip, which the Windows image lacks, so clone the SDK instead.
+      - name: Install Flutter
+        shell: pwsh
+        working-directory: ${{ runner.temp }}
+        run: |
+          git clone --depth 1 --branch ${{ env.FLUTTER_VERSION }} https://github.com/flutter/flutter.git
+          "${{ runner.temp }}\flutter\bin" >> $env:GITHUB_PATH
       - run: flutter build windows --release
       - uses: actions/upload-artifact@v5
         with:
