@@ -6,6 +6,7 @@
 
 #include <memory>
 
+#include "system_audio.h"
 #include "win32_window.h"
 
 // A window that does nothing but host a Flutter view.
@@ -28,6 +29,9 @@ class FlutterWindow : public Win32Window {
 
   // The Flutter instance hosted by this window.
   std::unique_ptr<flutter::FlutterViewController> flutter_controller_;
+
+  // System audio capture for recording the other side of a call.
+  std::unique_ptr<SystemAudio> system_audio_;
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_

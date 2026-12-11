@@ -14,6 +14,7 @@ class MainFlutterWindow: NSWindow {
     self.minSize = NSSize(width: 420, height: 560)
 
     RegisterGeneratedPlugins(registry: flutterViewController)
+    SystemAudio.register(with: flutterViewController.registrar(forPlugin: "SystemAudio"))
 
     super.awakeFromNib()
   }

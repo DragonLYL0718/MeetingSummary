@@ -4,6 +4,7 @@ import 'package:drift/drift.dart' show Value;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../audio/mic.dart';
 import '../core/format.dart';
 import '../core/lang.dart';
 import '../data/database.dart';
@@ -386,3 +387,9 @@ class PickerChip extends StatelessWidget {
     );
   }
 }
+
+Map<AudioSource, String> get sourceLabels => {
+  AudioSource.mic: tr('Microphone'),
+  AudioSource.system: tr('System audio'),
+  AudioSource.both: tr('Microphone + system audio'),
+};

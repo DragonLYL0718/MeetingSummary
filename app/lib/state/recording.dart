@@ -105,7 +105,7 @@ class RecordingController extends Notifier<RecState> {
       translateTo: settings.translateTo,
     );
     try {
-      final mic = Mic();
+      final mic = Mic(settings.audioSource);
       if (!await mic.hasPermission()) {
         throw StateError(tr('No microphone access. Allow MeetingSummary to use the microphone in system settings.'));
       }
@@ -158,7 +158,9 @@ class RecordingController extends Notifier<RecState> {
 
       await mic.start(onFrame: _onFrame, onLevel: _onLevel);
     } catch (e) {
+      final id = state.recordingId;
       await _teardown();
+      if (id != null) await _repo.deleteRecording(id);
       state = RecState(problem: e is StateError ? e.message : tr('Could not start recording: {0}', [e]));
       rethrow;
     }

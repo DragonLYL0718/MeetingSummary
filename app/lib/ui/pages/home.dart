@@ -1,6 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../audio/mic.dart';
+import '../../audio/system_audio.dart';
 import '../../core/format.dart';
 import '../../core/lang.dart';
 import '../../core/models.dart';
@@ -119,11 +121,14 @@ class NewRecordingCard extends ConsumerWidget {
             const SizedBox(height: 12),
             Wrap(spacing: 8, runSpacing: 8, children: [
               PickerChip(
-                icon: Icons.desktop_windows_outlined,
-                label: tr('Microphone'),
-                items: [('mic', tr('Microphone')), ('sys', tr('System audio (coming soon)'))],
-                disabled: const {'sys'},
-                onSelected: (_) {},
+                icon: s.audioSource == AudioSource.mic ? Icons.mic_none : Icons.desktop_windows_outlined,
+                label: sourceLabels[s.audioSource]!,
+                items: [
+                  for (final e in sourceLabels.entries)
+                    (e.key.name, e.key == AudioSource.mic || SystemAudio.supported ? e.value : tr('{0} (desktop app only)', [e.value])),
+                ],
+                disabled: {if (!SystemAudio.supported) ...['system', 'both']},
+                onSelected: (v) => settings.update((a) => a.copyWith(audioSource: AudioSource.values.byName(v))),
               ),
               PickerChip(
                 icon: Icons.translate,

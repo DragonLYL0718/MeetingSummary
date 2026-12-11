@@ -3,6 +3,8 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../audio/mic.dart';
+import '../audio/system_audio.dart';
 import '../core/lang.dart';
 import '../l10n/l10n.dart';
 
@@ -40,6 +42,7 @@ class AppSettings {
     this.translateTo = 'en|English',
     this.liveTranslate = false,
     this.bilingual = true,
+    this.audioSource = AudioSource.mic,
     this.uiLanguage = '',
     this.themeMode = ThemeMode.system,
     this.firebaseApiKey = '',
@@ -57,6 +60,7 @@ class AppSettings {
   final String translateTo; // encoded Lang: target for live translation
   final bool liveTranslate;
   final bool bilingual; // live view shows original and translation, or translation only
+  final AudioSource audioSource;
   final String uiLanguage; // encoded Lang; empty = follow the system
   final ThemeMode themeMode;
   final String firebaseApiKey;
@@ -80,6 +84,7 @@ class AppSettings {
     String? translateTo,
     bool? liveTranslate,
     bool? bilingual,
+    AudioSource? audioSource,
     String? uiLanguage,
     ThemeMode? themeMode,
     String? firebaseApiKey,
@@ -96,6 +101,7 @@ class AppSettings {
     translateTo: translateTo ?? this.translateTo,
     liveTranslate: liveTranslate ?? this.liveTranslate,
     bilingual: bilingual ?? this.bilingual,
+    audioSource: audioSource ?? this.audioSource,
     uiLanguage: uiLanguage ?? this.uiLanguage,
     themeMode: themeMode ?? this.themeMode,
     firebaseApiKey: firebaseApiKey ?? this.firebaseApiKey,
@@ -135,6 +141,9 @@ class SettingsStore {
       translateTo: s('translate_to', 'en|English'),
       liveTranslate: _prefs.getBool('live_translate') ?? false,
       bilingual: _prefs.getBool('bilingual') ?? true,
+      audioSource: SystemAudio.supported
+          ? AudioSource.values.asNameMap()[_prefs.getString('audio_source')] ?? AudioSource.mic
+          : AudioSource.mic,
       uiLanguage: s('ui_language', ''),
       themeMode: ThemeMode.values.firstWhere(
         (m) => m.name == _prefs.getString('theme_mode'),
@@ -157,6 +166,7 @@ class SettingsStore {
     await _prefs.setString('translate_to', a.translateTo);
     await _prefs.setBool('live_translate', a.liveTranslate);
     await _prefs.setBool('bilingual', a.bilingual);
+    await _prefs.setString('audio_source', a.audioSource.name);
     await _prefs.setString('ui_language', a.uiLanguage);
     await _prefs.setString('theme_mode', a.themeMode.name);
     await _prefs.setString('firebase_api_key', a.firebaseApiKey.trim());
