@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import '../l10n/l10n.dart';
 import '../settings/settings.dart';
 
 class AuthException implements Exception {
@@ -28,17 +29,17 @@ class FirebaseAuthRest {
   DateTime _expires = DateTime(0);
   FirebaseUser? user;
 
-  static const _messages = {
-    'EMAIL_EXISTS': '这个邮箱已经注册过了，请直接登录',
-    'EMAIL_NOT_FOUND': '邮箱或密码不对',
-    'INVALID_PASSWORD': '邮箱或密码不对',
-    'INVALID_LOGIN_CREDENTIALS': '邮箱或密码不对',
-    'USER_DISABLED': '这个账号已被停用',
-    'WEAK_PASSWORD': '密码至少 6 位',
-    'INVALID_EMAIL': '邮箱格式不对',
-    'OPERATION_NOT_ALLOWED': '请先在 Firebase 控制台的 Authentication 里启用「电子邮件/密码」登录',
-    'CONFIGURATION_NOT_FOUND': '请先在 Firebase 控制台启用 Authentication',
-    'TOO_MANY_ATTEMPTS_TRY_LATER': '尝试次数太多，请稍后再试',
+  static Map<String, String> get _messages => {
+    'EMAIL_EXISTS': tr('This email is already registered. Sign in instead.'),
+    'EMAIL_NOT_FOUND': tr('Wrong email or password'),
+    'INVALID_PASSWORD': tr('Wrong email or password'),
+    'INVALID_LOGIN_CREDENTIALS': tr('Wrong email or password'),
+    'USER_DISABLED': tr('This account has been disabled'),
+    'WEAK_PASSWORD': tr('Password needs at least 6 characters'),
+    'INVALID_EMAIL': tr('Invalid email address'),
+    'OPERATION_NOT_ALLOWED': tr('Enable Email/Password sign-in under Authentication in the Firebase console first'),
+    'CONFIGURATION_NOT_FOUND': tr('Enable Authentication in the Firebase console first'),
+    'TOO_MANY_ATTEMPTS_TRY_LATER': tr('Too many attempts. Try again later.'),
   };
 
   Never _fail(http.Response r) {
@@ -91,7 +92,7 @@ class FirebaseAuthRest {
 
   Future<String> idToken() async {
     final u = user;
-    if (u == null) throw AuthException('未登录');
+    if (u == null) throw AuthException(tr('Not signed in'));
     if (_idToken != null && DateTime.now().isBefore(_expires)) return _idToken!;
     final r = await _http.post(
       Uri.parse('https://securetoken.googleapis.com/v1/token?key=$apiKey'),

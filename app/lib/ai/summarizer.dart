@@ -3,6 +3,7 @@ import 'dart:convert';
 import '../core/format.dart';
 import '../core/models.dart';
 import '../data/database.dart';
+import '../l10n/l10n.dart';
 import 'gemini_client.dart';
 import 'refiner.dart';
 
@@ -13,11 +14,11 @@ class Template {
   final String instructions;
 }
 
-const templates = [
-  Template('meeting', '组会/例会', '这是一次团队会议。重点写清楚：每个议题讨论到哪一步、做了什么决定、谁负责什么、截止时间，以及还没定下来的问题。'),
-  Template('interview', '访谈', '这是一次用户访谈或研究访谈。重点提炼受访者的观点、动机、痛点和原话（用引号标出），不要替受访者下结论。'),
-  Template('lecture', '课程/讲座', '这是一次课程或讲座。按知识点组织要点，写出定义、例子和老师强调的重点，列出布置的作业和截止时间。'),
-  Template('general', '通用', '按主题归纳主要内容，列出结论和后续行动。'),
+List<Template> get templates => [
+  Template('meeting', tr('Team meeting'), tr('This is a team meeting. Make clear how far each topic got, what was decided, who owns what, deadlines, and what is still open.')),
+  Template('interview', tr('Interview'), tr("This is a user or research interview. Pull out the interviewee's views, motives, pain points and direct quotes (in quotation marks); do not draw conclusions for them.")),
+  Template('lecture', tr('Lecture'), tr('This is a class or lecture. Organise points by topic with definitions, examples and what the lecturer stressed, and list assignments and deadlines.')),
+  Template('general', tr('General'), tr('Group the content by topic and list conclusions and next steps.')),
 ];
 
 Template templateById(String id) => templates.firstWhere((t) => t.id == id, orElse: () => templates.first);
@@ -35,15 +36,15 @@ class SourceRecording {
   final List<Segment> segments;
 }
 
-const _system = '''你是会议记录助手。根据用户给出的项目背景、项目记忆和一段或几段录音的转录，写一份准确、简洁的中文总结。
-规则：
-- 只写转录里有依据的内容，不要编造。不确定的写进 openQuestions。
-- points 和 decisions 的每一条都给出 ref：只有一段录音时写 "mm:ss"；多段时写 "第N段 mm:ss"。
-- actions 的 owner 用转录或记忆里出现的名字；没有就留空。due 用 "MM/DD" 格式，没有就留空。
-- 多段录音按时间顺序是同一场活动被打断后的几部分，请合并成一份总结，不要分段重复。
-- memorySuggestions：只提出今后的总结也用得上的长期信息（人物与分工、术语、进度、约定）。
-  kind 为 add（新增一条）或 update（修改记忆里已有的一句，replaces 填原句）。section 用记忆里已有的二级标题名。
-  记忆里已经写过的不要重复提。没有值得记的就返回空数组。''';
+String _system(String language) => '''You are a meeting notes assistant. From the project context, project memory and the transcripts of one or more recordings, write an accurate, concise summary in $language, unless the summary instructions ask for another language.
+Rules:
+- Only write what the transcripts support; do not invent anything. Put anything uncertain in openQuestions.
+- Give every item in points and decisions a ref: "mm:ss" when there is one recording, "#N mm:ss" when there are several.
+- actions.owner uses a name that appears in the transcript or memory; leave it empty otherwise. due uses "MM/DD", or empty.
+- Several recordings are, in time order, parts of the same session that was interrupted: merge them into one summary instead of repeating per part.
+- memorySuggestions: only long-lived facts that future summaries will need (people and roles, terms, progress, agreements).
+  kind is add (a new line) or update (change a sentence already in the memory; put the original in replaces). section is an existing ## heading of the memory.
+  Do not repeat what the memory already says. Return an empty array when nothing is worth keeping.''';
 
 const _schema = {
   'type': 'OBJECT',
@@ -106,26 +107,26 @@ String buildPrompt({
 }) {
   final b = StringBuffer();
   if (project != null) {
-    b.writeln('# 项目\n${project.name}${project.description.isEmpty ? '' : '：${project.description}'}\n');
-    b.writeln('# 项目记忆（Markdown）\n$memory\n');
+    b.writeln('# Project\n${project.name}${project.description.isEmpty ? '' : ': ${project.description}'}\n');
+    b.writeln('# Project memory (Markdown)\n$memory\n');
   }
-  b.writeln('# 总结要求\n$instructions\n');
-  b.writeln('# 录音（共 ${sources.length} 段）');
+  b.writeln('# Summary instructions\n$instructions\n');
+  b.writeln('# Recordings (${sources.length})');
   int? prevEnd;
   for (var i = 0; i < sources.length; i++) {
     final r = sources[i].recording;
     final start = fromMs(r.startedAt);
-    final gap = prevEnd == null ? '' : '，距上一段结束 ${duration((r.startedAt - prevEnd).clamp(0, 1 << 40))}';
-    b.writeln('\n## 第${i + 1}段：${r.title}');
-    b.writeln('开始于 ${start.year}-${two(start.month)}-${two(start.day)} ${hm(start)}，时长 ${duration(r.durationMs)}$gap');
+    final gap = prevEnd == null ? '' : ', ${clock((r.startedAt - prevEnd).clamp(0, 1 << 40), forceHours: true)} after the previous one ended';
+    b.writeln('\n## #${i + 1}: ${r.title}');
+    b.writeln('Started ${start.year}-${two(start.month)}-${two(start.day)} ${hm(start)}, length ${clock(r.durationMs, forceHours: true)}$gap');
     final marks = Mark.decodeList(r.marks);
     if (marks.isNotEmpty) {
-      b.writeln('用户标记的重点：${marks.map((m) => '${clock(m.ms)}${m.note.isEmpty ? '' : ' ${m.note}'}').join('；')}');
+      b.writeln('Moments the user marked: ${marks.map((m) => '${clock(m.ms)}${m.note.isEmpty ? '' : ' ${m.note}'}').join('; ')}');
     }
-    b.writeln('转录：');
+    b.writeln('Transcript:');
     for (final s in sources[i].segments) {
       final spk = speakerLabel(s.speaker, speakerNames);
-      b.writeln('[${clock(s.startMs)}] ${spk.isEmpty ? '' : '$spk：'}${s.text}');
+      b.writeln('[${clock(s.startMs)}] ${spk.isEmpty ? '' : '$spk: '}${s.text}');
     }
     prevEnd = r.endedAt ?? (r.startedAt + r.durationMs);
   }
@@ -136,10 +137,11 @@ Future<SummaryResult> summarize(
   GeminiClient client, {
   required String model,
   required String prompt,
+  required String language,
 }) async {
   final raw = await client.generate(
     model: model,
-    system: _system,
+    system: _system(language),
     prompt: prompt,
     schema: _schema,
     temperature: 0.3,

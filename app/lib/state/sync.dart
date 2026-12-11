@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../l10n/l10n.dart';
 import '../settings/settings.dart';
 import '../sync/firebase_auth.dart';
 import '../sync/firestore_sync.dart';
@@ -46,7 +47,7 @@ class SyncController extends Notifier<SyncState> {
 
   Future<void> signIn(String email, String password, {bool create = false}) async {
     final auth = _auth;
-    if (auth == null) throw AuthException('请先填写 Firebase 的 Web API Key 和项目 ID');
+    if (auth == null) throw AuthException(tr('Enter the Firebase Web API key and project ID first'));
     final u = await auth.signIn(email.trim(), password, create: create);
     state = SyncState(email: u.email);
     _startLoop();

@@ -4,13 +4,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/format.dart';
+import '../l10n/l10n.dart';
 import '../state/recording.dart';
 import '../state/services.dart';
 import '../state/sync.dart';
 import 'common.dart';
 import 'pages/home.dart';
-import 'pages/live.dart';
 import 'pages/lists.dart';
+import 'pages/live.dart';
 import 'pages/project.dart';
 import 'pages/settings_page.dart';
 import 'theme.dart';
@@ -163,14 +164,14 @@ class Sidebar extends ConsumerWidget {
     }
 
     final syncText = !sync.signedIn
-        ? '未开启同步'
+        ? tr('Sync off')
         : sync.syncing
-            ? '同步中…'
+            ? tr('Syncing…')
             : sync.error != null
-                ? '同步出错'
+                ? tr('Sync error')
                 : sync.lastSync == null
-                    ? '已登录'
-                    : '已同步 · ${ago(sync.lastSync!.millisecondsSinceEpoch)}';
+                    ? tr('Signed in')
+                    : tr('Synced · {0}', [ago(sync.lastSync!.millisecondsSinceEpoch)]);
     final syncColor = !sync.signedIn ? c.text3 : (sync.error != null ? c.record : c.green);
 
     return Glass(
@@ -190,13 +191,13 @@ class Sidebar extends ConsumerWidget {
         ]),
         const SizedBox(height: 16),
         if (rec.active)
-          Btn('录音中 ${clock(rec.elapsedMs)}', icon: Icons.graphic_eq, kind: BtnKind.record, onPressed: () => startRecording(context, ref))
+          Btn(tr('Recording {0}', [clock(rec.elapsedMs)]), icon: Icons.graphic_eq, kind: BtnKind.record, onPressed: () => startRecording(context, ref))
         else
-          Btn('开始录音', icon: Icons.add, kind: BtnKind.record, onPressed: () => startRecording(context, ref)),
+          Btn(tr('Start recording'), icon: Icons.add, kind: BtnKind.record, onPressed: () => startRecording(context, ref)),
         const SizedBox(height: 12),
         TextField(
           decoration: InputDecoration(
-            hintText: '搜索录音、转录和总结',
+            hintText: tr('Search recordings, transcripts, summaries'),
             prefixIcon: Icon(Icons.search, size: 18, color: c.text3),
             prefixIconConstraints: const BoxConstraints(minWidth: 36),
             fillColor: c.glassStrong,
@@ -206,13 +207,13 @@ class Sidebar extends ConsumerWidget {
           onSubmitted: (q) => go(Section(SectionKind.search, q)),
         ),
         const SizedBox(height: 16),
-        nav(Icons.home_outlined, '首页', const Section(SectionKind.home)),
-        nav(Icons.inbox_outlined, '未归档', const Section(SectionKind.unfiled), count: unfiled),
-        nav(Icons.checklist_rounded, '待办', const Section(SectionKind.todos), count: todos),
+        nav(Icons.home_outlined, tr('Home'), const Section(SectionKind.home)),
+        nav(Icons.inbox_outlined, tr('Unfiled'), const Section(SectionKind.unfiled), count: unfiled),
+        nav(Icons.checklist_rounded, tr('To-dos'), const Section(SectionKind.todos), count: todos),
         const SizedBox(height: 14),
         Row(children: [
           const SizedBox(width: 10),
-          Expanded(child: Text('项目', style: TStyle.caption(context).copyWith(color: c.text3))),
+          Expanded(child: Text(tr('Projects'), style: TStyle.caption(context).copyWith(color: c.text3))),
           InkWell(
             borderRadius: BorderRadius.circular(8),
             onTap: () async {
@@ -237,11 +238,11 @@ class Sidebar extends ConsumerWidget {
             if (projects.isEmpty)
               Padding(
                 padding: const EdgeInsets.all(10),
-                child: Text('还没有项目。点 + 新建一个，例如「每周组会」。', style: TStyle.caption(context)),
+                child: Text(tr('No projects yet. Tap + to create one, e.g. "Weekly lab meeting".'), style: TStyle.caption(context)),
               ),
           ]),
         ),
-        nav(Icons.tune_rounded, '设置', const Section(SectionKind.settings)),
+        nav(Icons.tune_rounded, tr('Settings'), const Section(SectionKind.settings)),
         Padding(
           padding: const EdgeInsets.fromLTRB(10, 6, 10, 0),
           child: Row(children: [
@@ -267,10 +268,10 @@ class _MobileShell extends ConsumerWidget {
     }
     final rec = ref.watch(recordingControllerProvider);
     final tabs = [
-      (Icons.folder_outlined, '项目', const Section(SectionKind.projects)),
-      (Icons.inbox_outlined, '未归档', const Section(SectionKind.unfiled)),
-      (Icons.checklist_rounded, '待办', const Section(SectionKind.todos)),
-      (Icons.tune_rounded, '设置', const Section(SectionKind.settings)),
+      (Icons.folder_outlined, tr('Projects'), const Section(SectionKind.projects)),
+      (Icons.inbox_outlined, tr('Unfiled'), const Section(SectionKind.unfiled)),
+      (Icons.checklist_rounded, tr('To-dos'), const Section(SectionKind.todos)),
+      (Icons.tune_rounded, tr('Settings'), const Section(SectionKind.settings)),
     ];
     return Scaffold(
       extendBody: true,

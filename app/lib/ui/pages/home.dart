@@ -1,12 +1,14 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../ai/translator.dart';
 import '../../core/format.dart';
+import '../../core/lang.dart';
 import '../../core/models.dart';
+import '../../l10n/l10n.dart';
 import '../../settings/settings.dart';
 import '../../state/services.dart';
 import '../common.dart';
+import '../lang_picker.dart';
 import '../shell.dart';
 import '../theme.dart';
 import '../widgets.dart';
@@ -26,15 +28,15 @@ class HomePage extends ConsumerWidget {
     final filedRecent = recent.where((r) => r.projectId != null).take(6).toList();
 
     final left = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      SectionHeader('未归档', count: unfiled.length, trailing: Btn('逐条整理', icon: Icons.folder_open_outlined, kind: BtnKind.ghost, dense: true,
+      SectionHeader(tr('Unfiled'), count: unfiled.length, trailing: Btn(tr('Sort them'), icon: Icons.folder_open_outlined, kind: BtnKind.ghost, dense: true,
           onPressed: () => ref.read(sectionProvider.notifier).go(const Section(SectionKind.unfiled)))),
-      if (unfiled.isEmpty) const EmptyHint('没有未归档的录音'),
+      if (unfiled.isEmpty) EmptyHint(tr('No unfiled recordings')),
       for (final r in unfiled.take(4))
         RecordingRow(rec: r, menu: recordingMenu, onTap: () => openPage(context, RecordingDetailPage(recordingId: r.id))),
       const SizedBox(height: 24),
-      SectionHeader('最近录音', trailing: Btn('查看全部', kind: BtnKind.ghost, dense: true,
+      SectionHeader(tr('Recent recordings'), trailing: Btn(tr('View all'), kind: BtnKind.ghost, dense: true,
           onPressed: () => ref.read(sectionProvider.notifier).go(const Section(SectionKind.search, '')))),
-      if (filedRecent.isEmpty) const EmptyHint('还没有录音。点左上角「开始录音」试试。', icon: Icons.mic_none_rounded),
+      if (filedRecent.isEmpty) EmptyHint(tr('No recordings yet. Try "Start recording" at the top left.'), icon: Icons.mic_none_rounded),
       for (final r in filedRecent)
         RecordingRow(
           rec: r,
@@ -48,8 +50,8 @@ class HomePage extends ConsumerWidget {
     final right = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       AppCard(
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          SectionHeader('待办', count: todos.length),
-          if (todos.isEmpty) Text('总结里提取的待办会出现在这里。', style: TStyle.caption(context)),
+          SectionHeader(tr('To-dos'), count: todos.length),
+          if (todos.isEmpty) Text(tr('To-dos taken from summaries show up here.'), style: TStyle.caption(context)),
           for (final t in todos.take(5)) TodoTile(t),
         ]),
       ),
@@ -60,7 +62,7 @@ class HomePage extends ConsumerWidget {
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(s.title, style: TStyle.heading(context)),
             const SizedBox(height: 4),
-            Text(cnDate(fromMs(s.createdAt)), style: TStyle.caption(context)),
+            Text(dayDate(fromMs(s.createdAt)), style: TStyle.caption(context)),
             const SizedBox(height: 8),
             Text(SummaryContent.decode(s.content).tldr, maxLines: 3, overflow: TextOverflow.ellipsis, style: TStyle.body(context)),
           ]),
@@ -71,7 +73,7 @@ class HomePage extends ConsumerWidget {
 
     return PageFrame(
       child: PageBody(children: [
-        PageHeader(kicker: kickerDate(DateTime.now()), title: '首页'),
+        PageHeader(kicker: kickerDate(DateTime.now()), title: tr('Home')),
         const NewRecordingCard(),
         const SizedBox(height: 28),
         LayoutBuilder(
@@ -97,8 +99,8 @@ class NewRecordingCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final s = ref.watch(settingsProvider);
     final c = context.c;
-    final langLabel = s.languageList.isEmpty ? '自动识别语言' : s.languageList.join(' + ');
-    final trLabel = s.liveTranslate ? '实时翻译：${languageNames[s.translateTo] ?? s.translateTo}' : '实时翻译：关';
+    final trLabel = s.liveTranslate ? tr('Live translation: {0}', [s.translateLang.name]) : tr('Live translation: off');
+    final settings = ref.read(settingsProvider.notifier);
     return AppCard(
       padding: const EdgeInsets.all(24),
       child: Row(children: [
@@ -106,89 +108,51 @@ class NewRecordingCard extends ConsumerWidget {
         const SizedBox(width: 24),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('开始一段新录音', style: TStyle.title(context)),
+            Text(tr('Start a new recording'), style: TStyle.title(context)),
             const SizedBox(height: 4),
             Text(
               projectId == null
-                  ? '停止后再选择保存到哪个项目。在项目页里开始录音，会直接存进那个项目。'
-                  : '停止后默认保存到这个项目，也可以改选别的项目。',
+                  ? tr('Choose a project after you stop. Recordings started on a project page go straight into that project.')
+                  : tr('Saved to this project when you stop; you can pick another one.'),
               style: TStyle.caption(context).copyWith(fontSize: 13),
             ),
             const SizedBox(height: 12),
             Wrap(spacing: 8, runSpacing: 8, children: [
-              _Picker(
+              PickerChip(
                 icon: Icons.desktop_windows_outlined,
-                label: '麦克风',
-                items: const [('mic', '麦克风'), ('sys', '系统声音（开发中）')],
+                label: tr('Microphone'),
+                items: [('mic', tr('Microphone')), ('sys', tr('System audio (coming soon)'))],
+                disabled: const {'sys'},
                 onSelected: (_) {},
               ),
-              _Picker(
+              PickerChip(
                 icon: Icons.translate,
-                label: langLabel,
-                items: const [
-                  ('', '自动识别语言'),
-                  ('cmn-Hans-CN,en-US', '中文 + 英语'),
-                  ('cmn-Hans-CN', '只有中文'),
-                  ('en-US', '只有英语'),
-                  ('yue-Hant-HK', '粤语'),
-                  ('ja-JP', '日语'),
-                ],
-                onSelected: (v) => ref.read(settingsProvider.notifier).update((a) => a.copyWith(languageCodes: v)),
+                label: speechLabel(s.languages),
+                items: speechPresets,
+                onSelected: (v) async {
+                  final langs = v == otherLang ? await askLanguages(context, ref, speech: true) : decodeLangs(v);
+                  if (langs != null) settings.update((a) => a.copyWith(languageCodes: encodeLangs(langs)));
+                },
               ),
-              _Picker(
+              PickerChip(
                 icon: Icons.language,
                 label: trLabel,
                 highlight: s.liveTranslate,
-                items: [
-                  ('off', '关闭'),
-                  for (final e in languageNames.entries) (e.key, '译为 ${e.value}'),
-                ],
-                onSelected: (v) => ref.read(settingsProvider.notifier).update(
-                  (a) => v == 'off' ? a.copyWith(liveTranslate: false) : a.copyWith(liveTranslate: true, translateTo: v),
-                ),
+                items: [('off', tr('Off')), for (final (v, l) in targetPresets) (v, v == otherLang ? l : tr('Into {0}', [l]))],
+                onSelected: (v) async {
+                  if (v == 'off') return settings.update((a) => a.copyWith(liveTranslate: false));
+                  final lang = v == otherLang ? (await askLanguages(context, ref, speech: false))?.firstOrNull : Lang.decode(v);
+                  if (lang != null) settings.update((a) => a.copyWith(liveTranslate: true, translateTo: lang.encode()));
+                },
               ),
             ]),
             if (!s.hasGemini) ...[
               const SizedBox(height: 12),
-              Text('还没有填写 Gemini API Key，录音时只会保存音频。', style: TStyle.caption(context).copyWith(color: c.amber)),
+              Text(tr('No Gemini API key yet, so recordings will only save audio.'), style: TStyle.caption(context).copyWith(color: c.amber)),
             ],
           ]),
         ),
       ]),
-    );
-  }
-}
-
-class _Picker extends StatelessWidget {
-  const _Picker({required this.icon, required this.label, required this.items, required this.onSelected, this.highlight = false});
-  final IconData icon;
-  final String label;
-  final List<(String, String)> items;
-  final ValueChanged<String> onSelected;
-  final bool highlight;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.c;
-    return PopupMenuButton<String>(
-      tooltip: '',
-      onSelected: onSelected,
-      itemBuilder: (_) => [for (final (v, l) in items) PopupMenuItem(value: v, enabled: v != 'sys', child: Text(l))],
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-        decoration: BoxDecoration(
-          color: highlight ? c.brand : c.glassStrong,
-          borderRadius: BorderRadius.circular(999),
-          border: Border.all(color: highlight ? Colors.transparent : c.glassEdge),
-        ),
-        child: Row(mainAxisSize: MainAxisSize.min, children: [
-          Icon(icon, size: 15, color: highlight ? c.onBrand : c.text2),
-          const SizedBox(width: 6),
-          Text(label, style: TextStyle(fontSize: 13, color: highlight ? c.onBrand : c.text1)),
-          const SizedBox(width: 4),
-          Icon(Icons.expand_more, size: 16, color: highlight ? c.onBrand : c.text3),
-        ]),
-      ),
     );
   }
 }

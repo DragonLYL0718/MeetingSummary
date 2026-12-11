@@ -1,12 +1,14 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../ai/translator.dart';
 import '../../core/format.dart';
+import '../../core/lang.dart';
+import '../../l10n/l10n.dart';
 import '../../settings/settings.dart';
 import '../../state/recording.dart';
 import '../../state/services.dart';
 import '../common.dart';
+import '../lang_picker.dart';
 import '../theme.dart';
 import '../widgets.dart';
 
@@ -64,15 +66,15 @@ class _LivePageState extends ConsumerState<LivePage> {
       return PageFrame(
         child: Center(
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Text(s.problem ?? '没有进行中的录音', style: TStyle.body(context)),
+            Text(s.problem ?? tr('No recording in progress'), style: TStyle.body(context)),
             const SizedBox(height: 12),
-            Btn('返回', onPressed: () => Navigator.of(context).maybePop()),
+            Btn(tr('Back'), onPressed: () => Navigator.of(context).maybePop()),
           ]),
         ),
       );
     }
 
-    final langs = settings.languageList;
+    final bilingual = settings.bilingual;
     return PageFrame(
       child: Stack(children: [
         Positioned.fill(
@@ -83,7 +85,7 @@ class _LivePageState extends ConsumerState<LivePage> {
                 child: Column(children: [
                   Row(children: [
                     CircleIconBtn(context.isDesktop ? Icons.arrow_back : Icons.expand_more,
-                        tooltip: '返回（录音会继续）', onPressed: () => Navigator.of(context).maybePop()),
+                        tooltip: tr('Back (recording continues)'), onPressed: () => Navigator.of(context).maybePop()),
                     const Spacer(),
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
@@ -91,7 +93,7 @@ class _LivePageState extends ConsumerState<LivePage> {
                       child: Row(mainAxisSize: MainAxisSize.min, children: [
                         Dot(paused ? c.text3 : c.record),
                         const SizedBox(width: 6),
-                        Text(paused ? '已暂停' : (stopping ? '正在保存…' : '录音中'),
+                        Text(paused ? tr('Paused') : (stopping ? tr('Saving…') : tr('Recording')),
                             style: TextStyle(color: c.record, fontSize: 13, fontWeight: FontWeight.w600)),
                       ]),
                     ),
@@ -102,20 +104,28 @@ class _LivePageState extends ConsumerState<LivePage> {
                   Text(clock(s.elapsedMs, forceHours: true),
                       style: TStyle.mono(context, size: 48, color: c.text1).copyWith(fontWeight: FontWeight.w500, height: 1.2)),
                   const SizedBox(height: 4),
-                  Text('${project?.name ?? '未归档'} · ${cnDate(started)} ${hm(started)} 开始', style: TStyle.caption(context)),
+                  Text(tr('{0} · started {1} {2}', [project?.name ?? tr('Unfiled'), dayDate(started), hm(started)]), style: TStyle.caption(context)),
                   const SizedBox(height: 14),
                   Wrap(spacing: 8, runSpacing: 8, alignment: WrapAlignment.center, children: [
-                    Tag(project?.name ?? '停止后选择项目', icon: Icons.folder_outlined),
-                    Tag(langs.isEmpty ? '自动识别语言' : langs.join(' + '), icon: Icons.translate),
+                    Tag(project?.name ?? tr('Pick a project after stopping'), icon: Icons.folder_outlined),
+                    Tag(speechLabel(settings.languages), icon: Icons.translate),
                     GestureDetector(
                       onTap: () => ref.read(recordingControllerProvider.notifier).setTranslate(!s.translate),
                       child: Tag(
-                        s.translate ? '译为 ${languageNames[s.translateTo] ?? s.translateTo}' : '翻译：关',
+                        s.translate ? tr('Into {0}', [(Lang.decode(s.translateTo) ?? settings.translateLang).name]) : tr('Translation: off'),
                         icon: Icons.language,
                         tone: s.translate ? Tone.blue : Tone.neutral,
                       ),
                     ),
                   ]),
+                  if (s.translate) ...[
+                    const SizedBox(height: 12),
+                    Segmented<bool>(
+                      options: [(true, tr('Original + translation')), (false, tr('Translation only'))],
+                      value: bilingual,
+                      onChanged: (v) => ref.read(settingsProvider.notifier).update((a) => a.copyWith(bilingual: v)),
+                    ),
+                  ],
                   if (s.problem != null) ...[const SizedBox(height: 12), Note(s.problem!)],
                   const SizedBox(height: 20),
                 ]),
@@ -125,8 +135,8 @@ class _LivePageState extends ConsumerState<LivePage> {
               padding: EdgeInsets.fromLTRB(context.isDesktop ? 40 : 16, 0, context.isDesktop ? 40 : 16, 220),
               sliver: SliverList.list(children: [
                 if (s.segments.isEmpty && s.interim.isEmpty)
-                  EmptyHint(settings.hasGemini ? '开始说话，转录会出现在这里' : '没有 API Key，本次只录音', icon: Icons.graphic_eq),
-                for (final seg in s.segments) _Line(time: clock(seg.startMs), text: seg.text, translation: seg.translation),
+                  EmptyHint(settings.hasGemini ? tr('Start talking and the transcript appears here') : tr('No API key: recording audio only'), icon: Icons.graphic_eq),
+                for (final seg in s.segments) _Line(time: clock(seg.startMs), text: seg.text, translation: seg.translation, original: bilingual || !s.translate),
                 if (s.interim.isNotEmpty) _Line(time: clock(s.elapsedMs), text: s.interim, interim: true),
               ].map((w) => Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 760), child: w))).toList()),
             ),
@@ -152,20 +162,20 @@ class _LivePageState extends ConsumerState<LivePage> {
                       _Control(
                         icon: Icons.flag_outlined,
                         color: c.amber,
-                        label: '标记',
+                        label: tr('Mark'),
                         onTap: () {
                           ref.read(recordingControllerProvider.notifier).mark();
-                          toast(context, '已在 ${clock(s.elapsedMs)} 处标记');
+                          toast(context, tr('Marked at {0}', [clock(s.elapsedMs)]));
                         },
                       ),
                       Column(mainAxisSize: MainAxisSize.min, children: [
                         RecordButton(size: 72, recording: true, onPressed: stopping ? null : _stop),
                         const SizedBox(height: 6),
-                        Text('停止并保存', style: TStyle.caption(context)),
+                        Text(tr('Stop and save'), style: TStyle.caption(context)),
                       ]),
                       _Control(
                         icon: paused ? Icons.play_arrow_rounded : Icons.pause_rounded,
-                        label: paused ? '继续' : '暂停',
+                        label: paused ? tr('Resume') : tr('Pause'),
                         onTap: () {
                           final ctl = ref.read(recordingControllerProvider.notifier);
                           paused ? ctl.resume() : ctl.pause();
@@ -184,23 +194,30 @@ class _LivePageState extends ConsumerState<LivePage> {
 }
 
 class _Line extends StatelessWidget {
-  const _Line({required this.time, required this.text, this.translation, this.interim = false});
+  const _Line({required this.time, required this.text, this.translation, this.interim = false, this.original = true});
   final String time;
   final String text;
   final String? translation;
   final bool interim;
 
+  /// False shows only the translation, with the original as a faded stand-in until it arrives.
+  final bool original;
+
   @override
   Widget build(BuildContext context) {
     final c = context.c;
+    final hasTranslation = translation != null && translation!.isNotEmpty;
     return Padding(
       padding: const EdgeInsets.only(bottom: 16),
       child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
         SizedBox(width: 64, child: Padding(padding: const EdgeInsets.only(top: 3), child: Text(time, style: TStyle.mono(context)))),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(text, style: TStyle.transcript(context).copyWith(color: interim ? c.text3 : c.text1)),
-            if (translation != null && translation!.isNotEmpty)
+            if (!original && hasTranslation)
+              Text(translation!, style: TStyle.transcript(context).copyWith(color: c.text1))
+            else
+              Text(text, style: TStyle.transcript(context).copyWith(color: interim || !original ? c.text3 : c.text1)),
+            if (original && hasTranslation)
               Padding(
                 padding: const EdgeInsets.only(top: 2),
                 child: Text(translation!, style: TStyle.body(context).copyWith(color: c.text2)),
@@ -301,16 +318,16 @@ class _SaveSheetState extends ConsumerState<_SaveSheet> {
     return Padding(
       padding: const EdgeInsets.all(24),
       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Text('保存录音', style: TStyle.title(context)),
+        Text(tr('Save recording'), style: TStyle.title(context)),
         const SizedBox(height: 16),
-        FieldRow(label: '标题', child: TextField(controller: title)),
-        Text('保存到', style: TStyle.bodyStrong(context)),
+        FieldRow(label: tr('Title'), child: TextField(controller: title)),
+        Text(tr('Save to'), style: TStyle.bodyStrong(context)),
         const SizedBox(height: 6),
         ConstrainedBox(
           constraints: const BoxConstraints(maxHeight: 280),
           child: ListView(shrinkWrap: true, children: [
             for (final p in projects) option(p.id, p.name, c.project(p.color)),
-            option(null, '未归档（以后再整理）', c.text3),
+            option(null, tr('Unfiled (sort later)'), c.text3),
             TextButton.icon(
               style: TextButton.styleFrom(alignment: Alignment.centerLeft, foregroundColor: c.brand),
               onPressed: () async {
@@ -318,30 +335,30 @@ class _SaveSheetState extends ConsumerState<_SaveSheet> {
                 if (id != null) setState(() => projectId = id);
               },
               icon: const Icon(Icons.add, size: 18),
-              label: const Text('新建项目'),
+              label: Text(tr('New project')),
             ),
           ]),
         ),
         const SizedBox(height: 16),
         Row(children: [
-          Btn('丢弃', kind: BtnKind.danger, onPressed: () async {
-            if (!await confirm(context, '丢弃这段录音？', '音频和转录都会删除，无法恢复。', ok: '丢弃')) return;
+          Btn(tr('Discard'), kind: BtnKind.danger, onPressed: () async {
+            if (!await confirm(context, tr('Discard this recording?'), tr('The audio and transcript will be deleted for good.'), ok: tr('Discard'))) return;
             await ref.read(repoProvider).deleteRecording(widget.recordingId);
             if (context.mounted) Navigator.pop(context, false);
           }),
           const Spacer(),
-          Btn('保存', kind: BtnKind.primary, onPressed: () async {
+          Btn(tr('Save'), kind: BtnKind.primary, onPressed: () async {
             await saveRecording(
               ref.read(repoProvider),
               ref.read(jobsProvider),
               widget.recordingId,
               projectId: projectId,
-              title: title.text.trim().isEmpty ? '未命名录音' : title.text.trim(),
+              title: title.text.trim().isEmpty ? tr('Untitled recording') : title.text.trim(),
             );
             if (context.mounted) {
               Navigator.pop(context, true);
-              final name = projects.where((p) => p.id == projectId).firstOrNull?.name ?? '未归档';
-              toast(context, '已保存到「$name」${ref.read(settingsProvider).autoRefine ? '，正在后台精修转录' : ''}');
+              final name = projects.where((p) => p.id == projectId).firstOrNull?.name ?? tr('Unfiled');
+              toast(context, tr('Saved to "{0}"{1}', [name, ref.read(settingsProvider).autoRefine ? tr('; refining the transcript in the background') : '']));
             }
           }),
         ]),

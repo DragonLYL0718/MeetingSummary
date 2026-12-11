@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/format.dart';
 import '../../core/models.dart';
 import '../../data/database.dart';
+import '../../l10n/l10n.dart';
 import '../../state/services.dart';
 import '../common.dart';
 import '../shell.dart';
@@ -44,25 +45,25 @@ class _ProjectPageState extends ConsumerState<ProjectPage> {
             title: project.name,
             subtitle: project.description.isEmpty ? null : project.description,
             actions: [
-              Btn('项目设置', icon: Icons.tune_rounded, onPressed: () => openPage(context, ProjectSettingsPage(projectId: project.id))),
-              Btn('开始录音', icon: Icons.mic_none_rounded, kind: BtnKind.record,
+              Btn(tr('Project settings'), icon: Icons.tune_rounded, onPressed: () => openPage(context, ProjectSettingsPage(projectId: project.id))),
+              Btn(tr('Start recording'), icon: Icons.mic_none_rounded, kind: BtnKind.record,
                   onPressed: () => startRecording(context, ref, projectId: project.id)),
             ],
           ),
           Row(children: [
             Segmented<String>(
-              options: [('rec', '录音 ${recs.length}'), ('sum', '总结 ${summaries.length}'), ('todo', '待办 ${todos.where((t) => !t.done).length}')],
+              options: [('rec', tr('Recordings {0}', [recs.length])), ('sum', tr('Summaries {0}', [summaries.length])), ('todo', tr('To-dos {0}', [todos.where((t) => !t.done).length]))],
               value: tab,
               onChanged: (v) => setState(() => tab = v),
             ),
             const Spacer(),
             if (tab == 'rec' && recs.isNotEmpty)
-              Btn(sel.selected.isEmpty ? '多选' : '全选', kind: BtnKind.ghost, dense: true,
+              Btn(sel.selected.isEmpty ? tr('Select') : tr('Select all'), kind: BtnKind.ghost, dense: true,
                   onPressed: () => sel.selectAll(recs.map((r) => r.id))),
           ]),
           const SizedBox(height: 16),
           if (tab == 'rec') ...[
-            if (recs.isEmpty) const EmptyHint('这个项目还没有录音。点右上角「开始录音」。', icon: Icons.mic_none_rounded),
+            if (recs.isEmpty) EmptyHint(tr('No recordings in this project yet. Tap "Start recording" at the top right.'), icon: Icons.mic_none_rounded),
             for (final r in recs)
               RecordingRow(
                 rec: r,
@@ -76,11 +77,11 @@ class _ProjectPageState extends ConsumerState<ProjectPage> {
               ),
           ],
           if (tab == 'sum') ...[
-            if (summaries.isEmpty) const EmptyHint('选中一段或几段录音，点「生成总结」。', icon: Icons.auto_awesome_outlined),
+            if (summaries.isEmpty) EmptyHint(tr('Select one or more recordings and tap "Summarize".'), icon: Icons.auto_awesome_outlined),
             for (final s in summaries) SummaryCard(summary: s),
           ],
           if (tab == 'todo') ...[
-            if (todos.isEmpty) const EmptyHint('总结里提取的待办会出现在这里。', icon: Icons.checklist_rounded),
+            if (todos.isEmpty) EmptyHint(tr('To-dos taken from summaries show up here.'), icon: Icons.checklist_rounded),
             AppCard(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8), child: Column(children: [
               for (final t in todos) TodoTile(t, showProject: false),
             ])),
@@ -109,7 +110,7 @@ class SummaryCard extends StatelessWidget {
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
             Expanded(child: Text(summary.title, style: TStyle.heading(context))),
-            Text(cnDate(fromMs(summary.createdAt)), style: TStyle.caption(context)),
+            Text(dayDate(fromMs(summary.createdAt)), style: TStyle.caption(context)),
           ]),
           if (content.tldr.isNotEmpty) ...[
             const SizedBox(height: 6),
@@ -156,17 +157,17 @@ class RecordingSelectionState extends ConsumerState<RecordingSelection> {
               strong: true,
               padding: const EdgeInsets.fromLTRB(8, 6, 6, 6),
               child: Row(mainAxisSize: MainAxisSize.min, children: [
-                IconButton(icon: Icon(Icons.close, size: 18, color: c.text2), onPressed: clear, tooltip: '取消选择'),
-                Text('已选 ${selected.length} 段 · 共 ${duration(total)}', style: TStyle.bodyStrong(context)),
+                IconButton(icon: Icon(Icons.close, size: 18, color: c.text2), onPressed: clear, tooltip: tr('Clear selection')),
+                Text(tr('{0} selected · {1} total', [selected.length, duration(total)]), style: TStyle.bodyStrong(context)),
                 const SizedBox(width: 14),
-                Btn('移动到…', icon: Icons.drive_file_move_outline, onPressed: () async {
-                  final target = await pickProject(context, ref, title: '移动 ${selected.length} 段录音到…');
+                Btn(tr('Move to…'), icon: Icons.drive_file_move_outline, onPressed: () async {
+                  final target = await pickProject(context, ref, title: tr('Move {0} recordings to…', [selected.length]));
                   if (target == null) return;
                   await ref.read(repoProvider).moveRecordings(selected.toList(), target.id);
                   clear();
                 }),
                 const SizedBox(width: 8),
-                Btn('生成总结', icon: Icons.auto_awesome, kind: BtnKind.primary, onPressed: () async {
+                Btn(tr('Summarize'), icon: Icons.auto_awesome, kind: BtnKind.primary, onPressed: () async {
                   final ids = recs.map((r) => r.id).toList();
                   final projectId = widget.projectId ?? (recs.isEmpty ? null : recs.first.projectId);
                   final sid = await showSummarySheet(context, projectId: projectId, recordingIds: ids);

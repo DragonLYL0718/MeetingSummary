@@ -4,6 +4,8 @@ import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
+import '../l10n/l10n.dart';
+
 class GeminiException implements Exception {
   GeminiException(this.message, [this.status]);
   final String message;
@@ -61,7 +63,7 @@ class GeminiClient {
     final j = jsonDecode(utf8.decode(r.bodyBytes)) as Map<String, dynamic>;
     final parts = (((j['candidates'] as List?)?.first as Map?)?['content'] as Map?)?['parts'] as List?;
     if (parts == null || parts.isEmpty) {
-      throw GeminiException('模型没有返回内容（${j['promptFeedback'] ?? 'empty'}）');
+      throw GeminiException(tr('The model returned nothing ({0})', [j['promptFeedback'] ?? 'empty']));
     }
     return parts.map((p) => (p as Map)['text'] ?? '').join();
   }
@@ -92,7 +94,7 @@ class GeminiClient {
     );
     if (start.statusCode != 200) _fail(start);
     final uploadUrl = start.headers['x-goog-upload-url'];
-    if (uploadUrl == null) throw GeminiException('上传地址缺失');
+    if (uploadUrl == null) throw GeminiException(tr('Upload URL missing'));
 
     final up = await _http
         .post(
@@ -114,7 +116,7 @@ class GeminiClient {
       if (g.statusCode != 200) _fail(g);
       file = jsonDecode(g.body) as Map<String, dynamic>;
     }
-    if (file['state'] == 'FAILED') throw GeminiException('文件处理失败');
+    if (file['state'] == 'FAILED') throw GeminiException(tr('File processing failed'));
     return (
       uri: file['uri'] as String,
       name: file['name'] as String,

@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/format.dart';
 import '../../data/database.dart';
+import '../../l10n/l10n.dart';
 import '../../state/services.dart';
 import '../common.dart';
 import '../shell.dart';
@@ -27,10 +28,10 @@ class ProjectsPage extends ConsumerWidget {
       child: PageBody(bottom: 120, children: [
         PageHeader(
           kicker: kickerDate(DateTime.now()),
-          title: '项目',
+          title: tr('Projects'),
           actions: [
-            CircleIconBtn(Icons.search, tooltip: '搜索', onPressed: () => openPage(context, const SearchPage(query: '', standalone: true))),
-            CircleIconBtn(Icons.add, tooltip: '新建项目', onPressed: () async {
+            CircleIconBtn(Icons.search, tooltip: tr('Search'), onPressed: () => openPage(context, const SearchPage(query: '', standalone: true))),
+            CircleIconBtn(Icons.add, tooltip: tr('New project'), onPressed: () async {
               final id = await createProjectDialog(context, ref);
               if (id != null && context.mounted) await openPage(context, ProjectPage(projectId: id));
             }),
@@ -46,8 +47,8 @@ class ProjectsPage extends ConsumerWidget {
               const SizedBox(width: 12),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text('未归档 ${unfiled.length} 段录音', style: TStyle.bodyStrong(context)),
-                  Text('点开逐条放进项目', style: TStyle.caption(context)),
+                  Text(tr('{0} unfiled recordings', [unfiled.length]), style: TStyle.bodyStrong(context)),
+                  Text(tr('Open to file them into projects'), style: TStyle.caption(context)),
                 ]),
               ),
               Icon(Icons.chevron_right, color: c.text3),
@@ -55,7 +56,7 @@ class ProjectsPage extends ConsumerWidget {
           ),
           const SizedBox(height: 12),
         ],
-        if (projects.isEmpty) const EmptyHint('还没有项目。点右上角 + 新建一个。', icon: Icons.folder_outlined),
+        if (projects.isEmpty) EmptyHint(tr('No projects yet. Tap + at the top right to create one.'), icon: Icons.folder_outlined),
         for (final p in projects) ...[
           AppCard(
             padding: const EdgeInsets.all(16),
@@ -72,8 +73,7 @@ class ProjectsPage extends ConsumerWidget {
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text(p.name, style: TStyle.heading(context)),
                   Text(
-                    '${recs.where((r) => r.projectId == p.id).length} 段录音 · '
-                    '${summaries.where((s) => s.projectId == p.id).length} 份总结 · ${relativeDay(fromMs(p.updatedAt))}',
+                    tr('{0} recordings · {1} summaries · {2}', [recs.where((r) => r.projectId == p.id).length, summaries.where((s) => s.projectId == p.id).length, relativeDay(fromMs(p.updatedAt))]),
                     style: TStyle.caption(context),
                   ),
                 ]),
@@ -97,12 +97,12 @@ class UnfiledPage extends ConsumerWidget {
     return PageFrame(
       child: RecordingSelection(
         builder: (sel) => PageBody(bottom: 160, children: [
-          const PageHeader(
+          PageHeader(
             kicker: 'INBOX',
-            title: '未归档',
-            subtitle: '在首页开始、没选项目的录音放在这里。选中后可以移动到项目，或者直接生成总结。',
+            title: tr('Unfiled'),
+            subtitle: tr('Recordings started from Home without a project land here. Select them to move into a project or summarize directly.'),
           ),
-          if (recs.isEmpty) const EmptyHint('都整理好了'),
+          if (recs.isEmpty) EmptyHint(tr('All sorted')),
           for (final r in recs)
             RecordingRow(
               rec: r,
@@ -130,10 +130,10 @@ class TodosPage extends ConsumerWidget {
     }
     return PageFrame(
       child: PageBody(bottom: 120, children: [
-        PageHeader(kicker: 'ACTION ITEMS', title: '待办', subtitle: '${todos.length} 项未完成，来自各个总结。'),
-        if (todos.isEmpty) const EmptyHint('没有待办', icon: Icons.checklist_rounded),
+        PageHeader(kicker: 'ACTION ITEMS', title: tr('To-dos'), subtitle: tr('{0} open, from all summaries.', [todos.length])),
+        if (todos.isEmpty) EmptyHint(tr('No to-dos'), icon: Icons.checklist_rounded),
         for (final e in groups.entries) ...[
-          SectionHeader(projects.where((p) => p.id == e.key).firstOrNull?.name ?? '未归档', count: e.value.length),
+          SectionHeader(projects.where((p) => p.id == e.key).firstOrNull?.name ?? tr('Unfiled'), count: e.value.length),
           AppCard(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             child: Column(children: [for (final t in e.value) TodoTile(t, showProject: false)]),
@@ -209,15 +209,15 @@ class _SearchPageState extends ConsumerState<SearchPage> {
   Widget build(BuildContext context) {
     return PageFrame(
       child: PageBody(children: [
-        PageHeader(kicker: 'SEARCH', title: widget.query.isEmpty ? '全部录音' : '搜索', back: widget.standalone),
+        PageHeader(kicker: 'SEARCH', title: widget.query.isEmpty ? tr('All recordings') : tr('Search'), back: widget.standalone),
         TextField(
           controller: ctl,
           autofocus: widget.standalone,
-          decoration: const InputDecoration(hintText: '搜索标题和转录内容', prefixIcon: Icon(Icons.search, size: 18)),
+          decoration: InputDecoration(hintText: tr('Search titles and transcripts'), prefixIcon: Icon(Icons.search, size: 18)),
           onSubmitted: _run,
         ),
         const SizedBox(height: 16),
-        if (hits.isEmpty) const EmptyHint('没有找到'),
+        if (hits.isEmpty) EmptyHint(tr('Nothing found')),
         for (final (r, snippet) in hits) ...[
           RecordingRow(rec: r, showProject: true, menu: recordingMenu, onTap: () => openPage(context, RecordingDetailPage(recordingId: r.id))),
           if (snippet.isNotEmpty)

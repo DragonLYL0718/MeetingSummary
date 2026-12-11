@@ -3,6 +3,9 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../core/lang.dart';
+import '../l10n/l10n.dart';
+
 /// Defaults per pipeline stage. Users can type any model id in Settings.
 class Models {
   static const live = 'gemini-transcribe-live-1';
@@ -17,10 +20,10 @@ enum AudioPolicy { keep, afterRefine, none }
 AudioPolicy parsePolicy(String? s) =>
     AudioPolicy.values.firstWhere((p) => p.name == s, orElse: () => AudioPolicy.keep);
 
-const audioPolicyLabels = {
-  AudioPolicy.keep: '保留在录音的设备上',
-  AudioPolicy.afterRefine: '精修完成后删除',
-  AudioPolicy.none: '不保存（只留文字）',
+Map<AudioPolicy, String> get audioPolicyLabels => {
+  AudioPolicy.keep: tr('Keep on the recording device'),
+  AudioPolicy.afterRefine: tr('Delete after refining'),
+  AudioPolicy.none: tr('Do not keep (text only)'),
 };
 
 @immutable
@@ -34,8 +37,10 @@ class AppSettings {
     this.autoRefine = true,
     this.audioPolicy = AudioPolicy.keep,
     this.languageCodes = '',
-    this.translateTo = 'en',
+    this.translateTo = 'en|English',
     this.liveTranslate = false,
+    this.bilingual = true,
+    this.uiLanguage = '',
     this.themeMode = ThemeMode.system,
     this.firebaseApiKey = '',
     this.firebaseProjectId = '',
@@ -48,9 +53,11 @@ class AppSettings {
   final String summaryModel;
   final bool autoRefine;
   final AudioPolicy audioPolicy;
-  final String languageCodes; // comma separated BCP-47; empty = auto
-  final String translateTo; // BCP-47 target for live translation
+  final String languageCodes; // encoded Lang list (see lang.dart); empty = auto
+  final String translateTo; // encoded Lang: target for live translation
   final bool liveTranslate;
+  final bool bilingual; // live view shows original and translation, or translation only
+  final String uiLanguage; // encoded Lang; empty = follow the system
   final ThemeMode themeMode;
   final String firebaseApiKey;
   final String firebaseProjectId;
@@ -58,8 +65,8 @@ class AppSettings {
   bool get hasGemini => geminiKey.trim().isNotEmpty;
   bool get hasFirebase => firebaseApiKey.trim().isNotEmpty && firebaseProjectId.trim().isNotEmpty;
 
-  List<String> get languageList =>
-      languageCodes.split(',').map((s) => s.trim()).where((s) => s.isNotEmpty).toList();
+  List<Lang> get languages => decodeLangs(languageCodes);
+  Lang get translateLang => Lang.decode(translateTo) ?? const Lang('en', 'English');
 
   AppSettings copyWith({
     String? geminiKey,
@@ -72,6 +79,8 @@ class AppSettings {
     String? languageCodes,
     String? translateTo,
     bool? liveTranslate,
+    bool? bilingual,
+    String? uiLanguage,
     ThemeMode? themeMode,
     String? firebaseApiKey,
     String? firebaseProjectId,
@@ -86,6 +95,8 @@ class AppSettings {
     languageCodes: languageCodes ?? this.languageCodes,
     translateTo: translateTo ?? this.translateTo,
     liveTranslate: liveTranslate ?? this.liveTranslate,
+    bilingual: bilingual ?? this.bilingual,
+    uiLanguage: uiLanguage ?? this.uiLanguage,
     themeMode: themeMode ?? this.themeMode,
     firebaseApiKey: firebaseApiKey ?? this.firebaseApiKey,
     firebaseProjectId: firebaseProjectId ?? this.firebaseProjectId,
@@ -96,6 +107,8 @@ class AppSettings {
 class SettingsStore {
   SettingsStore(this._prefs);
   final SharedPreferences _prefs;
+
+  SharedPreferences get prefs => _prefs;
 
   static const secure = FlutterSecureStorage(
     // The legacy macOS keychain needs no Keychain Sharing entitlement or signing team.
@@ -119,8 +132,10 @@ class SettingsStore {
       autoRefine: _prefs.getBool('auto_refine') ?? true,
       audioPolicy: parsePolicy(_prefs.getString('audio_policy')),
       languageCodes: s('language_codes', ''),
-      translateTo: s('translate_to', 'en'),
+      translateTo: s('translate_to', 'en|English'),
       liveTranslate: _prefs.getBool('live_translate') ?? false,
+      bilingual: _prefs.getBool('bilingual') ?? true,
+      uiLanguage: s('ui_language', ''),
       themeMode: ThemeMode.values.firstWhere(
         (m) => m.name == _prefs.getString('theme_mode'),
         orElse: () => ThemeMode.system,
@@ -141,6 +156,8 @@ class SettingsStore {
     await _prefs.setString('language_codes', a.languageCodes);
     await _prefs.setString('translate_to', a.translateTo);
     await _prefs.setBool('live_translate', a.liveTranslate);
+    await _prefs.setBool('bilingual', a.bilingual);
+    await _prefs.setString('ui_language', a.uiLanguage);
     await _prefs.setString('theme_mode', a.themeMode.name);
     await _prefs.setString('firebase_api_key', a.firebaseApiKey.trim());
     await _prefs.setString('firebase_project_id', a.firebaseProjectId.trim());

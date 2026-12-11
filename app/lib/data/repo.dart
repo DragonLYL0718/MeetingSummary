@@ -40,7 +40,7 @@ class Repo {
         createdAt: t,
         updatedAt: t,
       ));
-      await addMemoryRevision(id, defaultMemory, 'template');
+      await addMemoryRevision(id, defaultMemory(), 'template');
     });
     return id;
   }
@@ -71,7 +71,7 @@ class Repo {
           ..orderBy([(m) => OrderingTerm.desc(m.createdAt)])
           ..limit(1))
         .getSingleOrNull();
-    return row?.content ?? defaultMemory;
+    return row?.content ?? defaultMemory();
   }
 
   Future<void> addMemoryRevision(String projectId, String content, String source) async {

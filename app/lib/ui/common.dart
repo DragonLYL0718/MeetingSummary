@@ -5,7 +5,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/format.dart';
+import '../core/lang.dart';
 import '../data/database.dart';
+import '../l10n/l10n.dart';
 import '../state/services.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -41,15 +43,15 @@ class RecordingRow extends ConsumerWidget {
     }
     final meta = [
       if (project != null) project.name,
-      '${cnDate(start)} ${hm(start)}',
+      '${dayDate(start)} ${hm(start)}',
       duration(rec.durationMs),
       if (rec.languages.isNotEmpty) _langs(rec.languages),
     ].join(' · ');
     final tags = [
-      if (rec.refineStatus == 'running') const Tag('精修中', tone: Tone.amber),
-      if (rec.refineStatus == 'done') const Tag('已精修', tone: Tone.green),
-      if (rec.refineStatus == 'failed') const Tag('精修失败', tone: Tone.red),
-      if (summarized) const Tag('已总结', tone: Tone.blue),
+      if (rec.refineStatus == 'running') Tag(tr('Refining'), tone: Tone.amber),
+      if (rec.refineStatus == 'done') Tag(tr('Refined'), tone: Tone.green),
+      if (rec.refineStatus == 'failed') Tag(tr('Refine failed'), tone: Tone.red),
+      if (summarized) Tag(tr('Summarized'), tone: Tone.blue),
     ];
     final r = BorderRadius.circular(14);
     return Padding(
@@ -96,35 +98,31 @@ class RecordingRow extends ConsumerWidget {
     );
   }
 
-  static String _langs(String codes) => codes
-      .split(',')
-      .map((l) => l.startsWith('zh') || l.startsWith('cmn') ? '中文' : (l.startsWith('en') ? 'English' : l))
-      .toSet()
-      .join(' / ');
+  static String _langs(String codes) => codes.split(',').map(speechLangLabel).toSet().join(' / ');
 
   Future<void> _onMenu(BuildContext context, WidgetRef ref, String v) async {
     final repo = ref.read(repoProvider);
     switch (v) {
       case 'move':
-        final target = await pickProject(context, ref, title: '移动到…');
+        final target = await pickProject(context, ref, title: tr('Move to…'));
         if (target != null) await repo.moveRecordings([rec.id], target.id);
       case 'rename':
-        final t = await promptText(context, title: '重命名', initial: rec.title);
+        final t = await promptText(context, title: tr('Rename'), initial: rec.title);
         if (t != null && t.trim().isNotEmpty) {
           await repo.updateRecording(rec.id, RecordingsCompanion(title: Value(t.trim())));
         }
       case 'delete':
-        if (await confirm(context, '删除「${rec.title}」？', '转录和本机音频都会删除。')) {
+        if (await confirm(context, tr('Delete "{0}"?', [rec.title]), tr('The transcript and the audio on this device will be deleted.'))) {
           await repo.deleteRecording(rec.id);
         }
     }
   }
 }
 
-const recordingMenu = [
-  PopupMenuItem(value: 'rename', child: Text('重命名')),
-  PopupMenuItem(value: 'move', child: Text('移动到…')),
-  PopupMenuItem(value: 'delete', child: Text('删除')),
+List<PopupMenuItem<String>> get recordingMenu => [
+  PopupMenuItem(value: 'rename', child: Text(tr('Rename'))),
+  PopupMenuItem(value: 'move', child: Text(tr('Move to…'))),
+  PopupMenuItem(value: 'delete', child: Text(tr('Delete'))),
 ];
 
 /// Result of [pickProject]: id null means the unfiled inbox.
@@ -133,7 +131,7 @@ class ProjectChoice {
   final String? id;
 }
 
-Future<ProjectChoice?> pickProject(BuildContext context, WidgetRef ref, {String title = '选择项目', String? current}) {
+Future<ProjectChoice?> pickProject(BuildContext context, WidgetRef ref, {String? title, String? current}) {
   return showDialog<ProjectChoice>(
     context: context,
     builder: (ctx) {
@@ -149,17 +147,17 @@ Future<ProjectChoice?> pickProject(BuildContext context, WidgetRef ref, {String 
         onTap: () => Navigator.pop(ctx, ProjectChoice(id)),
       );
       return AlertDialog(
-        title: Text(title, style: TStyle.title(ctx)),
+        title: Text(title ?? tr('Choose a project'), style: TStyle.title(ctx)),
         content: SizedBox(
           width: 360,
           child: ListView(shrinkWrap: true, children: [
-            item(null, '未归档', c.text3),
+            item(null, tr('Unfiled'), c.text3),
             for (final p in projects) item(p.id, p.name, c.project(p.color)),
             const Divider(),
             ListTile(
               dense: true,
               leading: Icon(Icons.add, size: 18, color: c.brand),
-              title: Text('新建项目', style: TStyle.body(ctx).copyWith(color: c.brand)),
+              title: Text(tr('New project'), style: TStyle.body(ctx).copyWith(color: c.brand)),
               onTap: () async {
                 final id = await createProjectDialog(ctx, ref);
                 if (id != null && ctx.mounted) Navigator.pop(ctx, ProjectChoice(id));
@@ -173,7 +171,7 @@ Future<ProjectChoice?> pickProject(BuildContext context, WidgetRef ref, {String 
 }
 
 Future<String?> createProjectDialog(BuildContext context, WidgetRef ref) async {
-  final name = await promptText(context, title: '新建项目', hint: '例如：每周组会');
+  final name = await promptText(context, title: tr('New project'), hint: tr('e.g. Weekly lab meeting'));
   if (name == null || name.trim().isEmpty) return null;
   final count = ref.read(projectsProvider).value?.length ?? 0;
   return ref.read(repoProvider).createProject(name.trim(), color: count % 6);
@@ -197,22 +195,22 @@ Future<String?> promptText(BuildContext context, {required String title, String 
         ),
       ),
       actions: [
-        Btn('取消', kind: BtnKind.ghost, onPressed: () => Navigator.pop(ctx)),
-        Btn('确定', kind: BtnKind.primary, onPressed: () => Navigator.pop(ctx, ctl.text)),
+        Btn(tr('Cancel'), kind: BtnKind.ghost, onPressed: () => Navigator.pop(ctx)),
+        Btn(tr('OK'), kind: BtnKind.primary, onPressed: () => Navigator.pop(ctx, ctl.text)),
       ],
     ),
   );
 }
 
-Future<bool> confirm(BuildContext context, String title, String body, {String ok = '删除'}) async {
+Future<bool> confirm(BuildContext context, String title, String body, {String? ok}) async {
   final r = await showDialog<bool>(
     context: context,
     builder: (ctx) => AlertDialog(
       title: Text(title, style: TStyle.title(ctx)),
       content: Text(body, style: TStyle.body(ctx)),
       actions: [
-        Btn('取消', kind: BtnKind.ghost, onPressed: () => Navigator.pop(ctx, false)),
-        Btn(ok, kind: BtnKind.record, onPressed: () => Navigator.pop(ctx, true)),
+        Btn(tr('Cancel'), kind: BtnKind.ghost, onPressed: () => Navigator.pop(ctx, false)),
+        Btn(ok ?? tr('Delete'), kind: BtnKind.record, onPressed: () => Navigator.pop(ctx, true)),
       ],
     ),
   );
@@ -349,6 +347,42 @@ class TodoTile extends ConsumerWidget {
           ),
         ),
       ]),
+    );
+  }
+}
+
+/// Pill that opens a menu of choices.
+class PickerChip extends StatelessWidget {
+  const PickerChip({super.key, required this.icon, required this.label, required this.items, required this.onSelected, this.highlight = false, this.disabled = const {}});
+  final IconData icon;
+  final String label;
+  final List<(String, String)> items;
+  final ValueChanged<String> onSelected;
+  final bool highlight;
+  final Set<String> disabled;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    return PopupMenuButton<String>(
+      tooltip: '',
+      onSelected: onSelected,
+      itemBuilder: (_) => [for (final (v, l) in items) PopupMenuItem(value: v, enabled: !disabled.contains(v), child: Text(l))],
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        decoration: BoxDecoration(
+          color: highlight ? c.brand : c.glassStrong,
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(color: highlight ? Colors.transparent : c.glassEdge),
+        ),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Icon(icon, size: 15, color: highlight ? c.onBrand : c.text2),
+          const SizedBox(width: 6),
+          Text(label, style: TextStyle(fontSize: 13, color: highlight ? c.onBrand : c.text1)),
+          const SizedBox(width: 4),
+          Icon(Icons.expand_more, size: 16, color: highlight ? c.onBrand : c.text3),
+        ]),
+      ),
     );
   }
 }

@@ -9,6 +9,7 @@ import '../../ai/summarizer.dart';
 import '../../core/format.dart';
 import '../../core/models.dart';
 import '../../data/database.dart';
+import '../../l10n/l10n.dart';
 import '../../settings/settings.dart';
 import '../../state/services.dart';
 import '../common.dart';
@@ -112,9 +113,9 @@ class _SummarySheetState extends ConsumerState<_SummarySheet> {
       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         const Kicker('NEW SUMMARY'),
         const SizedBox(height: 8),
-        Text('生成总结', style: TStyle.title(context)),
+        Text(tr('Summarize'), style: TStyle.title(context)),
         const SizedBox(height: 4),
-        Text('${recs.length} 段录音 · 共 ${duration(total)} · ${settings.summaryModel}', style: TStyle.caption(context)),
+        Text(tr('{0} recordings · {1} total · {2}', [recs.length, duration(total), settings.summaryModel]), style: TStyle.caption(context)),
         const SizedBox(height: 16),
         Flexible(
           child: ListView(shrinkWrap: true, children: [
@@ -123,7 +124,7 @@ class _SummarySheetState extends ConsumerState<_SummarySheet> {
                 Padding(
                   padding: const EdgeInsets.only(left: 12, bottom: 6),
                   child: Text(
-                    '间隔 ${duration((recs[i].startedAt - (recs[i - 1].endedAt ?? recs[i - 1].startedAt)).clamp(0, 1 << 40))}',
+                    tr('{0} gap', [duration((recs[i].startedAt - (recs[i - 1].endedAt ?? recs[i - 1].startedAt)).clamp(0, 1 << 40))]),
                     style: TStyle.caption(context).copyWith(color: c.text3),
                   ),
                 ),
@@ -140,7 +141,7 @@ class _SummarySheetState extends ConsumerState<_SummarySheet> {
               ),
             ],
             const SizedBox(height: 14),
-            Text('模板', style: TStyle.bodyStrong(context)),
+            Text(tr('Template'), style: TStyle.bodyStrong(context)),
             const SizedBox(height: 8),
             Wrap(spacing: 8, runSpacing: 8, children: [
               for (final t in templates)
@@ -160,13 +161,13 @@ class _SummarySheetState extends ConsumerState<_SummarySheet> {
             Text(templateById(template).instructions, style: TStyle.caption(context)),
             const SizedBox(height: 14),
             FieldRow(
-              label: '这次的额外要求（可选）',
-              child: TextField(controller: extra, minLines: 2, maxLines: 4, decoration: const InputDecoration(hintText: '例如：重点写预算部分')),
+              label: tr('Extra instructions for this summary (optional)'),
+              child: TextField(controller: extra, minLines: 2, maxLines: 4, decoration: InputDecoration(hintText: tr('e.g. Focus on the budget'))),
             ),
             Note(
               widget.projectId == null
-                  ? '这些录音不属于任何项目，所以不会使用或更新项目记忆。'
-                  : '会一起发给模型：项目简介、项目记忆、项目的总结 Prompt 和以上转录。',
+                  ? tr('These recordings are not in a project, so no project memory is used or updated.')
+                  : tr("Sent to the model together: project description, project memory, the project's summary prompt and the transcripts above."),
               tone: Tone.blue,
             ),
             if (error != null) ...[const SizedBox(height: 10), Note(error!, tone: Tone.red)],
@@ -174,11 +175,11 @@ class _SummarySheetState extends ConsumerState<_SummarySheet> {
         ),
         const SizedBox(height: 16),
         Row(children: [
-          Btn('查看 Prompt', kind: BtnKind.ghost, onPressed: _preview),
+          Btn(tr('View prompt'), kind: BtnKind.ghost, onPressed: _preview),
           const Spacer(),
-          Btn('取消', kind: BtnKind.ghost, onPressed: busy ? null : () => Navigator.pop(context)),
+          Btn(tr('Cancel'), kind: BtnKind.ghost, onPressed: busy ? null : () => Navigator.pop(context)),
           const SizedBox(width: 8),
-          Btn(busy ? '生成中…' : '生成', icon: Icons.auto_awesome, kind: BtnKind.primary, busy: busy,
+          Btn(busy ? tr('Generating…') : tr('Generate'), icon: Icons.auto_awesome, kind: BtnKind.primary, busy: busy,
               onPressed: settings.hasGemini && recs.isNotEmpty ? _generate : null),
         ]),
       ]),
@@ -189,15 +190,15 @@ class _SummarySheetState extends ConsumerState<_SummarySheet> {
 Future<void> showPromptDialog(BuildContext context, String prompt) => showDialog<void>(
   context: context,
   builder: (ctx) => AlertDialog(
-    title: Text('发给模型的 Prompt', style: TStyle.title(ctx)),
+    title: Text(tr('Prompt sent to the model'), style: TStyle.title(ctx)),
     content: SizedBox(
       width: 640,
       height: 480,
       child: SingleChildScrollView(child: SelectableText(prompt, style: TStyle.mono(ctx, size: 12, color: ctx.c.text1))),
     ),
     actions: [
-      Btn('复制', onPressed: () => Clipboard.setData(ClipboardData(text: prompt))),
-      Btn('关闭', kind: BtnKind.primary, onPressed: () => Navigator.pop(ctx)),
+      Btn(tr('Copy'), onPressed: () => Clipboard.setData(ClipboardData(text: prompt))),
+      Btn(tr('Off'), kind: BtnKind.primary, onPressed: () => Navigator.pop(ctx)),
     ],
   ),
 );
@@ -252,22 +253,22 @@ class SummaryDetailPage extends ConsumerWidget {
               border: Border(left: BorderSide(color: c.accent, width: 3)),
             ),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('一句话结论', style: TStyle.caption(context).copyWith(color: c.brand)),
+              Text(tr('In one sentence'), style: TStyle.caption(context).copyWith(color: c.brand)),
               const SizedBox(height: 4),
               Text(content.tldr, style: TStyle.bodyStrong(context)),
             ]),
           ),
-        points('讨论要点', content.points),
-        points('决定', content.decisions),
+        points(tr('Key points'), content.points),
+        points(tr('Decisions'), content.decisions),
         if (todos.isNotEmpty) ...[
           const SizedBox(height: 18),
-          Text('待办', style: TStyle.heading(context)),
+          Text(tr('To-dos'), style: TStyle.heading(context)),
           const SizedBox(height: 4),
           for (final t in todos) TodoTile(t, showProject: false),
         ],
         if (content.openQuestions.isNotEmpty) ...[
           const SizedBox(height: 18),
-          Text('还没定的问题', style: TStyle.heading(context)),
+          Text(tr('Open questions'), style: TStyle.heading(context)),
           const SizedBox(height: 8),
           for (final q in content.openQuestions)
             Padding(
@@ -286,7 +287,7 @@ class SummaryDetailPage extends ConsumerWidget {
       const SizedBox(height: 16),
       AppCard(
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Text('来源', style: TStyle.heading(context)),
+          Text(tr('Sources'), style: TStyle.heading(context)),
           const SizedBox(height: 8),
           for (final r in (ref.watch(allRecordingsProvider).value ?? const <Recording>[]).where((r) => recIds.contains(r.id)))
             ListTile(
@@ -304,7 +305,7 @@ class SummaryDetailPage extends ConsumerWidget {
             child: Row(children: [
               Icon(Icons.description_outlined, size: 16, color: c.brand),
               const SizedBox(width: 6),
-              Text('查看这次用的 Prompt 和上下文', style: TStyle.body(context).copyWith(color: c.brand)),
+              Text(tr('View the prompt and context used'), style: TStyle.body(context).copyWith(color: c.brand)),
             ]),
           ),
         ]),
@@ -317,20 +318,20 @@ class SummaryDetailPage extends ConsumerWidget {
           back: true,
           kicker: 'SUMMARY · ${s.model}',
           title: s.title,
-          subtitle: '${cnDate(fromMs(s.createdAt))} ${hm(fromMs(s.createdAt))} · ${recIds.length} 段录音${project == null ? '' : ' · ${project.name}'}',
+          subtitle: tr('{0} {1} · {2} recordings{3}', [dayDate(fromMs(s.createdAt)), hm(fromMs(s.createdAt)), recIds.length, project == null ? '' : ' · ${project.name}']),
           actions: [
-            Btn('重新生成', icon: Icons.refresh, onPressed: () async {
+            Btn(tr('Regenerate'), icon: Icons.refresh, onPressed: () async {
               final id = await showSummarySheet(context, projectId: s.projectId, recordingIds: recIds);
               if (id != null && context.mounted) {
                 await Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => SummaryDetailPage(summaryId: id)));
               }
             }),
-            Btn('复制 Markdown', icon: Icons.copy_rounded, onPressed: () async {
+            Btn(tr('Copy Markdown'), icon: Icons.copy_rounded, onPressed: () async {
               await Clipboard.setData(ClipboardData(text: content.toMarkdown()));
-              if (context.mounted) toast(context, '已复制 Markdown');
+              if (context.mounted) toast(context, tr('Markdown copied'));
             }),
-            Btn('删除', icon: Icons.delete_outline, kind: BtnKind.ghost, onPressed: () async {
-              if (!await confirm(context, '删除这份总结？', '录音不会受影响。')) return;
+            Btn(tr('Delete'), icon: Icons.delete_outline, kind: BtnKind.ghost, onPressed: () async {
+              if (!await confirm(context, tr('Delete this summary?'), tr('The recordings are not affected.'))) return;
               await ref.read(repoProvider).updateSummary(s.id, const SummariesCompanion(deleted: Value(true)));
               if (context.mounted) Navigator.of(context).maybePop();
             }),
@@ -365,11 +366,11 @@ class _MemorySuggestions extends ConsumerWidget {
         Row(children: [
           Icon(Icons.menu_book_outlined, size: 18, color: c.brand),
           const SizedBox(width: 8),
-          Expanded(child: Text('建议更新项目记忆', style: TStyle.heading(context))),
+          Expanded(child: Text(tr('Suggested memory updates'), style: TStyle.heading(context))),
           Text('${list.length}', style: TStyle.caption(context)),
         ]),
         const SizedBox(height: 4),
-        Text(list.isEmpty ? '这次没有需要写进记忆的内容。' : '模型从这次总结里找到 ${list.length} 处可以写进记忆的内容。',
+        Text(list.isEmpty ? tr('Nothing to add to the memory this time.') : tr('The model found {0} things worth adding to the memory.', [list.length]),
             style: TStyle.caption(context)),
         const SizedBox(height: 10),
         for (var i = 0; i < list.length; i++)
@@ -382,7 +383,7 @@ class _MemorySuggestions extends ConsumerWidget {
             ),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(
-                '${list[i].kind == 'update' ? '~ 修改' : '+ 新增'}  ${list[i].section}',
+                '${list[i].kind == 'update' ? tr('~ Update') : tr('+ Add')}  ${list[i].section}',
                 style: TStyle.caption(context).copyWith(color: list[i].kind == 'update' ? c.amber : c.green),
               ),
               const SizedBox(height: 4),
@@ -394,21 +395,21 @@ class _MemorySuggestions extends ConsumerWidget {
                 'accepted' => Row(children: [
                     Icon(Icons.check, size: 16, color: c.green),
                     const SizedBox(width: 4),
-                    Text('已接受', style: TStyle.caption(context).copyWith(color: c.green)),
+                    Text(tr('Accepted'), style: TStyle.caption(context).copyWith(color: c.green)),
                   ]),
-                'dismissed' => Text('已忽略', style: TStyle.caption(context)),
+                'dismissed' => Text(tr('Dismissed'), style: TStyle.caption(context)),
                 _ => Row(children: [
-                    Btn('接受', icon: Icons.check, dense: true, onPressed: () => jobs.acceptSuggestions(summary, [i])),
+                    Btn(tr('Accept'), icon: Icons.check, dense: true, onPressed: () => jobs.acceptSuggestions(summary, [i])),
                     const SizedBox(width: 8),
-                    Btn('忽略', kind: BtnKind.ghost, dense: true, onPressed: () => jobs.dismissSuggestion(summary, i)),
+                    Btn(tr('Dismiss'), kind: BtnKind.ghost, dense: true, onPressed: () => jobs.dismissSuggestion(summary, i)),
                   ]),
               },
             ]),
           ),
         if (pending.isNotEmpty)
           Row(children: [
-            Expanded(child: Text('接受后写入新的记忆版本，可以回滚', style: TStyle.caption(context))),
-            Btn('全部接受', kind: BtnKind.primary, dense: true, onPressed: () => jobs.acceptSuggestions(summary, pending)),
+            Expanded(child: Text(tr('Accepting writes a new memory version you can restore from'), style: TStyle.caption(context))),
+            Btn(tr('Accept all'), kind: BtnKind.primary, dense: true, onPressed: () => jobs.acceptSuggestions(summary, pending)),
           ]),
       ]),
     );

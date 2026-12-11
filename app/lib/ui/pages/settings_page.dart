@@ -2,11 +2,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../ai/gemini_client.dart';
-import '../../ai/translator.dart';
 import '../../core/format.dart';
+import '../../core/lang.dart';
+import '../../l10n/l10n.dart';
 import '../../settings/settings.dart';
 import '../../state/sync.dart';
+import '../../state/ui_language.dart';
 import '../common.dart';
+import '../lang_picker.dart';
 import '../theme.dart';
 import '../widgets.dart';
 
@@ -89,6 +92,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   Widget build(BuildContext context) {
     final s = ref.watch(settingsProvider);
     final sync = ref.watch(syncProvider);
+    final ui = ref.watch(uiLangProvider);
     final c = context.c;
 
     Widget modelRow(String label, String hint, TextEditingController ctl) => FieldRow(
@@ -99,11 +103,38 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
 
     return PageFrame(
       child: PageBody(maxWidth: 820, bottom: 120, children: [
-        const PageHeader(kicker: 'SETTINGS', title: '设置'),
-        _section('模型与 API Key', kicker: 'GEMINI', [
+        PageHeader(kicker: 'SETTINGS', title: tr('Settings')),
+        _section(tr('Language'), kicker: 'LANGUAGE', [
+          FieldRow(
+            label: tr('Interface language'),
+            hint: tr('Chinese and English are built in. Other languages are translated once with your Gemini API key and kept on this device.'),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: PickerChip(
+                icon: Icons.language,
+                label: s.uiLanguage.isEmpty ? tr('System ({0})', [systemLang().name]) : ui.lang.name,
+                items: [('', tr('System ({0})', [systemLang().name])), ...targetPresets],
+                onSelected: (v) async {
+                  final lang = v == otherLang ? (await askLanguages(context, ref, speech: false))?.firstOrNull : Lang.decode(v);
+                  if (v.isEmpty || lang != null) await ref.read(uiLangProvider.notifier).select(lang);
+                },
+              ),
+            ),
+          ),
+          if (ui.busy) ...[
+            LinearProgressIndicator(value: ui.total == 0 ? null : ui.done / ui.total),
+            const SizedBox(height: 6),
+            Text(tr('Translating the interface into {0}: {1}/{2}', [ui.lang.name, ui.done, ui.total]), style: TStyle.caption(context)),
+          ] else if (ui.error != null)
+            Row(children: [
+              Expanded(child: Text(ui.error!, style: TStyle.caption(context).copyWith(color: c.record))),
+              Btn(tr('Retry'), dense: true, onPressed: () => ref.read(uiLangProvider.notifier).translateMissing()),
+            ]),
+        ]),
+        _section(tr('Models and API key'), kicker: 'GEMINI', [
           FieldRow(
             label: 'Gemini API Key',
-            hint: '只保存在这台设备的钥匙串里，不会同步。到 aistudio.google.com 的「Get API key」免费申请。',
+            hint: tr('Stored only in this device\'s keychain and never synced. Get one free under "Get API key" at aistudio.google.com.'),
             child: Row(children: [
               Expanded(
                 child: TextField(
@@ -120,52 +151,82 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                 ),
               ),
               const SizedBox(width: 8),
-              Btn('保存并验证', kind: BtnKind.primary, busy: checking, onPressed: _checkKey),
+              Btn(tr('Save and verify'), kind: BtnKind.primary, busy: checking, onPressed: _checkKey),
             ]),
           ),
-          if (keyStatus == 'ok') const Tag('已验证', tone: Tone.green, icon: Icons.check),
-          if (keyStatus != null && keyStatus != 'ok') Note('验证失败：$keyStatus', tone: Tone.red),
+          if (keyStatus == 'ok') Tag(tr('Verified'), tone: Tone.green, icon: Icons.check),
+          if (keyStatus != null && keyStatus != 'ok') Note(tr('Verification failed: {0}', [keyStatus]), tone: Tone.red),
           const SizedBox(height: 12),
-          const Note(
-            'Gemini API 免费层不收费，但 Google 会用免费层的数据改进产品。敏感会议请在 Google AI Studio 开通付费层（付费层的数据不会被用于训练）。',
+          Note(
+            tr('The Gemini API free tier costs nothing, but Google may use free-tier data to improve its products. For sensitive meetings, enable the paid tier in Google AI Studio (paid-tier data is not used for training).'),
           ),
           const SizedBox(height: 20),
-          Text('各环节使用的模型', style: TStyle.heading(context)),
+          Text(tr('Model for each step'), style: TStyle.heading(context)),
           const SizedBox(height: 12),
-          modelRow('实时转录', '自动识别语言，单次连接 10 分钟，App 会自动续接', live),
-          modelRow('精修转录', '停止后处理整段音频：说话人和时间戳', refine),
-          modelRow('实时翻译', '逐句翻译，带前几句做上下文', translate),
-          modelRow('总结', '多段录音 + 项目记忆 + 模板', summary),
-          Align(alignment: Alignment.centerRight, child: Btn('保存模型设置', onPressed: () async {
+          modelRow(tr('Live transcript'), tr('Detects the language; each connection lasts 10 minutes and the app reconnects automatically'), live),
+          modelRow(tr('Refine transcript'), tr('Processes the whole audio after you stop: speakers and timestamps'), refine),
+          modelRow(tr('Live translation'), tr('Line by line, with the previous lines as context'), translate),
+          modelRow(tr('Summary'), tr('Recordings + project memory + template'), summary),
+          Align(alignment: Alignment.centerRight, child: Btn(tr('Save model settings'), onPressed: () async {
             await _saveModels();
-            if (context.mounted) toast(context, '已保存');
+            if (context.mounted) toast(context, tr('Saved'));
           })),
         ]),
-        _section('转录与音频', kicker: 'RECORDING', [
+        _section(tr('Transcription and audio'), kicker: 'RECORDING', [
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             value: s.autoRefine,
             onChanged: (v) => _n.update((a) => a.copyWith(autoRefine: v)),
-            title: Text('保存后自动精修', style: TStyle.body(context)),
-            subtitle: Text('用 Gemini Transcribe 补上说话人和时间戳', style: TStyle.caption(context)),
+            title: Text(tr('Refine automatically after saving'), style: TStyle.body(context)),
+            subtitle: Text(tr('Adds speakers and timestamps with Gemini Transcribe'), style: TStyle.caption(context)),
           ),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             value: s.liveTranslate,
             onChanged: (v) => _n.update((a) => a.copyWith(liveTranslate: v)),
-            title: Text('默认开启实时翻译', style: TStyle.body(context)),
+            title: Text(tr('Turn on live translation by default'), style: TStyle.body(context)),
           ),
           FieldRow(
-            label: '翻译成',
-            child: DropdownButtonFormField<String>(
-              initialValue: languageNames.containsKey(s.translateTo) ? s.translateTo : 'en',
-              items: [for (final e in languageNames.entries) DropdownMenuItem(value: e.key, child: Text(e.value))],
-              onChanged: (v) => _n.update((a) => a.copyWith(translateTo: v)),
+            label: tr('Transcription languages'),
+            hint: tr('Naming the languages improves accuracy; leave empty to detect 88 languages automatically, including mixed speech.'),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: PickerChip(
+                icon: Icons.translate,
+                label: speechLabel(s.languages),
+                items: speechPresets,
+                onSelected: (v) async {
+                  final langs = v == otherLang ? await askLanguages(context, ref, speech: true) : decodeLangs(v);
+                  if (langs != null) await _n.update((a) => a.copyWith(languageCodes: encodeLangs(langs)));
+                },
+              ),
             ),
           ),
           FieldRow(
-            label: '默认音频保留',
-            hint: '每个项目可以单独设置。',
+            label: tr('Translate into'),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: PickerChip(
+                icon: Icons.language,
+                label: s.translateLang.name,
+                items: targetPresets,
+                onSelected: (v) async {
+                  final lang = v == otherLang ? (await askLanguages(context, ref, speech: false))?.firstOrNull : Lang.decode(v);
+                  if (lang != null) await _n.update((a) => a.copyWith(translateTo: lang.encode()));
+                },
+              ),
+            ),
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            value: s.bilingual,
+            onChanged: (v) => _n.update((a) => a.copyWith(bilingual: v)),
+            title: Text(tr('Show the original next to the translation'), style: TStyle.body(context)),
+            subtitle: Text(tr('Off shows only the translation. You can also switch while recording.'), style: TStyle.caption(context)),
+          ),
+          FieldRow(
+            label: tr('Default audio retention'),
+            hint: tr('Each project can override this.'),
             child: DropdownButtonFormField<AudioPolicy>(
               initialValue: s.audioPolicy,
               items: [for (final e in audioPolicyLabels.entries) DropdownMenuItem(value: e.key, child: Text(e.value))],
@@ -173,38 +234,36 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             ),
           ),
         ]),
-        _section('账号与同步', kicker: 'FIREBASE', [
+        _section(tr('Account and sync'), kicker: 'FIREBASE', [
           Text(
-            '多台设备之间同步项目、转录、总结和记忆。需要你自己的 Firebase 项目（免费的 Spark 方案即可）：'
-            '在 Firebase 控制台新建项目，启用 Authentication 的「电子邮件/密码」，创建 Firestore 数据库，'
-            '再把仓库里 firebase/firestore.rules 的规则粘贴进去。Web API Key 和项目 ID 在「项目设置 → 常规」里。',
+            tr('Sync projects, transcripts, summaries and memory across devices with your own Firebase project (the free Spark plan is enough): create a project in the Firebase console, enable Email/Password in Authentication, create a Firestore database, and paste the rules from firebase/firestore.rules in the repository. The Web API key and project ID are under Project settings → General.'),
             style: TStyle.caption(context),
           ),
           const SizedBox(height: 14),
           FieldRow(label: 'Web API Key', child: TextField(controller: fbKey, enabled: !sync.signedIn)),
-          FieldRow(label: '项目 ID', child: TextField(controller: fbProject, enabled: !sync.signedIn, decoration: const InputDecoration(hintText: 'my-meetings-1234'))),
+          FieldRow(label: tr('Project ID'), child: TextField(controller: fbProject, enabled: !sync.signedIn, decoration: const InputDecoration(hintText: 'my-meetings-1234'))),
           if (sync.signedIn) ...[
             Row(children: [
               Icon(Icons.cloud_done_outlined, color: c.green, size: 18),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  '已登录 ${sync.email}${sync.lastSync == null ? '' : ' · 上次同步 ${ago(sync.lastSync!.millisecondsSinceEpoch)}'}',
+                  tr('Signed in as {0}{1}', [sync.email, sync.lastSync == null ? '' : tr(' · last synced {0}', [ago(sync.lastSync!.millisecondsSinceEpoch)])]),
                   style: TStyle.body(context),
                 ),
               ),
-              Btn('立即同步', busy: sync.syncing, onPressed: () => ref.read(syncProvider.notifier).syncNow()),
+              Btn(tr('Sync now'), busy: sync.syncing, onPressed: () => ref.read(syncProvider.notifier).syncNow()),
               const SizedBox(width: 8),
-              Btn('退出', kind: BtnKind.ghost, onPressed: () => ref.read(syncProvider.notifier).signOut()),
+              Btn(tr('Sign out'), kind: BtnKind.ghost, onPressed: () => ref.read(syncProvider.notifier).signOut()),
             ]),
             if (sync.error != null) ...[const SizedBox(height: 10), Note(sync.error!, tone: Tone.red)],
           ] else ...[
-            FieldRow(label: '邮箱', child: TextField(controller: email, keyboardType: TextInputType.emailAddress)),
-            FieldRow(label: '密码', child: TextField(controller: password, obscureText: true)),
+            FieldRow(label: tr('Email'), child: TextField(controller: email, keyboardType: TextInputType.emailAddress)),
+            FieldRow(label: tr('Password'), child: TextField(controller: password, obscureText: true)),
             Row(children: [
-              Btn('登录', kind: BtnKind.primary, busy: signingIn, onPressed: () => _signIn(create: false)),
+              Btn(tr('Sign in'), kind: BtnKind.primary, busy: signingIn, onPressed: () => _signIn(create: false)),
               const SizedBox(width: 8),
-              Btn('注册新账号', onPressed: signingIn ? null : () => _signIn(create: true)),
+              Btn(tr('Create account'), onPressed: signingIn ? null : () => _signIn(create: true)),
             ]),
           ],
           const SizedBox(height: 12),
@@ -212,13 +271,13 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             contentPadding: EdgeInsets.zero,
             value: false,
             onChanged: null,
-            title: Text('同步音频文件', style: TStyle.body(context)),
-            subtitle: Text('需要 Firebase Blaze 按量付费方案，之后的版本支持', style: TStyle.caption(context)),
+            title: Text(tr('Sync audio files'), style: TStyle.body(context)),
+            subtitle: Text(tr('Needs the Firebase Blaze plan; coming in a later version'), style: TStyle.caption(context)),
           ),
         ]),
-        _section('外观', kicker: 'APPEARANCE', [
+        _section(tr('Appearance'), kicker: 'APPEARANCE', [
           Segmented<ThemeMode>(
-            options: const [(ThemeMode.system, '跟随系统'), (ThemeMode.light, '浅色'), (ThemeMode.dark, '深色')],
+            options: [(ThemeMode.system, tr('System')), (ThemeMode.light, tr('Light')), (ThemeMode.dark, tr('Dark'))],
             value: s.themeMode,
             onChanged: (v) => _n.update((a) => a.copyWith(themeMode: v)),
           ),

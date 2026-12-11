@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import '../audio/wav.dart';
 import '../core/models.dart';
+import '../l10n/l10n.dart';
 import 'gemini_client.dart';
 
 /// Second pass over the saved audio with Gemini Transcribe 1: speakers and word timestamps.
@@ -129,11 +130,11 @@ List<Segment> _group(List<Map> words, String text, int offsetMs) {
   return segs;
 }
 
-/// "spk:0" -> "说话人 1", unless the project has a name for it.
+/// "spk:0" -> "Speaker 1", unless the project has a name for it.
 String speakerLabel(String raw, Map<String, String> names) {
   if (raw.isEmpty) return '';
   final n = names[raw];
   if (n != null && n.isNotEmpty) return n;
   final m = RegExp(r'(\d+)$').firstMatch(raw);
-  return m == null ? raw : '说话人 ${int.parse(m.group(1)!) + 1}';
+  return m == null ? raw : tr('Speaker {0}', [int.parse(m.group(1)!) + 1]);
 }

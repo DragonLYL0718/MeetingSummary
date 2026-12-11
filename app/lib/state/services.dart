@@ -11,10 +11,12 @@ import '../ai/gemini_client.dart';
 import '../ai/refiner.dart';
 import '../ai/summarizer.dart';
 import '../audio/wav.dart';
+import '../core/lang.dart';
 import '../core/memory.dart';
 import '../core/models.dart';
 import '../data/database.dart';
 import '../data/repo.dart';
+import '../l10n/l10n.dart';
 import '../settings/settings.dart';
 
 final dbProvider = Provider<AppDatabase>((ref) => throw UnimplementedError());
@@ -58,7 +60,7 @@ class Jobs {
 
   GeminiClient _client() {
     final c = ref.read(geminiProvider);
-    if (c == null) throw StateError('请先在「设置 → 模型与 API Key」里填写 Gemini API Key');
+    if (c == null) throw StateError(tr('Add a Gemini API key under Settings → Models and API key first'));
     return c;
   }
 
@@ -91,16 +93,14 @@ class Jobs {
   Future<void> refine(String recordingId) async {
     final rec = await _repo.recording(recordingId);
     if (rec?.audioPath == null || !await File(rec!.audioPath!).exists()) {
-      throw StateError('这段录音的音频已不在本机，无法精修');
+      throw StateError(tr('The audio for this recording is no longer on this device, so it cannot be refined'));
     }
     final project = rec.projectId == null ? null : await _repo.project(rec.projectId!);
     await _repo.updateRecording(recordingId, const RecordingsCompanion(refineStatus: Value('running')));
     try {
       final segs = await Refiner(_client(), model: _settings.refineModel).refine(
         rec.audioPath!,
-        languageCodes: project == null
-            ? _settings.languageList
-            : project.languageCodes.split(',').where((s) => s.trim().isNotEmpty).toList(),
+        languageCodes: decodeLangs(project?.languageCodes ?? (_settings.languageCodes)).map((l) => l.code).toList(),
         vocabulary: vocabularyOf(project),
       );
       final existing = (await _repo.watchTranscripts(recordingId).first)
@@ -165,7 +165,7 @@ class Jobs {
       templateId: templateId,
       extra: extra,
     );
-    final result = await summarize(_client(), model: _settings.summaryModel, prompt: prompt);
+    final result = await summarize(_client(), model: _settings.summaryModel, prompt: prompt, language: L10n.name);
     final id = newId();
     final t = nowMs();
     final c = result.content;
@@ -173,7 +173,7 @@ class Jobs {
       id: id,
       projectId: Value(projectId),
       recordingIds: Value(jsonEncode(recordingIds)),
-      title: c.title.isEmpty ? '总结' : c.title,
+      title: c.title.isEmpty ? tr('Summary') : c.title,
       content: Value(jsonEncode(c.toJson())),
       model: Value(_settings.summaryModel),
       prompt: Value(prompt),
@@ -223,7 +223,7 @@ class Jobs {
       await _repo.updateRecording(r.id, RecordingsCompanion(
         endedAt: Value(r.startedAt + ms),
         durationMs: Value(ms),
-        title: Value('${r.title}（中断）'),
+        title: Value(tr('{0} (interrupted)', [r.title])),
       ));
     }
   }

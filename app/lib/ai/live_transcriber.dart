@@ -4,6 +4,8 @@ import 'dart:typed_data';
 
 import 'package:web_socket_channel/web_socket_channel.dart';
 
+import '../l10n/l10n.dart';
+
 /// Streams 16 kHz PCM16 audio to Gemini Transcribe Live.
 ///
 /// A Live session lasts at most 10 minutes, so the transcriber opens a fresh
@@ -78,7 +80,7 @@ class LiveTranscriber {
       await session.connect();
     } catch (e) {
       _connecting = null;
-      _scheduleReconnect('连接转录服务失败：$e');
+      _scheduleReconnect(tr('Could not connect to the transcription service: {0}', [e]));
       return;
     }
     if (_closed) {
@@ -152,9 +154,9 @@ class _Session {
     final ch = WebSocketChannel.connect(uri);
     _ch = ch;
     await ch.ready.timeout(const Duration(seconds: 15));
-    _sub = ch.stream.listen(_onMessage, onError: (e) => _lost('转录连接出错：$e'), onDone: () {
+    _sub = ch.stream.listen(_onMessage, onError: (e) => _lost(tr('Transcription connection error: {0}', [e])), onDone: () {
       final reason = ch.closeReason;
-      _lost(reason == null || reason.isEmpty ? '转录连接已断开' : '转录连接已断开：$reason');
+      _lost(reason == null || reason.isEmpty ? tr('Transcription disconnected') : tr('Transcription disconnected: {0}', [reason]));
     });
     ch.sink.add(jsonEncode({
       'setup': {

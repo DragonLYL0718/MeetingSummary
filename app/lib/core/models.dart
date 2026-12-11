@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import '../l10n/l10n.dart';
+
 /// One utterance of a transcript, with times relative to the recording start.
 class Segment {
   Segment({
@@ -66,7 +68,7 @@ class Mark {
 class SummaryPoint {
   SummaryPoint(this.text, {this.ref = ''});
   final String text;
-  final String ref; // e.g. "08:09" or "下半场 18:05"
+  final String ref; // e.g. "08:09" or "#2 18:05"
 
   Map<String, dynamic> toJson() => {'text': text, if (ref.isNotEmpty) 'ref': ref};
   factory SummaryPoint.fromJson(Map<String, dynamic> j) =>
@@ -145,11 +147,11 @@ class SummaryContent {
       b.writeln();
     }
 
-    String pt(SummaryPoint p) => p.ref.isEmpty ? p.text : '${p.text}（${p.ref}）';
-    section('讨论要点', points.map(pt));
-    section('决定', decisions.map(pt));
-    section('待办', actions.map((a) => [a.text, if (a.owner.isNotEmpty) '@${a.owner}', if (a.due.isNotEmpty) a.due].join(' ')));
-    section('还没定的问题', openQuestions);
+    String pt(SummaryPoint p) => p.ref.isEmpty ? p.text : '${p.text} (${p.ref})';
+    section(tr('Key points'), points.map(pt));
+    section(tr('Decisions'), decisions.map(pt));
+    section(tr('To-dos'), actions.map((a) => [a.text, if (a.owner.isNotEmpty) '@${a.owner}', if (a.due.isNotEmpty) a.due].join(' ')));
+    section(tr('Open questions'), openQuestions);
     return b.toString();
   }
 }
@@ -180,7 +182,7 @@ class MemorySuggestion {
 
   factory MemorySuggestion.fromJson(Map<String, dynamic> j) => MemorySuggestion(
     kind: j['kind'] as String? ?? 'add',
-    section: j['section'] as String? ?? '其他',
+    section: j['section'] as String? ?? tr('Other'),
     text: j['text'] as String? ?? '',
     replaces: j['replaces'] as String? ?? '',
     status: j['status'] as String? ?? 'pending',

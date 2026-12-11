@@ -1,15 +1,9 @@
+import '../l10n/l10n.dart';
 import 'models.dart';
 
-const defaultMemory = '''## 项目背景
-
-## 人物
-
-## 术语
-
-## 进度
-
-## 约定
-''';
+/// Empty memory with section headings in the UI language.
+String defaultMemory() =>
+    [tr('Background'), tr('People'), tr('Terms'), tr('Progress'), tr('Agreements')].map((h) => '## $h\n').join('\n');
 
 /// Applies one suggestion to a Markdown memory document organised by `## ` headings.
 String applySuggestion(String memory, MemorySuggestion s) {

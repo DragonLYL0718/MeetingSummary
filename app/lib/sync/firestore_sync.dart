@@ -5,6 +5,7 @@ import 'package:drift/drift.dart';
 import 'package:http/http.dart' as http;
 
 import '../data/database.dart';
+import '../l10n/l10n.dart';
 import 'firebase_auth.dart';
 
 /// Local-first sync: SQLite is the source of truth; Firestore is a per-user mirror.
@@ -71,7 +72,7 @@ class FirestoreSync {
         headers: await _headers(),
         body: jsonEncode({'writes': writes}),
       );
-      if (res.statusCode != 200) throw Exception('同步上传失败：${_err(res)}');
+      if (res.statusCode != 200) throw Exception(tr('Sync upload failed: {0}', [_err(res)]));
       for (final r in batch) {
         await db.customUpdate(
           'UPDATE ${t.actualTableName} SET dirty = 0 WHERE id = ? AND updated_at = ?',
@@ -126,7 +127,7 @@ class FirestoreSync {
           },
         }),
       );
-      if (res.statusCode != 200) throw Exception('同步下载失败：${_err(res)}');
+      if (res.statusCode != 200) throw Exception(tr('Sync download failed: {0}', [_err(res)]));
       final docs = (jsonDecode(utf8.decode(res.bodyBytes)) as List)
           .map((e) => (e as Map)['document'] as Map<String, dynamic>?)
           .whereType<Map<String, dynamic>>()

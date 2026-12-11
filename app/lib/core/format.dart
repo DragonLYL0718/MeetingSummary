@@ -1,4 +1,7 @@
-const _weekdays = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
+import 'package:intl/intl.dart';
+
+import '../l10n/l10n.dart';
+
 const _weekdaysEn = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'];
 const _monthsEn = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
 
@@ -6,8 +9,13 @@ String two(int n) => n.toString().padLeft(2, '0');
 
 DateTime fromMs(int ms) => DateTime.fromMillisecondsSinceEpoch(ms);
 
-/// 12 月 11 日 周五
-String cnDate(DateTime d) => '${d.month} 月 ${d.day} 日 ${_weekdays[d.weekday - 1]}';
+String get _locale => Intl.verifiedLocale(L10n.code.replaceAll('-', '_'), DateFormat.localeExists, onFailure: (_) => 'en')!;
+
+/// "Fri, Dec 11" / "12月11日周五", in the UI language.
+String dayDate(DateTime d) => DateFormat.MMMEd(_locale).format(d);
+
+/// "Dec 9" / "12月9日"
+String shortDate(DateTime d) => DateFormat.MMMd(_locale).format(d);
 
 /// 14:05
 String hm(DateTime d) => '${two(d.hour)}:${two(d.minute)}';
@@ -26,31 +34,29 @@ String clock(int ms, {bool forceHours = false}) {
   return (h > 0 || forceHours) ? '${two(h)}:${two(m)}:${two(sec)}' : '${two(m)}:${two(sec)}';
 }
 
-/// 32 分钟 / 1 小时 5 分钟 / 40 秒
+/// 32 min / 1 h 5 min / 40 s
 String duration(int ms) {
   final s = ms ~/ 1000;
-  if (s < 60) return '$s 秒';
+  if (s < 60) return tr('{0} s', [s]);
   final m = s ~/ 60;
-  if (m < 60) return '$m 分钟';
+  if (m < 60) return tr('{0} min', [m]);
   final h = m ~/ 60, rem = m % 60;
-  return rem == 0 ? '$h 小时' : '$h 小时 $rem 分钟';
+  return rem == 0 ? tr('{0} h', [h]) : tr('{0} h {1} min', [h, rem]);
 }
 
-/// 今天 / 昨天 / 12 月 9 日
+/// Today 14:05 / Yesterday / Dec 9
 String relativeDay(DateTime d) {
   final now = DateTime.now();
-  final today = DateTime(now.year, now.month, now.day);
-  final day = DateTime(d.year, d.month, d.day);
-  final diff = today.difference(day).inDays;
-  if (diff == 0) return '今天 ${hm(d)}';
-  if (diff == 1) return '昨天';
-  return '${d.month} 月 ${d.day} 日';
+  final diff = DateTime(now.year, now.month, now.day).difference(DateTime(d.year, d.month, d.day)).inDays;
+  if (diff == 0) return tr('Today {0}', [hm(d)]);
+  if (diff == 1) return tr('Yesterday');
+  return shortDate(d);
 }
 
 String ago(int ms) {
   final diff = DateTime.now().difference(fromMs(ms));
-  if (diff.inMinutes < 1) return '刚刚';
-  if (diff.inHours < 1) return '${diff.inMinutes} 分钟前';
-  if (diff.inDays < 1) return '${diff.inHours} 小时前';
-  return '${diff.inDays} 天前';
+  if (diff.inMinutes < 1) return tr('Just now');
+  if (diff.inHours < 1) return tr('{0} min ago', [diff.inMinutes]);
+  if (diff.inDays < 1) return tr('{0} h ago', [diff.inHours]);
+  return tr('{0} days ago', [diff.inDays]);
 }

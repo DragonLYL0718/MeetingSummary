@@ -11,9 +11,11 @@ import '../ai/translator.dart';
 import '../audio/mic.dart';
 import '../audio/wav.dart';
 import '../core/format.dart';
+import '../core/lang.dart';
 import '../core/models.dart';
 import '../data/database.dart';
 import '../data/repo.dart';
+import '../l10n/l10n.dart';
 import '../settings/settings.dart';
 import 'services.dart';
 
@@ -31,7 +33,7 @@ class RecState {
     this.interim = '',
     this.marks = const [],
     this.translate = false,
-    this.translateTo = 'en',
+    this.translateTo = 'en|English',
     this.problem,
   });
 
@@ -106,7 +108,7 @@ class RecordingController extends Notifier<RecState> {
     try {
       final mic = Mic();
       if (!await mic.hasPermission()) {
-        throw StateError('没有麦克风权限。请在系统设置里允许 MeetingSummary 使用麦克风。');
+        throw StateError(tr('No microphone access. Allow MeetingSummary to use the microphone in system settings.'));
       }
       final project = projectId == null ? null : await _repo.project(projectId);
       final id = newId();
@@ -115,7 +117,7 @@ class RecordingController extends Notifier<RecState> {
       await _repo.insertRecording(RecordingsCompanion.insert(
         id: id,
         projectId: Value(projectId),
-        title: '未命名录音 ${two(now.month)}-${two(now.day)} ${hm(now)}',
+        title: tr('Untitled recording {0}', ['${two(now.month)}-${two(now.day)} ${hm(now)}']),
         startedAt: now.millisecondsSinceEpoch,
         device: Value(Platform.operatingSystem),
         audioPath: Value(path),
@@ -128,9 +130,8 @@ class RecordingController extends Notifier<RecState> {
 
       final client = ref.read(geminiProvider);
       if (client != null) {
-        final langs = (project?.languageCodes.isNotEmpty ?? false)
-            ? project!.languageCodes.split(',').where((s) => s.trim().isNotEmpty).toList()
-            : settings.languageList;
+        final langs = decodeLangs(project?.languageCodes ?? '').map((l) => l.code).toList();
+        if (langs.isEmpty) langs.addAll(settings.languages.map((l) => l.code));
         _stt = LiveTranscriber(
           apiKey: settings.geminiKey.trim(),
           model: settings.liveModel,
@@ -153,13 +154,13 @@ class RecordingController extends Notifier<RecState> {
         recordingId: id,
         startedAt: now.millisecondsSinceEpoch,
         translateTo: _translator?.target ?? settings.translateTo,
-        problem: () => client == null ? '没有填写 Gemini API Key：只录音，不转录' : null,
+        problem: () => client == null ? tr('No Gemini API key: recording audio only, no transcript') : null,
       );
 
       await mic.start(onFrame: _onFrame, onLevel: _onLevel);
     } catch (e) {
       await _teardown();
-      state = RecState(problem: e is StateError ? e.message : '无法开始录音：$e');
+      state = RecState(problem: e is StateError ? e.message : tr('Could not start recording: {0}', [e]));
       rethrow;
     }
   }
