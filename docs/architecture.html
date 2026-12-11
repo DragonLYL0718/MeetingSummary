@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>会议摘要应用架构方案</title>
-<meta name="claude:search" content="一份以项目为核心的跨平台会议录音、实时转录、翻译与 AI 总结应用的架构方案。页面用地铁线路图展示从录音到总结再到项目记忆的流程，并比较转录服务、客户端框架和同步后端，列出数据模型、Prompt 设计、各端页面清单、产品建议和路线图。类似技术方案书或架构决策记录。">
+<meta name="claude:search" content="一份以项目为核心的跨平台会议录音、实时转录、翻译与 AI 总结应用的架构方案。页面用地铁线路图展示从录音到总结再到项目记忆的流程，并比较转录服务、客户端框架和同步后端（Firebase），列出数据模型、Prompt 设计、各端页面清单、产品建议和路线图。类似技术方案书或架构决策记录。">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&family=Noto+Sans+SC:wght@400;600;800&display=swap" rel="stylesheet">
@@ -86,11 +86,11 @@ footer{color:var(--mute);font-size:14px}
 <header class="band"><div class="wrap">
 <h1>会议摘要应用：架构方案</h1>
 <p class="meta">草案，2026 年 12 月 11 日。价格和模型名都在当天从官方页面核实过。请先看完「需要你决定的 5 件事」，确认后再进入 Figma 设计和开发。</p>
-<p class="lead"><span class="kicker">结论：</span>用 Flutter 写一套代码，覆盖 Windows、macOS、安卓和网页。每台设备先把数据存在本机 SQLite 里，再通过 Supabase 在多端同步。实时转录默认用 Gemini Transcribe Live 1：它在 Gemini API 免费层里不收费，能自动识别 88 种语言，也能处理中英混说。停止录音后，再用 Gemini Transcribe 1 精修一遍，补上说话人和时间戳。总结和翻译也走 Gemini，所有 API key 都由用户在设置里自己填。</p>
+<p class="lead"><span class="kicker">结论：</span>用 Flutter 写一套代码，覆盖 Windows、macOS、安卓和网页。每台设备先把数据存在本机 SQLite 里，再通过 Firebase（登录 + Firestore 数据库）在多端同步。实时转录默认用 Gemini Transcribe Live 1：它在 Gemini API 免费层里不收费，能自动识别 88 种语言，也能处理中英混说。停止录音后，再用 Gemini Transcribe 1 精修一遍，补上说话人和时间戳。总结和翻译也走 Gemini，所有 API key 都由用户在设置里自己填。</p>
 
 <figure class="metro">
 <div class="scroll">
-<svg viewBox="0 0 980 360" role="img" aria-label="流程线路图：录音、实时转录、实时翻译、保存，然后精修、总结、更新记忆，记忆再回到下一次总结；保存后的数据经 Supabase 同步到 Windows、macOS、安卓和网页。">
+<svg viewBox="0 0 980 360" role="img" aria-label="流程线路图：录音、实时转录、实时翻译、保存，然后精修、总结、更新记忆，记忆再回到下一次总结；保存后的数据经 Firebase 同步到 Windows、macOS、安卓和网页。">
 <path d="M70 140H475" stroke="#e6261f" stroke-width="14" stroke-linecap="round" fill="none"/>
 <path d="M475 140H755" stroke="#0a5cff" stroke-width="14" stroke-linecap="round" fill="none"/>
 <path d="M755 140H895V240H790L755 205V150" stroke="#00a05a" stroke-width="14" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
@@ -112,25 +112,25 @@ footer{color:var(--mute);font-size:14px}
 <text class="sb" x="842" y="268">下次总结的上下文</text>
 <text class="nm" x="200" y="322" style="font-size:15px">Windows</text>
 <text class="nm" x="330" y="322" style="font-size:15px">macOS</text>
-<text class="nm" x="475" y="322">Supabase</text><text class="sb" x="475" y="342">登录 · 同步 · 音频存储</text>
+<text class="nm" x="475" y="322">Firebase</text><text class="sb" x="475" y="342">登录 · Firestore 同步</text>
 <text class="nm" x="610" y="322" style="font-size:15px">安卓</text>
 <text class="nm" x="720" y="322" style="font-size:15px">网页</text>
 </g>
 </svg>
 </div>
-<figcaption>红线是录音流程，蓝线是总结流程，绿线是项目记忆的循环，黄线是多端同步。四个客户端都连到同一个 Supabase 账号，离线时照常使用，联网后自动同步。</figcaption>
+<figcaption>红线是录音流程，蓝线是总结流程，绿线是项目记忆的循环，黄线是多端同步。四个客户端都登录同一个 Firebase 账号，离线时照常使用，联网后自动同步。</figcaption>
 </figure>
 </div></header>
 
 <section class="band" id="decide"><div class="wrap">
-<h2>需要你决定的 5 件事</h2>
-<p class="text">每一项我都写了推荐。你可以直接回复「都按推荐」，也可以逐条改。</p>
+<h2>已确认的 5 件事</h2>
+<p class="text">12 月 11 日确认：第 2 项从 Supabase 改为 Firebase（不想自托管），其余按推荐执行。</p>
 <div class="dec">
-<div><b>1. 客户端框架</b><span class="rec">推荐 Flutter。</span>一套代码出 Windows、macOS、安卓、网页，iOS 和 Linux 以后也能免费带上。备选是 Tauri 2 + React：安装包更小，但安卓端较新，后台录音要自己写原生插件。</div>
-<div><b>2. 同步后端</b><span class="rec">推荐 Supabase，同步逻辑自己写。</span>它开源、可自托管，登录、数据库、文件存储、实时推送都有。开源用户只需要建一个免费 Supabase 项目。也可以先做「仅本地」版本，同步放到第二阶段。</div>
-<div><b>3. 网页端能不能录音</b><span class="rec">推荐也能录。</span>浏览器可以拿到麦克风并实时转录，所以网页不必只能查看。限制是网页录不到其他软件的声音，标签页放到后台时也可能被浏览器降速。</div>
-<div><b>4. GitHub 仓库</b><span class="rec">推荐仓库名 <code>MeetingSummary</code>，公开，MIT 许可。</span>如果想等 MVP 做好再公开，可以先建私有仓库。如果不希望别人拿去做闭源的收费服务，可以改用 AGPL-3.0。</div>
-<div><b>5. 首发平台顺序</b><span class="rec">推荐先做 macOS 和安卓，</span>然后是 Windows 和网页。你在 Mac 上开发，调试最快。手机是会议现场最常用的录音设备。</div>
+<div><b>1. 客户端框架</b><span class="rec">Flutter。</span>一套代码出 Windows、macOS、安卓、网页，iOS 和 Linux 以后也能免费带上。备选是 Tauri 2 + React：安装包更小，但安卓端较新，后台录音要自己写原生插件。</div>
+<div><b>2. 同步后端</b><span class="rec">Firebase，不需要自托管。</span>用 Firebase 登录和 Firestore 数据库同步文字数据。官方 Flutter 插件在 Windows 上只适合开发、不适合正式发布，所以四个平台统一走 Firestore 的 REST 接口，本机 SQLite 仍是主存储。音频云同步需要 Blaze 按量付费方案，默认关闭。</div>
+<div><b>3. 网页端能不能录音</b><span class="rec">也能录。</span>浏览器可以拿到麦克风并实时转录，所以网页不必只能查看。限制是网页录不到其他软件的声音，标签页放到后台时也可能被浏览器降速。</div>
+<div><b>4. GitHub 仓库</b><span class="rec">仓库名 <code>MeetingSummary</code>，公开，MIT 许可。</span></div>
+<div><b>5. 首发平台顺序</b><span class="rec">先做 macOS 和安卓，</span>然后是 Windows 和网页。你在 Mac 上开发，调试最快。手机是会议现场最常用的录音设备。</div>
 </div>
 </div></section>
 
@@ -183,8 +183,8 @@ footer{color:var(--mute);font-size:14px}
 </div>
 <div>
 <h3>数据：先存本机，再同步</h3>
-<p>每台设备都把完整数据存在本机 SQLite 里，断网也能录音、查看、总结。同步引擎在后台把改动推到 Supabase，再拉回其他设备的改动。</p>
-<p>用户可以选三种模式：<b>仅本地</b>（默认，不用注册）、<b>连接自己的 Supabase</b>（填项目地址和 anon key，运行我们提供的 SQL 脚本）、以后再加<b>官方托管</b>。</p>
+<p>每台设备都把完整数据存在本机 SQLite 里，断网也能录音、查看、总结。同步引擎在后台把改动推到 Firestore，再拉回其他设备的改动。</p>
+<p>用户可以选两种模式：<b>仅本地</b>（默认，不用注册）和<b>登录同步</b>（官方 Firebase 项目，邮箱登录）。开源用户如果想用自己的 Firebase 项目，只需在设置里换成自己的项目 ID 和 Web API key。</p>
 </div>
 <div>
 <h3>AI 调用：用户自带 key，客户端直连</h3>
@@ -215,10 +215,9 @@ footer{color:var(--mute);font-size:14px}
 <table class="stack">
 <thead><tr><th>方案</th><th>优点</th><th>缺点</th></tr></thead>
 <tbody>
-<tr class="pick"><td>Supabase，同步自己写</td><td>开源可自托管；数据库、登录、文件存储、实时推送一站式；免费层有 500 MB 数据库和 1 GB 文件存储</td><td>同步逻辑要自己写，但本应用的数据模型简单，可控</td></tr>
-<tr><td>Supabase + PowerSync</td><td>离线同步现成</td><td>多一个服务，开源用户要部署两样东西</td></tr>
-<tr><td>PocketBase</td><td>单个程序，自托管最简单</td><td>用户得有自己的服务器；没有现成的离线同步</td></tr>
-<tr><td>Firebase</td><td>离线同步现成</td><td>不开源，无法自托管</td></tr>
+<tr class="pick"><td>Firebase，走 REST 接口（已选）</td><td>不用自托管；登录和数据库现成；Spark 免费方案每天 5 万次读、2 万次写、1 GiB 存储，个人使用足够</td><td>不开源；音频存储需要 Blaze 按量付费；REST 接口没有实时推送，靠定时和切回前台时拉取</td></tr>
+<tr><td>Firebase 官方 Flutter 插件</td><td>自带离线缓存和实时监听</td><td>Windows 版官方注明不适合正式发布，macOS 仍是测试版</td></tr>
+<tr><td>Supabase</td><td>开源，可自托管</td><td>你目前不想自托管；免费项目 7 天不活跃会暂停</td></tr>
 <tr><td>只用网盘文件夹同步</td><td>不需要后端</td><td>网页端读不到；冲突难处理</td></tr>
 </tbody>
 </table>
@@ -226,12 +225,12 @@ footer{color:var(--mute);font-size:14px}
 
 <h3>同步怎么做</h3>
 <ul class="tight">
-<li>所有记录用客户端生成的 UUIDv7 作主键，离线新建也不会撞号。</li>
-<li>每条记录带修改时间和删除标记。服务端用触发器给每次写入分配递增序号；客户端推送本地改动，再拉取「序号大于上次位置」的改动。Supabase 实时推送只负责通知「有新改动」。</li>
+<li>所有记录用客户端生成的 UUID 作主键，离线新建也不会撞号。</li>
+<li>Firestore 里按用户分开存放：<code>users/{uid}/projects</code>、<code>recordings</code>、<code>transcripts</code>、<code>summaries</code>、<code>memory</code> 等。安全规则只允许本人读写自己的数据。</li>
+<li>每条记录带修改时间和删除标记。客户端把本地改动批量提交，再查询「修改时间晚于上次同步」的记录拉回来。App 打开、切回前台和每隔几分钟各同步一次。</li>
 <li>普通字段冲突时以最后一次修改为准。记忆文件和总结只追加新版本、从不覆盖，所以两台设备同时改也不会丢内容，App 会提示合并。</li>
-<li>音频文件上传到 Supabase Storage，支持断点续传；其他设备需要回放时再下载。</li>
-<li>数据库开启行级权限，每个用户只能读写自己的数据。以后做团队共享项目，再加一张成员表。</li>
-<li>Supabase 免费项目 7 天没有访问会暂停。因为数据本来就在本机，暂停不影响使用，恢复后会自动补同步。</li>
+<li>一份转录存成一个文档（单个文档上限 1 MiB，约等于十几个小时的中文转录），超长时自动拆分。实时转录中的句子先存本机，录音结束后一次性上传，省写入次数。</li>
+<li>音频云同步要求 Firebase 项目升级到 Blaze 按量付费方案（Google 从 2026 年 2 月 3 日起要求如此）。默认只把音频留在录音的设备上。</li>
 </ul>
 
 <h3>代码仓库结构</h3>
@@ -243,7 +242,7 @@ footer{color:var(--mute);font-size:14px}
 │     ├─ audio/          采集、编码、系统声音、会话轮换
 │     ├─ data/           drift 数据库与读写层
 │     └─ ui/             页面，按桌面和手机自适应
-├─ supabase/             SQL 迁移、行级权限、存储策略
+├─ firebase/             Firestore 安全规则和索引
 ├─ docs/                 架构文档、决策记录、Prompt 设计
 └─ design/               Figma 链接与导出图</pre>
 </div></section>
@@ -266,7 +265,7 @@ footer{color:var(--mute);font-size:14px}
 <table class="stack">
 <thead><tr><th>选项</th><th>能回放</th><th>能重新转录</th><th>占用</th></tr></thead>
 <tbody>
-<tr><td>保留并同步到云端</td><td>所有设备</td><td>能</td><td>本机和云端各约 11 MB/小时；1 GB 免费存储约可放 90 小时</td></tr>
+<tr><td>保留并同步到云端</td><td>所有设备</td><td>能</td><td>本机和云端各约 11 MB/小时；需要 Firebase Blaze 方案</td></tr>
 <tr class="pick"><td>只保留在录音的设备上（建议默认）</td><td>仅本机</td><td>能</td><td>仅本机</td></tr>
 <tr><td>精修完成后删除</td><td>不能</td><td>不能</td><td>无</td></tr>
 <tr><td>不保存（只留文字）</td><td>不能</td><td>不能，也不做精修</td><td>无</td></tr>
@@ -435,7 +434,7 @@ footer{color:var(--mute);font-size:14px}
 <div class="road">
 <div><b>第 0 步：设计</b>确认方案后，我新建 Figma 文件，先做设计规范，再做三端主要页面，请你审阅。</div>
 <div><b>第 1 步：本地版</b>macOS 和安卓。项目、录音、实时转录和翻译、保存和移动、多段总结、模板和记忆、设置里填 key。</div>
-<div><b>第 2 步：同步</b>Supabase 登录、同步、音频上传；加上 Windows 和网页端。</div>
+<div><b>第 2 步：同步</b>Firebase 登录和 Firestore 同步；加上 Windows 和网页端。</div>
 <div><b>第 3 步：精修与追踪</b>精修转录、说话人命名、待办追踪、时间引用跳转、全文搜索、导入音频文件。</div>
 <div><b>第 4 步：扩展</b>系统声音录制、设备端转录、与项目对话、导出和分享、更多服务商。</div>
 </div>
@@ -450,6 +449,7 @@ footer{color:var(--mute);font-size:14px}
 <li><b>10 分钟会话上限。</b>换连接的瞬间可能丢半句，靠重叠和精修兜底。</li>
 <li><b>系统声音录制需要原生代码。</b>macOS 要申请屏幕录制或音频捕获权限，Windows 回环相对简单，安卓录不到其他通话软件的声音。</li>
 <li><b>录音前要征得同意。</b>不少地区要求告知被录音的人。App 首次录音时给出提示。</li>
+<li><b>Firebase 不开源。</b>以后如果要完全开源可自托管，同步层是可替换的，可以再加 Supabase 或 PocketBase。</li>
 <li><b>Flutter 的 <code>record</code> 包各平台细节不同</b>（采样率、编码格式），开发第一周先在三个平台各录一段做验证。</li>
 </ul>
 </div></section>
@@ -464,7 +464,9 @@ footer{color:var(--mute);font-size:14px}
 <li><a href="https://aistudio.google.com/docs/rate-limits">Gemini API 速率限制</a>（Transcribe 1 免费层每天 300 次请求；Transcribe Live 1 免费层每分钟 5 万 token）</li>
 <li><a href="https://soniox.com/compare/stt/pricing">Soniox 价格对比页</a>（厂商自报）</li>
 <li><a href="https://k2-fsa.github.io/sherpa/onnx/">sherpa-onnx 文档</a>（设备端离线转录）</li>
-<li><a href="https://supabase.com/pricing">Supabase 定价</a>（免费层 500 MB 数据库、1 GB 文件存储、7 天不活跃暂停）</li>
+<li><a href="https://firebase.google.com/docs/flutter/setup">Firebase Flutter 插件平台支持表</a>（Windows 仅适合本地开发）</li>
+<li><a href="https://firebase.google.com/docs/projects/billing/firebase-pricing-plans">Firebase 价格方案</a>（Spark 免费方案的 Firestore 额度）</li>
+<li><a href="https://firebase.google.com/docs/storage/faqs-storage-changes-announced-sept-2024">Cloud Storage for Firebase 变更说明</a>（2026 年 2 月 3 日起存储需要 Blaze 方案）</li>
 <li><a href="https://pub.dev/packages/record">Flutter record 包</a></li>
 </ul>
 </div></section>

@@ -12,7 +12,7 @@ An open-source, project-centric app for recording meetings, transcribing them in
 
 - 客户端：Flutter（Windows / macOS / Android / Web）
 - 本地数据库：SQLite（drift），本地优先
-- 同步：Supabase（Postgres、Auth、Storage、Realtime），可自托管
+- 同步：Firebase（Auth + Firestore，经 REST 接口，四个平台统一），本机 SQLite 为主存储
 - 转录：Gemini Transcribe Live 1（实时）+ Gemini Transcribe 1（精修），服务商可替换
 - 总结与翻译：Gemini，支持 OpenAI 兼容接口和 Anthropic
 - API key 由用户自己在设置中填写，仅保存在本机
