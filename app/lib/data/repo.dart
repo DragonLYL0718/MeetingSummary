@@ -1,8 +1,7 @@
-import 'dart:io';
-
 import 'package:drift/drift.dart';
 import 'package:uuid/uuid.dart';
 
+import '../audio/audio_store.dart';
 import '../core/memory.dart';
 import 'database.dart';
 
@@ -12,8 +11,9 @@ int nowMs() => DateTime.now().millisecondsSinceEpoch;
 
 /// All reads and writes go through here so every write bumps updatedAt and dirty.
 class Repo {
-  Repo(this.db);
+  Repo(this.db, this.audio);
   final AppDatabase db;
+  final AudioStore audio;
 
   // ---------- projects ----------
 
@@ -133,8 +133,7 @@ class Repo {
 
   Future<void> deleteAudio(Recording? rec) async {
     if (rec?.audioPath == null) return;
-    final f = File(rec!.audioPath!);
-    if (await f.exists()) await f.delete();
+    await audio.delete(rec!.audioPath!);
     await updateRecording(rec.id, const RecordingsCompanion(
       audioPath: Value(null),
       audioStatus: Value('deleted'),

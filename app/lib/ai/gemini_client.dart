@@ -133,7 +133,8 @@ class GeminiClient {
   /// Gemini Transcribe 1 over the Interactions API; returns the raw interaction JSON.
   Future<Map<String, dynamic>> transcribe({
     required String model,
-    required String fileUri,
+    String? fileUri,
+    Uint8List? data,
     required String mimeType,
     List<String> languageCodes = const [],
     List<String> vocabulary = const [],
@@ -142,7 +143,7 @@ class GeminiClient {
     final body = {
       'model': model,
       'input': [
-        {'type': 'audio', 'uri': fileUri, 'mime_type': mimeType},
+        {'type': 'audio', 'uri': ?fileUri, if (data != null) 'data': base64Encode(data), 'mime_type': mimeType},
       ],
       'generation_config': {
         'transcription_config': {

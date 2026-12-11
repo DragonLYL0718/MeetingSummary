@@ -1,16 +1,14 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:drift/drift.dart' show Value;
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
 
 import '../ai/gemini_client.dart';
 import '../ai/refiner.dart';
 import '../ai/summarizer.dart';
-import '../audio/wav.dart';
+import '../audio/audio_store.dart';
 import '../core/lang.dart';
 import '../core/memory.dart';
 import '../core/models.dart';
@@ -20,7 +18,7 @@ import '../l10n/l10n.dart';
 import '../settings/settings.dart';
 
 final dbProvider = Provider<AppDatabase>((ref) => throw UnimplementedError());
-final repoProvider = Provider<Repo>((ref) => Repo(ref.watch(dbProvider)));
+final repoProvider = Provider<Repo>((ref) => Repo(ref.watch(dbProvider), ref.watch(audioStoreProvider)));
 
 final geminiProvider = Provider<GeminiClient?>((ref) {
   final key = ref.watch(settingsProvider.select((s) => s.geminiKey)).trim();
@@ -29,11 +27,6 @@ final geminiProvider = Provider<GeminiClient?>((ref) {
   ref.onDispose(c.close);
   return c;
 });
-
-Future<String> audioDir() async {
-  final dir = await getApplicationSupportDirectory();
-  return p.join(dir.path, 'audio');
-}
 
 Map<String, String> speakerNames(Project? project) {
   if (project == null) return const {};
@@ -92,14 +85,16 @@ class Jobs {
 
   Future<void> refine(String recordingId) async {
     final rec = await _repo.recording(recordingId);
-    if (rec?.audioPath == null || !await File(rec!.audioPath!).exists()) {
+    final audio = ref.read(audioStoreProvider);
+    if (rec == null || !await audio.exists(rec.audioPath)) {
       throw StateError(tr('The audio for this recording is no longer on this device, so it cannot be refined'));
     }
     final project = rec.projectId == null ? null : await _repo.project(rec.projectId!);
     await _repo.updateRecording(recordingId, const RecordingsCompanion(refineStatus: Value('running')));
     try {
       final segs = await Refiner(_client(), model: _settings.refineModel).refine(
-        rec.audioPath!,
+        await audio.readPcm(rec.audioPath!),
+        inline: kIsWeb,
         languageCodes: decodeLangs(project?.languageCodes ?? (_settings.languageCodes)).map((l) => l.code).toList(),
         vocabulary: vocabularyOf(project),
       );
@@ -219,7 +214,7 @@ class Jobs {
   /// Closes recordings that were still open when the app last quit.
   Future<void> recoverUnfinished() async {
     for (final r in await _repo.unfinishedRecordings()) {
-      final ms = r.audioPath == null ? 0 : await repairWav(r.audioPath!);
+      final ms = r.audioPath == null ? 0 : await ref.read(audioStoreProvider).repair(r.audioPath!);
       await _repo.updateRecording(r.id, RecordingsCompanion(
         endedAt: Value(r.startedAt + ms),
         durationMs: Value(ms),

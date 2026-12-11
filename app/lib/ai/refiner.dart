@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import '../audio/wav.dart';
 import '../core/models.dart';
@@ -14,29 +15,33 @@ class Refiner {
   final GeminiClient client;
   final String model;
 
+  /// [inline] sends audio inside the request instead of through the Files API, which browsers cannot use.
   Future<List<Segment>> refine(
-    String wavPath, {
+    Uint8List pcm, {
+    bool inline = false,
     List<String> languageCodes = const [],
     List<String> vocabulary = const [],
     void Function(int done, int total)? onProgress,
   }) async {
-    final chunks = await splitWav(wavPath, const Duration(minutes: 14));
+    // Inline requests are capped at 20 MB, so they carry 5 minutes (about 13 MB as base64).
+    final chunks = splitPcm(pcm, Duration(minutes: inline ? 5 : 14));
     final out = <Segment>[];
     for (var i = 0; i < chunks.length; i++) {
       onProgress?.call(i, chunks.length);
       final c = chunks[i];
-      final file = await client.uploadFile(c.bytes, mimeType: 'audio/wav', displayName: 'meeting-$i');
+      final file = inline ? null : await client.uploadFile(c.bytes, mimeType: 'audio/wav', displayName: 'meeting-$i');
       try {
         final res = await client.transcribe(
           model: model,
-          fileUri: file.uri,
-          mimeType: file.mimeType,
+          fileUri: file?.uri,
+          data: inline ? c.bytes : null,
+          mimeType: file?.mimeType ?? 'audio/wav',
           languageCodes: languageCodes,
           vocabulary: vocabulary,
         );
         out.addAll(parseInteraction(res, offsetMs: c.offsetMs));
       } finally {
-        await client.deleteFile(file.name);
+        if (file != null) await client.deleteFile(file.name);
       }
     }
     onProgress?.call(chunks.length, chunks.length);

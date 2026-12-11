@@ -1,12 +1,11 @@
-import 'dart:io';
 import 'dart:typed_data';
 
 const sampleRate = 16000;
 const bytesPerMs = sampleRate * 2 ~/ 1000; // mono PCM16
-const _headerSize = 44;
+const wavHeaderSize = 44;
 
 Uint8List wavHeader(int dataBytes, {int rate = sampleRate}) {
-  final b = ByteData(_headerSize);
+  final b = ByteData(wavHeaderSize);
   void str(int o, String s) {
     for (var i = 0; i < s.length; i++) {
       b.setUint8(o + i, s.codeUnitAt(i));
@@ -29,51 +28,8 @@ Uint8List wavHeader(int dataBytes, {int rate = sampleRate}) {
   return b.buffer.asUint8List();
 }
 
-/// Appends PCM to disk as it arrives, so a crash loses at most the last chunk.
-class WavWriter {
-  WavWriter._(this._raf);
-  final RandomAccessFile _raf;
-  int _data = 0;
-
-  int get durationMs => _data ~/ bytesPerMs;
-
-  static Future<WavWriter> create(String path) async {
-    final f = File(path);
-    await f.parent.create(recursive: true);
-    final raf = await f.open(mode: FileMode.write);
-    await raf.writeFrom(wavHeader(0));
-    return WavWriter._(raf);
-  }
-
-  Future<void> add(Uint8List pcm) async {
-    await _raf.writeFrom(pcm);
-    _data += pcm.length;
-  }
-
-  Future<void> close() async {
-    await _raf.setPosition(0);
-    await _raf.writeFrom(wavHeader(_data));
-    await _raf.close();
-  }
-}
-
-/// Repairs the header of a file left open by a crash; returns its duration.
-Future<int> repairWav(String path) async {
-  final f = File(path);
-  if (!await f.exists()) return 0;
-  final len = await f.length();
-  final data = (len - _headerSize).clamp(0, len);
-  final raf = await f.open(mode: FileMode.append);
-  await raf.setPosition(0);
-  await raf.writeFrom(wavHeader(data));
-  await raf.close();
-  return data ~/ bytesPerMs;
-}
-
-/// Splits a 16 kHz mono WAV produced by [WavWriter] into standalone WAV chunks.
-Future<List<({Uint8List bytes, int offsetMs})>> splitWav(String path, Duration maxChunk) async {
-  final all = await File(path).readAsBytes();
-  final pcm = Uint8List.sublistView(all, _headerSize);
+/// Splits mono 16 kHz PCM into standalone WAV chunks.
+List<({Uint8List bytes, int offsetMs})> splitPcm(Uint8List pcm, Duration maxChunk) {
   final chunkBytes = maxChunk.inMilliseconds * bytesPerMs;
   final out = <({Uint8List bytes, int offsetMs})>[];
   for (var o = 0; o < pcm.length; o += chunkBytes) {

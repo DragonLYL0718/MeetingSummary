@@ -131,6 +131,16 @@ class LocalKv extends Table {
   Set<Column> get primaryKey => {key};
 }
 
+// Recording audio on the web, where there are no files. Never synced.
+class AudioChunks extends Table {
+  TextColumn get recordingId => text()();
+  IntColumn get seq => integer()();
+  BlobColumn get data => blob()();
+
+  @override
+  Set<Column> get primaryKey => {recordingId, seq};
+}
+
 @DriftDatabase(
   tables: [
     Projects,
@@ -140,12 +150,24 @@ class LocalKv extends Table {
     Summaries,
     ActionItems,
     LocalKv,
+    AudioChunks,
   ],
 )
 class AppDatabase extends _$AppDatabase {
   AppDatabase([QueryExecutor? executor])
-    : super(executor ?? driftDatabase(name: 'meeting_summary'));
+    : super(executor ??
+          driftDatabase(
+            name: 'meeting_summary',
+            web: DriftWebOptions(sqlite3Wasm: Uri.parse('sqlite3.wasm'), driftWorker: Uri.parse('drift_worker.js')),
+          ));
 
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
+
+  @override
+  MigrationStrategy get migration => MigrationStrategy(
+    onUpgrade: (m, from, to) async {
+      if (from < 2) await m.createTable(audioChunks);
+    },
+  );
 }

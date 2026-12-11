@@ -4467,6 +4467,274 @@ class LocalKvCompanion extends UpdateCompanion<LocalKvData> {
   }
 }
 
+class $AudioChunksTable extends AudioChunks
+    with TableInfo<$AudioChunksTable, AudioChunk> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $AudioChunksTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _recordingIdMeta = const VerificationMeta(
+    'recordingId',
+  );
+  @override
+  late final GeneratedColumn<String> recordingId = GeneratedColumn<String>(
+    'recording_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _seqMeta = const VerificationMeta('seq');
+  @override
+  late final GeneratedColumn<int> seq = GeneratedColumn<int>(
+    'seq',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _dataMeta = const VerificationMeta('data');
+  @override
+  late final GeneratedColumn<Uint8List> data = GeneratedColumn<Uint8List>(
+    'data',
+    aliasedName,
+    false,
+    type: DriftSqlType.blob,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [recordingId, seq, data];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'audio_chunks';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<AudioChunk> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('recording_id')) {
+      context.handle(
+        _recordingIdMeta,
+        recordingId.isAcceptableOrUnknown(
+          data['recording_id']!,
+          _recordingIdMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_recordingIdMeta);
+    }
+    if (data.containsKey('seq')) {
+      context.handle(
+        _seqMeta,
+        seq.isAcceptableOrUnknown(data['seq']!, _seqMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_seqMeta);
+    }
+    if (data.containsKey('data')) {
+      context.handle(
+        _dataMeta,
+        this.data.isAcceptableOrUnknown(data['data']!, _dataMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_dataMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {recordingId, seq};
+  @override
+  AudioChunk map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return AudioChunk(
+      recordingId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}recording_id'],
+      )!,
+      seq: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}seq'],
+      )!,
+      data: attachedDatabase.typeMapping.read(
+        DriftSqlType.blob,
+        data['${effectivePrefix}data'],
+      )!,
+    );
+  }
+
+  @override
+  $AudioChunksTable createAlias(String alias) {
+    return $AudioChunksTable(attachedDatabase, alias);
+  }
+}
+
+class AudioChunk extends DataClass implements Insertable<AudioChunk> {
+  final String recordingId;
+  final int seq;
+  final Uint8List data;
+  const AudioChunk({
+    required this.recordingId,
+    required this.seq,
+    required this.data,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['recording_id'] = Variable<String>(recordingId);
+    map['seq'] = Variable<int>(seq);
+    map['data'] = Variable<Uint8List>(data);
+    return map;
+  }
+
+  AudioChunksCompanion toCompanion(bool nullToAbsent) {
+    return AudioChunksCompanion(
+      recordingId: Value(recordingId),
+      seq: Value(seq),
+      data: Value(data),
+    );
+  }
+
+  factory AudioChunk.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return AudioChunk(
+      recordingId: serializer.fromJson<String>(json['recordingId']),
+      seq: serializer.fromJson<int>(json['seq']),
+      data: serializer.fromJson<Uint8List>(json['data']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'recordingId': serializer.toJson<String>(recordingId),
+      'seq': serializer.toJson<int>(seq),
+      'data': serializer.toJson<Uint8List>(data),
+    };
+  }
+
+  AudioChunk copyWith({String? recordingId, int? seq, Uint8List? data}) =>
+      AudioChunk(
+        recordingId: recordingId ?? this.recordingId,
+        seq: seq ?? this.seq,
+        data: data ?? this.data,
+      );
+  AudioChunk copyWithCompanion(AudioChunksCompanion data) {
+    return AudioChunk(
+      recordingId: data.recordingId.present
+          ? data.recordingId.value
+          : this.recordingId,
+      seq: data.seq.present ? data.seq.value : this.seq,
+      data: data.data.present ? data.data.value : this.data,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('AudioChunk(')
+          ..write('recordingId: $recordingId, ')
+          ..write('seq: $seq, ')
+          ..write('data: $data')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode =>
+      Object.hash(recordingId, seq, $driftBlobEquality.hash(data));
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is AudioChunk &&
+          other.recordingId == this.recordingId &&
+          other.seq == this.seq &&
+          $driftBlobEquality.equals(other.data, this.data));
+}
+
+class AudioChunksCompanion extends UpdateCompanion<AudioChunk> {
+  final Value<String> recordingId;
+  final Value<int> seq;
+  final Value<Uint8List> data;
+  final Value<int> rowid;
+  const AudioChunksCompanion({
+    this.recordingId = const Value.absent(),
+    this.seq = const Value.absent(),
+    this.data = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  AudioChunksCompanion.insert({
+    required String recordingId,
+    required int seq,
+    required Uint8List data,
+    this.rowid = const Value.absent(),
+  }) : recordingId = Value(recordingId),
+       seq = Value(seq),
+       data = Value(data);
+  static Insertable<AudioChunk> custom({
+    Expression<String>? recordingId,
+    Expression<int>? seq,
+    Expression<Uint8List>? data,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (recordingId != null) 'recording_id': recordingId,
+      if (seq != null) 'seq': seq,
+      if (data != null) 'data': data,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  AudioChunksCompanion copyWith({
+    Value<String>? recordingId,
+    Value<int>? seq,
+    Value<Uint8List>? data,
+    Value<int>? rowid,
+  }) {
+    return AudioChunksCompanion(
+      recordingId: recordingId ?? this.recordingId,
+      seq: seq ?? this.seq,
+      data: data ?? this.data,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (recordingId.present) {
+      map['recording_id'] = Variable<String>(recordingId.value);
+    }
+    if (seq.present) {
+      map['seq'] = Variable<int>(seq.value);
+    }
+    if (data.present) {
+      map['data'] = Variable<Uint8List>(data.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('AudioChunksCompanion(')
+          ..write('recordingId: $recordingId, ')
+          ..write('seq: $seq, ')
+          ..write('data: $data, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
@@ -4479,6 +4747,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $SummariesTable summaries = $SummariesTable(this);
   late final $ActionItemsTable actionItems = $ActionItemsTable(this);
   late final $LocalKvTable localKv = $LocalKvTable(this);
+  late final $AudioChunksTable audioChunks = $AudioChunksTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -4491,6 +4760,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     summaries,
     actionItems,
     localKv,
+    audioChunks,
   ];
 }
 
@@ -6711,6 +6981,179 @@ typedef $$LocalKvTableProcessedTableManager =
       LocalKvData,
       PrefetchHooks Function()
     >;
+typedef $$AudioChunksTableCreateCompanionBuilder =
+    AudioChunksCompanion Function({
+      required String recordingId,
+      required int seq,
+      required Uint8List data,
+      Value<int> rowid,
+    });
+typedef $$AudioChunksTableUpdateCompanionBuilder =
+    AudioChunksCompanion Function({
+      Value<String> recordingId,
+      Value<int> seq,
+      Value<Uint8List> data,
+      Value<int> rowid,
+    });
+
+class $$AudioChunksTableFilterComposer
+    extends Composer<_$AppDatabase, $AudioChunksTable> {
+  $$AudioChunksTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get recordingId => $composableBuilder(
+    column: $table.recordingId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get seq => $composableBuilder(
+    column: $table.seq,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<Uint8List> get data => $composableBuilder(
+    column: $table.data,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$AudioChunksTableOrderingComposer
+    extends Composer<_$AppDatabase, $AudioChunksTable> {
+  $$AudioChunksTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get recordingId => $composableBuilder(
+    column: $table.recordingId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get seq => $composableBuilder(
+    column: $table.seq,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<Uint8List> get data => $composableBuilder(
+    column: $table.data,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$AudioChunksTableAnnotationComposer
+    extends Composer<_$AppDatabase, $AudioChunksTable> {
+  $$AudioChunksTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get recordingId => $composableBuilder(
+    column: $table.recordingId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get seq =>
+      $composableBuilder(column: $table.seq, builder: (column) => column);
+
+  GeneratedColumn<Uint8List> get data =>
+      $composableBuilder(column: $table.data, builder: (column) => column);
+}
+
+class $$AudioChunksTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $AudioChunksTable,
+          AudioChunk,
+          $$AudioChunksTableFilterComposer,
+          $$AudioChunksTableOrderingComposer,
+          $$AudioChunksTableAnnotationComposer,
+          $$AudioChunksTableCreateCompanionBuilder,
+          $$AudioChunksTableUpdateCompanionBuilder,
+          (
+            AudioChunk,
+            BaseReferences<_$AppDatabase, $AudioChunksTable, AudioChunk>,
+          ),
+          AudioChunk,
+          PrefetchHooks Function()
+        > {
+  $$AudioChunksTableTableManager(_$AppDatabase db, $AudioChunksTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$AudioChunksTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$AudioChunksTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$AudioChunksTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> recordingId = const Value.absent(),
+                Value<int> seq = const Value.absent(),
+                Value<Uint8List> data = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => AudioChunksCompanion(
+                recordingId: recordingId,
+                seq: seq,
+                data: data,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String recordingId,
+                required int seq,
+                required Uint8List data,
+                Value<int> rowid = const Value.absent(),
+              }) => AudioChunksCompanion.insert(
+                recordingId: recordingId,
+                seq: seq,
+                data: data,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$AudioChunksTable, AudioChunk>(table),
+                  BaseReferences<_$AppDatabase, $AudioChunksTable, AudioChunk>(
+                    db,
+                    table,
+                    e,
+                  ),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$AudioChunksTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $AudioChunksTable,
+      AudioChunk,
+      $$AudioChunksTableFilterComposer,
+      $$AudioChunksTableOrderingComposer,
+      $$AudioChunksTableAnnotationComposer,
+      $$AudioChunksTableCreateCompanionBuilder,
+      $$AudioChunksTableUpdateCompanionBuilder,
+      (
+        AudioChunk,
+        BaseReferences<_$AppDatabase, $AudioChunksTable, AudioChunk>,
+      ),
+      AudioChunk,
+      PrefetchHooks Function()
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -6729,4 +7172,6 @@ class $AppDatabaseManager {
       $$ActionItemsTableTableManager(_db, _db.actionItems);
   $$LocalKvTableTableManager get localKv =>
       $$LocalKvTableTableManager(_db, _db.localKv);
+  $$AudioChunksTableTableManager get audioChunks =>
+      $$AudioChunksTableTableManager(_db, _db.audioChunks);
 }

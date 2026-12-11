@@ -2,11 +2,13 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:drift/drift.dart' show Value;
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../ai/refiner.dart';
+import '../../audio/audio_store.dart';
 import '../../core/format.dart';
 import '../../core/models.dart';
 import '../../data/database.dart';
@@ -61,7 +63,9 @@ class _RecordingDetailPageState extends ConsumerState<RecordingDetailPage> {
     final segs = current == null ? const <Segment>[] : Segment.decodeList(current.segments);
     final marks = Mark.decodeList(rec.marks);
     final start = fromMs(rec.startedAt);
-    final hasAudio = rec.audioPath != null && File(rec.audioPath!).existsSync();
+    final hasAudio = ref.watch(audioExistsProvider(rec.audioPath)).value ?? false;
+    final file = hasAudio ? ref.read(audioStoreProvider).filePath(rec.audioPath!) : null;
+    final os = kIsWeb ? null : defaultTargetPlatform;
     final refining = rec.refineStatus == 'running';
 
     return PageFrame(
@@ -96,7 +100,8 @@ class _RecordingDetailPageState extends ConsumerState<RecordingDetailPage> {
               itemBuilder: (_) => [
                 PopupMenuItem(value: 'rename', child: Text(tr('Rename'))),
                 PopupMenuItem(value: 'copy', child: Text(tr('Copy transcript'))),
-                if (hasAudio && Platform.isMacOS) PopupMenuItem(value: 'reveal', child: Text(tr('Show audio in Finder'))),
+                if (file != null && os == TargetPlatform.macOS) PopupMenuItem(value: 'reveal', child: Text(tr('Show audio in Finder'))),
+                if (file != null && os == TargetPlatform.windows) PopupMenuItem(value: 'reveal', child: Text(tr('Show audio in Explorer'))),
                 if (hasAudio) PopupMenuItem(value: 'deleteAudio', child: Text(tr('Delete audio only'))),
                 PopupMenuItem(value: 'delete', child: Text(tr('Delete recording'))),
               ],
@@ -114,7 +119,7 @@ class _RecordingDetailPageState extends ConsumerState<RecordingDetailPage> {
                     ));
                     if (context.mounted) toast(context, tr('Copied'));
                   case 'reveal':
-                    await Process.run('open', ['-R', rec.audioPath!]);
+                    os == TargetPlatform.macOS ? await Process.run('open', ['-R', file!]) : await Process.run('explorer', ['/select,', file!]);
                   case 'deleteAudio':
                     if (context.mounted && await confirm(context, tr('Delete this audio?'), tr('The transcript stays, but you will not be able to play or refine it again.'))) {
                       await repo.deleteAudio(rec);

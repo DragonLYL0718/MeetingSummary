@@ -1,15 +1,14 @@
 import 'dart:async';
-import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:drift/drift.dart' show Value;
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:path/path.dart' as p;
 
 import '../ai/live_transcriber.dart';
 import '../ai/translator.dart';
+import '../audio/audio_store.dart';
 import '../audio/mic.dart';
-import '../audio/wav.dart';
 import '../core/format.dart';
 import '../core/lang.dart';
 import '../core/models.dart';
@@ -83,7 +82,7 @@ class RecState {
 
 class RecordingController extends Notifier<RecState> {
   Mic? _mic;
-  WavWriter? _wav;
+  AudioSink? _wav;
   LiveTranscriber? _stt;
   LiveTranslator? _translator;
   Future<void> _writes = Future.value();
@@ -112,20 +111,20 @@ class RecordingController extends Notifier<RecState> {
       }
       final project = projectId == null ? null : await _repo.project(projectId);
       final id = newId();
-      final path = p.join(await audioDir(), '$id.wav');
+      final sink = await ref.read(audioStoreProvider).create(id);
       final now = DateTime.now();
       await _repo.insertRecording(RecordingsCompanion.insert(
         id: id,
         projectId: Value(projectId),
         title: tr('Untitled recording {0}', ['${two(now.month)}-${two(now.day)} ${hm(now)}']),
         startedAt: now.millisecondsSinceEpoch,
-        device: Value(Platform.operatingSystem),
-        audioPath: Value(path),
+        device: Value(kIsWeb ? 'web' : defaultTargetPlatform.name),
+        audioPath: Value(sink.ref),
         createdAt: now.millisecondsSinceEpoch,
         updatedAt: now.millisecondsSinceEpoch,
       ));
       _transcriptId = newId();
-      _wav = await WavWriter.create(path);
+      _wav = sink;
       _mic = mic;
 
       final client = ref.read(geminiProvider);
@@ -240,7 +239,7 @@ class RecordingController extends Notifier<RecState> {
     state = state.copyWith(status: RecStatus.stopping);
     await _mic?.stop();
     await _writes;
-    final durationMs = _wav?.durationMs ?? state.elapsedMs;
+    final durationMs = state.elapsedMs;
     await _wav?.close();
     _wav = null;
     await _stt?.finish();

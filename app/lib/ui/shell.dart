@@ -1,5 +1,4 @@
-import 'dart:io';
-
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -176,7 +175,7 @@ class Sidebar extends ConsumerWidget {
 
     return Glass(
       radius: 22,
-      padding: EdgeInsets.fromLTRB(14, Platform.isMacOS ? 36 : 16, 14, 14),
+      padding: EdgeInsets.fromLTRB(14, !kIsWeb && defaultTargetPlatform == TargetPlatform.macOS ? 36 : 16, 14, 14),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(children: [
           Container(

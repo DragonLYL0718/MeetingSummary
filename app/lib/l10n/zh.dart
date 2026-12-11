@@ -344,4 +344,5 @@ const zh = <String, String>{
   '{0} min': '{0} 分钟',
   '{0} min ago': '{0} 分钟前',
   '{0} s': '{0} 秒',
+  'Show audio in Explorer': '在资源管理器中显示音频',
 };
