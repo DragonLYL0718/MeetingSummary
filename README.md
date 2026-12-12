@@ -23,6 +23,8 @@ An open-source, project-centric app for recording meetings, transcribing them in
 
 ## 下载
 
+网页版直接打开 <https://meeting.rayleigh-lin.top> 就能用。推送到 `main` 或 `claude/flutter-app` 后，CI 把网页构建推到 `web-dist` 分支，Vercel 再从这个分支自动部署。
+
 每次推送代码，[GitHub Actions](https://github.com/DragonLYL0718/MeetingSummary/actions/workflows/build.yml) 都会编译四个平台。打开最新一次成功的运行，在页面底部的 Artifacts 下载：
 
 - `MeetingSummary-macos`：解压得到 MeetingSummary.app。没有签名，第一次打开要右键选「打开」。
