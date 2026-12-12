@@ -22,7 +22,7 @@ class FirestoreSync {
   final String projectId;
   final http.Client _http;
 
-  static const _localOnly = {'dirty', 'audio_path'};
+  static const _localOnly = {'dirty', 'audio_path', 'refine_error'};
   static const _overlapMs = 2 * 60 * 1000;
 
   List<TableInfo> get _tables => [

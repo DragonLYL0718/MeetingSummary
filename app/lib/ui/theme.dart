@@ -160,6 +160,25 @@ class TStyle {
   );
 }
 
+/// The old page fades out before the new one fades in, so translucent pages never show through each other.
+class FadeThroughPageTransitionsBuilder extends PageTransitionsBuilder {
+  const FadeThroughPageTransitionsBuilder();
+
+  static final _in = CurveTween(curve: const Interval(0.3, 1, curve: Curves.easeOutCubic));
+  static final _out = CurveTween(curve: const Interval(0, 0.3, curve: Curves.easeIn));
+  static final _slide = Tween(begin: const Offset(0.02, 0), end: Offset.zero).chain(_in);
+
+  @override
+  Widget buildTransitions<T>(PageRoute<T> route, BuildContext context, Animation<double> animation, Animation<double> secondaryAnimation, Widget child) =>
+      FadeTransition(
+        opacity: ReverseAnimation(secondaryAnimation.drive(_out)),
+        child: FadeTransition(
+          opacity: animation.drive(_in),
+          child: SlideTransition(position: animation.drive(_slide), child: child),
+        ),
+      );
+}
+
 ThemeData buildTheme(Brightness b) {
   final c = b == Brightness.light ? AppColors.light : AppColors.dark;
   final scheme = ColorScheme.fromSeed(
@@ -180,6 +199,7 @@ ThemeData buildTheme(Brightness b) {
     brightness: b,
     colorScheme: scheme,
     scaffoldBackgroundColor: c.page,
+    pageTransitionsTheme: PageTransitionsTheme(builders: {for (final p in TargetPlatform.values) p: const FadeThroughPageTransitionsBuilder()}),
     fontFamilyFallback: sansFallback,
     extensions: [c],
     splashFactory: NoSplash.splashFactory,

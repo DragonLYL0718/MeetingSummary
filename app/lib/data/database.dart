@@ -58,6 +58,8 @@ class Recordings extends Table {
   TextColumn get marks => text().withDefault(const Constant('[]'))();
   // none | running | done | failed
   TextColumn get refineStatus => text().withDefault(const Constant('none'))();
+  // Why the last refine failed, shown on the recording page.
+  TextColumn get refineError => text().withDefault(const Constant(''))();
   IntColumn get createdAt => integer()();
   IntColumn get updatedAt => integer()();
   BoolColumn get deleted => boolean().withDefault(const Constant(false))();
@@ -162,12 +164,13 @@ class AppDatabase extends _$AppDatabase {
           ));
 
   @override
-  int get schemaVersion => 2;
+  int get schemaVersion => 3;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
     onUpgrade: (m, from, to) async {
       if (from < 2) await m.createTable(audioChunks);
+      if (from < 3) await m.addColumn(recordings, recordings.refineError);
     },
   );
 }

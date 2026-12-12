@@ -16,6 +16,7 @@ import '../../l10n/l10n.dart';
 import '../../settings/settings.dart';
 import '../../state/services.dart';
 import '../common.dart';
+import '../player.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'summary.dart';
@@ -30,6 +31,22 @@ class RecordingDetailPage extends ConsumerStatefulWidget {
 
 class _RecordingDetailPageState extends ConsumerState<RecordingDetailPage> {
   String? version; // transcript id
+  Playback? _playback;
+
+  /// One player per audio file; dropped when the audio is gone.
+  Playback? _playbackFor(String? audioRef) {
+    if (_playback?.audioRef != audioRef) {
+      _playback?.dispose();
+      _playback = audioRef == null ? null : Playback(ref.read(audioStoreProvider), audioRef);
+    }
+    return _playback;
+  }
+
+  @override
+  void dispose() {
+    _playback?.dispose();
+    super.dispose();
+  }
 
   Future<void> _refine() async {
     try {
@@ -67,6 +84,58 @@ class _RecordingDetailPageState extends ConsumerState<RecordingDetailPage> {
     final file = hasAudio ? ref.read(audioStoreProvider).filePath(rec.audioPath!) : null;
     final os = kIsWeb ? null : defaultTargetPlatform;
     final refining = rec.refineStatus == 'running';
+    final playback = _playbackFor(hasAudio ? rec.audioPath : null);
+
+    Widget line(Segment s, bool playing) => Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Material(
+        color: playing ? c.selected : Colors.transparent,
+        borderRadius: BorderRadius.circular(12),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: playback == null ? null : () => playback.seek(Duration(milliseconds: s.startMs)),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              SizedBox(
+                width: 64,
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 3),
+                  child: Text(clock(s.startMs), style: TStyle.mono(context, color: playback == null ? null : c.brand)),
+                ),
+              ),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  if (s.speaker.isNotEmpty)
+                    InkWell(
+                      onTap: project == null ? null : () => _renameSpeaker(project, s.speaker, names[s.speaker] ?? ''),
+                      child: Text(
+                        speakerLabel(s.speaker, names),
+                        style: TStyle.caption(context).copyWith(color: c.brand, fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                  if (bilingual || (s.translation ?? '').isEmpty) Text(s.text, style: TStyle.transcript(context)),
+                  if ((s.translation ?? '').isNotEmpty)
+                    Text(s.translation!, style: bilingual ? TStyle.body(context).copyWith(color: c.text2) : TStyle.transcript(context)),
+                ]),
+              ),
+            ]),
+          ),
+        ),
+      ),
+    );
+
+    Widget lines(int current) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      for (final (i, s) in segs.indexed) line(s, i == current),
+    ]);
+
+    // The line being played: the last one that starts at or before the playhead.
+    int currentLine() {
+      final p = playback!;
+      if (!p.playing && p.position == Duration.zero) return -1;
+      final ms = p.position.inMilliseconds;
+      return segs.lastIndexWhere((s) => s.startMs <= ms);
+    }
 
     return PageFrame(
       child: PageBody(maxWidth: 900, children: [
@@ -135,12 +204,21 @@ class _RecordingDetailPageState extends ConsumerState<RecordingDetailPage> {
           ],
         ),
         if (rec.refineStatus == 'failed') ...[
-          Note(tr('The last refine failed. Check your network and API key, then tap "Refine transcript" to retry.'), tone: Tone.red),
+          Note(
+            rec.refineError.isEmpty
+                ? tr('The last refine failed. Check your network and API key, then tap "Refine transcript" to retry.')
+                : tr('The last refine failed: {0}', [rec.refineError]),
+            tone: Tone.red,
+          ),
           const SizedBox(height: 16),
         ],
         if (refining) ...[
           Note(tr('Refining with Gemini Transcribe to add speakers and timestamps. Long recordings take a few minutes.'), tone: Tone.blue),
           const SizedBox(height: 16),
+        ],
+        if (playback != null) ...[
+          PlayerBar(playback: playback, totalMs: rec.durationMs, marks: [for (final m in marks) m.ms]),
+          const SizedBox(height: 18),
         ],
         Row(children: [
           if (transcripts.length > 1)
@@ -162,44 +240,19 @@ class _RecordingDetailPageState extends ConsumerState<RecordingDetailPage> {
           const SizedBox(height: 12),
         ],
         AppCard(
-          padding: const EdgeInsets.fromLTRB(20, 20, 20, 4),
+          padding: const EdgeInsets.fromLTRB(10, 14, 10, 8),
           child: segs.isEmpty
               ? EmptyHint(tr('This recording has no transcript'), icon: Icons.notes)
-              : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                  for (final s in segs)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 16),
-                      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        SizedBox(
-                          width: 64,
-                          child: Padding(
-                            padding: const EdgeInsets.only(top: 3),
-                            child: Text(clock(s.startMs), style: TStyle.mono(context)),
-                          ),
-                        ),
-                        Expanded(
-                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                            if (s.speaker.isNotEmpty)
-                              InkWell(
-                                onTap: project == null ? null : () => _renameSpeaker(project, s.speaker, names[s.speaker] ?? ''),
-                                child: Text(
-                                  speakerLabel(s.speaker, names),
-                                  style: TStyle.caption(context).copyWith(color: c.brand, fontWeight: FontWeight.w600),
-                                ),
-                              ),
-                            if (bilingual || (s.translation ?? '').isEmpty) SelectableText(s.text, style: TStyle.transcript(context)),
-                            if ((s.translation ?? '').isNotEmpty)
-                              bilingual
-                                  ? Text(s.translation!, style: TStyle.body(context).copyWith(color: c.text2))
-                                  : SelectableText(s.translation!, style: TStyle.transcript(context)),
-                          ]),
-                        ),
-                      ]),
-                    ),
-                ]),
+              : playback == null
+                  ? lines(-1)
+                  : ListenableBuilder(listenable: playback, builder: (_, _) => lines(currentLine())),
         ),
-        if (project != null && segs.any((s) => s.speaker.isNotEmpty)) ...[
+        if (playback != null && segs.isNotEmpty) ...[
           const SizedBox(height: 10),
+          Text(tr('Click a line to play from there.'), style: TStyle.caption(context)),
+        ],
+        if (project != null && segs.any((s) => s.speaker.isNotEmpty)) ...[
+          const SizedBox(height: 4),
           Text(tr('Tap a speaker name to rename it; the project remembers.'), style: TStyle.caption(context)),
         ],
       ]),

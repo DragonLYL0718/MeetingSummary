@@ -78,69 +78,71 @@ class _LivePageState extends ConsumerState<LivePage> {
     return PageFrame(
       child: Stack(children: [
         Positioned.fill(
-          child: CustomScrollView(controller: scroll, slivers: [
-            SliverPadding(
-              padding: EdgeInsets.fromLTRB(context.isDesktop ? 40 : 16, context.isDesktop ? 28 + contentTopInset : 8, context.isDesktop ? 40 : 16, 0),
-              sliver: SliverToBoxAdapter(
-                child: Column(children: [
-                  Row(children: [
-                    CircleIconBtn(context.isDesktop ? Icons.arrow_back : Icons.expand_more,
-                        tooltip: tr('Back (recording continues)'), onPressed: () => Navigator.of(context).maybePop()),
-                    const Spacer(),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-                      decoration: BoxDecoration(color: c.recordSoft, borderRadius: BorderRadius.circular(999)),
-                      child: Row(mainAxisSize: MainAxisSize.min, children: [
-                        Dot(paused ? c.text3 : c.record),
-                        const SizedBox(width: 6),
-                        Text(paused ? tr('Paused') : (stopping ? tr('Saving…') : tr('Recording')),
-                            style: TextStyle(color: c.record, fontSize: 13, fontWeight: FontWeight.w600)),
-                      ]),
-                    ),
-                    const Spacer(),
-                    const SizedBox(width: 40),
-                  ]),
-                  const SizedBox(height: 12),
-                  Text(clock(s.elapsedMs, forceHours: true),
-                      style: TStyle.mono(context, size: 48, color: c.text1).copyWith(fontWeight: FontWeight.w500, height: 1.2)),
-                  const SizedBox(height: 4),
-                  Text(tr('{0} · started {1} {2}', [project?.name ?? tr('Unfiled'), dayDate(started), hm(started)]), style: TStyle.caption(context)),
-                  const SizedBox(height: 14),
-                  Wrap(spacing: 8, runSpacing: 8, alignment: WrapAlignment.center, children: [
-                    Tag(project?.name ?? tr('Pick a project after stopping'), icon: Icons.folder_outlined),
-                    Tag(speechLabel(settings.languages), icon: Icons.translate),
-                    GestureDetector(
-                      onTap: () => ref.read(recordingControllerProvider.notifier).setTranslate(!s.translate),
-                      child: Tag(
-                        s.translate ? tr('Into {0}', [(Lang.decode(s.translateTo) ?? settings.translateLang).name]) : tr('Translation: off'),
-                        icon: Icons.language,
-                        tone: s.translate ? Tone.blue : Tone.neutral,
+          child: SelectionArea(
+            child: CustomScrollView(controller: scroll, slivers: [
+              SliverPadding(
+                padding: EdgeInsets.fromLTRB(context.isDesktop ? 40 : 16, context.isDesktop ? 28 + contentTopInset : 8, context.isDesktop ? 40 : 16, 0),
+                sliver: SliverToBoxAdapter(
+                  child: Column(children: [
+                    Row(children: [
+                      CircleIconBtn(context.isDesktop ? Icons.arrow_back : Icons.expand_more,
+                          tooltip: tr('Back (recording continues)'), onPressed: () => Navigator.of(context).maybePop()),
+                      const Spacer(),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+                        decoration: BoxDecoration(color: c.recordSoft, borderRadius: BorderRadius.circular(999)),
+                        child: Row(mainAxisSize: MainAxisSize.min, children: [
+                          Dot(paused ? c.text3 : c.record),
+                          const SizedBox(width: 6),
+                          Text(paused ? tr('Paused') : (stopping ? tr('Saving…') : tr('Recording')),
+                              style: TextStyle(color: c.record, fontSize: 13, fontWeight: FontWeight.w600)),
+                        ]),
                       ),
-                    ),
-                  ]),
-                  if (s.translate) ...[
+                      const Spacer(),
+                      const SizedBox(width: 40),
+                    ]),
                     const SizedBox(height: 12),
-                    Segmented<bool>(
-                      options: [(true, tr('Original + translation')), (false, tr('Translation only'))],
-                      value: bilingual,
-                      onChanged: (v) => ref.read(settingsProvider.notifier).update((a) => a.copyWith(bilingual: v)),
-                    ),
-                  ],
-                  if (s.problem != null) ...[const SizedBox(height: 12), Note(s.problem!)],
-                  const SizedBox(height: 20),
-                ]),
+                    Text(clock(s.elapsedMs, forceHours: true),
+                        style: TStyle.mono(context, size: 48, color: c.text1).copyWith(fontWeight: FontWeight.w500, height: 1.2)),
+                    const SizedBox(height: 4),
+                    Text(tr('{0} · started {1} {2}', [project?.name ?? tr('Unfiled'), dayDate(started), hm(started)]), style: TStyle.caption(context)),
+                    const SizedBox(height: 14),
+                    Wrap(spacing: 8, runSpacing: 8, alignment: WrapAlignment.center, children: [
+                      Tag(project?.name ?? tr('Pick a project after stopping'), icon: Icons.folder_outlined),
+                      Tag(speechLabel(settings.languages), icon: Icons.translate),
+                      GestureDetector(
+                        onTap: () => ref.read(recordingControllerProvider.notifier).setTranslate(!s.translate),
+                        child: Tag(
+                          s.translate ? tr('Into {0}', [(Lang.decode(s.translateTo) ?? settings.translateLang).name]) : tr('Translation: off'),
+                          icon: Icons.language,
+                          tone: s.translate ? Tone.blue : Tone.neutral,
+                        ),
+                      ),
+                    ]),
+                    if (s.translate) ...[
+                      const SizedBox(height: 12),
+                      Segmented<bool>(
+                        options: [(true, tr('Original + translation')), (false, tr('Translation only'))],
+                        value: bilingual,
+                        onChanged: (v) => ref.read(settingsProvider.notifier).update((a) => a.copyWith(bilingual: v)),
+                      ),
+                    ],
+                    if (s.problem != null) ...[const SizedBox(height: 12), Note(s.problem!)],
+                    const SizedBox(height: 20),
+                  ]),
+                ),
               ),
-            ),
-            SliverPadding(
-              padding: EdgeInsets.fromLTRB(context.isDesktop ? 40 : 16, 0, context.isDesktop ? 40 : 16, 220),
-              sliver: SliverList.list(children: [
-                if (s.segments.isEmpty && s.interim.isEmpty)
-                  EmptyHint(settings.hasGemini ? tr('Start talking and the transcript appears here') : tr('No API key: recording audio only'), icon: Icons.graphic_eq),
-                for (final seg in s.segments) _Line(time: clock(seg.startMs), text: seg.text, translation: seg.translation, original: bilingual || !s.translate),
-                if (s.interim.isNotEmpty) _Line(time: clock(s.elapsedMs), text: s.interim, interim: true),
-              ].map((w) => Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 760), child: w))).toList()),
-            ),
-          ]),
+              SliverPadding(
+                padding: EdgeInsets.fromLTRB(context.isDesktop ? 40 : 16, 0, context.isDesktop ? 40 : 16, 220),
+                sliver: SliverList.list(children: [
+                  if (s.segments.isEmpty && s.interim.isEmpty)
+                    EmptyHint(settings.hasGemini ? tr('Start talking and the transcript appears here') : tr('No API key: recording audio only'), icon: Icons.graphic_eq),
+                  for (final seg in s.segments) _Line(time: clock(seg.startMs), text: seg.text, translation: seg.translation, original: bilingual || !s.translate),
+                  if (s.interim.isNotEmpty) _Line(time: clock(s.elapsedMs), text: s.interim, interim: true),
+                ].map((w) => Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 760), child: w))).toList()),
+              ),
+            ]),
+          ),
         ),
         Positioned(
           left: 12,

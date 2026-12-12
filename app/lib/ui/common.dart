@@ -245,17 +245,20 @@ class PageBody extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final desktop = context.isDesktop;
-    return ListView(
-      padding: EdgeInsets.fromLTRB(desktop ? 40 : 20, desktop ? 36 + contentTopInset : 12, desktop ? 40 : 20, bottom),
-      children: [
-        Align(
-          alignment: Alignment.topLeft,
-          child: ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: maxWidth),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
+    // Every page's text can be selected and copied.
+    return SelectionArea(
+      child: ListView(
+        padding: EdgeInsets.fromLTRB(desktop ? 40 : 20, desktop ? 36 + contentTopInset : 12, desktop ? 40 : 20, bottom),
+        children: [
+          Align(
+            alignment: Alignment.topLeft,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: maxWidth),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }
@@ -366,25 +369,27 @@ class PickerChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.c;
     // The menu button's hover ink is clipped by this Material, so it follows the capsule.
-    return Material(
-      color: highlight ? c.brand : c.glassStrong,
-      shape: StadiumBorder(side: BorderSide(color: highlight ? Colors.transparent : c.glassEdge)),
-      clipBehavior: Clip.antiAlias,
-      child: PopupMenuButton<String>(
-        tooltip: '',
-        onSelected: onSelected,
-        itemBuilder: (_) => [for (final (v, l) in items) PopupMenuItem(value: v, enabled: !disabled.contains(v), child: Text(l))],
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-          child: Row(mainAxisSize: MainAxisSize.min, children: [
-            Icon(icon, size: 15, color: highlight ? c.onBrand : c.text2),
-            const SizedBox(width: 6),
-            Text(label, style: TextStyle(fontSize: 13, color: highlight ? c.onBrand : c.text1)),
-            const SizedBox(width: 4),
-            Icon(Icons.expand_more, size: 16, color: highlight ? c.onBrand : c.text3),
-          ]),
+    return SelectionContainer.disabled(
+      child: Material(
+        color: highlight ? c.brand : c.glassStrong,
+        shape: StadiumBorder(side: BorderSide(color: highlight ? Colors.transparent : c.glassEdge)),
+        clipBehavior: Clip.antiAlias,
+        child: PopupMenuButton<String>(
+          tooltip: '',
+          onSelected: onSelected,
+          itemBuilder: (_) => [for (final (v, l) in items) PopupMenuItem(value: v, enabled: !disabled.contains(v), child: Text(l))],
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              Icon(icon, size: 15, color: highlight ? c.onBrand : c.text2),
+              const SizedBox(width: 6),
+              Text(label, style: TextStyle(fontSize: 13, color: highlight ? c.onBrand : c.text1)),
+              const SizedBox(width: 4),
+              Icon(Icons.expand_more, size: 16, color: highlight ? c.onBrand : c.text3),
+            ]),
+          ),
         ),
-      ),
+    ),
     );
   }
 }

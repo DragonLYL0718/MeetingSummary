@@ -1,7 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../ai/gemini_client.dart';
+import '../../ai/model_catalog.dart';
 import '../../core/format.dart';
 import '../../core/lang.dart';
 import '../../l10n/l10n.dart';
@@ -10,6 +10,7 @@ import '../../state/sync.dart';
 import '../../state/ui_language.dart';
 import '../common.dart';
 import '../lang_picker.dart';
+import '../model_picker.dart';
 import '../theme.dart';
 import '../widgets.dart';
 
@@ -23,10 +24,6 @@ class SettingsPage extends ConsumerStatefulWidget {
 class _SettingsPageState extends ConsumerState<SettingsPage> {
   late final s0 = ref.read(settingsProvider);
   late final key = TextEditingController(text: s0.geminiKey);
-  late final live = TextEditingController(text: s0.liveModel);
-  late final refine = TextEditingController(text: s0.refineModel);
-  late final translate = TextEditingController(text: s0.translateModel);
-  late final summary = TextEditingController(text: s0.summaryModel);
   late final fbKey = TextEditingController(text: s0.firebaseApiKey);
   late final fbProject = TextEditingController(text: s0.firebaseProjectId);
   final email = TextEditingController();
@@ -38,14 +35,13 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
 
   SettingsNotifier get _n => ref.read(settingsProvider.notifier);
 
-  Future<void> _saveModels() async {
-    await _n.update((a) => a.copyWith(
-      geminiKey: key.text.trim(),
-      liveModel: live.text.trim().isEmpty ? Models.live : live.text.trim(),
-      refineModel: refine.text.trim().isEmpty ? Models.refine : refine.text.trim(),
-      translateModel: translate.text.trim().isEmpty ? Models.translate : translate.text.trim(),
-      summaryModel: summary.text.trim().isEmpty ? Models.summary : summary.text.trim(),
-    ));
+  @override
+  void initState() {
+    super.initState();
+    // Read the models this key can use once per app run.
+    if (s0.hasGemini && ref.read(availableModelsProvider) == null) {
+      Future.microtask(() => ref.read(availableModelsProvider.notifier).load(s0.geminiKey.trim()));
+    }
   }
 
   Future<void> _checkKey() async {
@@ -53,13 +49,11 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       checking = true;
       keyStatus = null;
     });
-    await _saveModels();
-    try {
-      await GeminiClient(key.text.trim()).ping();
-      keyStatus = 'ok';
-    } catch (e) {
-      keyStatus = '$e';
-    }
+    final k = key.text.trim();
+    await _n.update((a) => a.copyWith(geminiKey: k));
+    await ref.read(availableModelsProvider.notifier).load(k);
+    final r = ref.read(availableModelsProvider);
+    keyStatus = r == null ? null : (r.hasError ? '${r.error}' : 'ok');
     if (mounted) setState(() => checking = false);
   }
 
@@ -95,11 +89,16 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     final ui = ref.watch(uiLangProvider);
     final c = context.c;
 
-    Widget modelRow(String label, String hint, TextEditingController ctl) => FieldRow(
-      label: label,
-      hint: hint,
-      child: TextField(controller: ctl, style: TStyle.mono(context, size: 13, color: c.text1), onSubmitted: (_) => _saveModels()),
-    );
+    final models = ref.watch(availableModelsProvider);
+    final modelStatus = switch (models) {
+      null => tr('Built-in list. Add your API key to see the models it can use.'),
+      AsyncLoading() => tr('Loading models…'),
+      AsyncError() => tr('Could not load the model list'),
+      AsyncData(:final value) => tr('{0} models available to this key', [value.length]),
+    };
+    Widget modelRow(ModelSlot slot, String label, String hint, String value, AppSettings Function(AppSettings, String) set) =>
+        ModelRow(slot: slot, label: label, hint: hint, value: value, onChanged: (v) => _n.update((a) => set(a, v)));
+    final divider = Divider(height: 1, color: c.border);
 
     return PageFrame(
       child: PageBody(maxWidth: 820, bottom: 120, children: [
@@ -161,16 +160,43 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             tr('The Gemini API free tier costs nothing, but Google may use free-tier data to improve its products. For sensitive meetings, enable the paid tier in Google AI Studio (paid-tier data is not used for training).'),
           ),
           const SizedBox(height: 20),
-          Text(tr('Model for each step'), style: TStyle.heading(context)),
-          const SizedBox(height: 12),
-          modelRow(tr('Live transcript'), tr('Detects the language; each connection lasts 10 minutes and the app reconnects automatically'), live),
-          modelRow(tr('Refine transcript'), tr('Processes the whole audio after you stop: speakers and timestamps'), refine),
-          modelRow(tr('Live translation'), tr('Line by line, with the previous lines as context'), translate),
-          modelRow(tr('Summary'), tr('Recordings + project memory + template'), summary),
-          Align(alignment: Alignment.centerRight, child: Btn(tr('Save model settings'), onPressed: () async {
-            await _saveModels();
-            if (context.mounted) toast(context, tr('Saved'));
-          })),
+          Row(children: [
+            Text(tr('Model for each step'), style: TStyle.heading(context)),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                modelStatus,
+                textAlign: TextAlign.end,
+                style: TStyle.caption(context).copyWith(color: models is AsyncError ? c.record : null),
+              ),
+            ),
+            const SizedBox(width: 8),
+            if (models is AsyncLoading)
+              const SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2))
+            else
+              CircleIconBtn(
+                Icons.refresh,
+                size: 30,
+                tooltip: tr('Refresh the model list'),
+                onPressed: s.hasGemini ? () => ref.read(availableModelsProvider.notifier).load(s.geminiKey.trim()) : null,
+              ),
+          ]),
+          const SizedBox(height: 4),
+          modelRow(ModelSlot.live, tr('Live transcript'), tr('Detects the language; each connection lasts 10 minutes and the app reconnects automatically'), s.liveModel,
+              (a, v) => a.copyWith(liveModel: v)),
+          divider,
+          modelRow(ModelSlot.refine, tr('Refine transcript'), tr('Processes the whole audio after you stop: speakers and timestamps'), s.refineModel,
+              (a, v) => a.copyWith(refineModel: v)),
+          divider,
+          modelRow(ModelSlot.translate, tr('Live translation'), tr('Line by line, with the previous lines as context'), s.translateModel,
+              (a, v) => a.copyWith(translateModel: v)),
+          divider,
+          modelRow(ModelSlot.summary, tr('Summary'), tr('Recordings + project memory + template'), s.summaryModel, (a, v) => a.copyWith(summaryModel: v)),
+          const SizedBox(height: 8),
+          Note(
+            tr('Free-tier limits are per Google Cloud project, and the daily count resets at midnight Pacific time. Google does not publish the figures marked "approx."; they come from AI Studio readings in November 2026. Your project\'s actual limits are at aistudio.google.com/rate-limit.'),
+            tone: Tone.blue,
+          ),
         ]),
         _section(tr('Transcription and audio'), kicker: 'RECORDING', [
           SwitchListTile(

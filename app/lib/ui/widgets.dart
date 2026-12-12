@@ -256,42 +256,45 @@ class Btn extends StatelessWidget {
     };
     final disabled = onPressed == null || busy;
     final r = BorderRadius.circular(999);
-    return Opacity(
-      opacity: onPressed == null && !busy ? 0.45 : 1,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: bg,
-          borderRadius: r,
-          border: Border.all(color: edge),
-          boxShadow: kind == BtnKind.primary || kind == BtnKind.record
-              ? [BoxShadow(color: bg.withValues(alpha: 0.25), blurRadius: 12, offset: const Offset(0, 4))]
-              : null,
-        ),
-        child: Material(
-          type: MaterialType.transparency,
-          child: InkWell(
+    // Button labels stay out of text selection.
+    return SelectionContainer.disabled(
+      child: Opacity(
+        opacity: onPressed == null && !busy ? 0.45 : 1,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: bg,
             borderRadius: r,
-            onTap: disabled ? null : onPressed,
-            child: Padding(
-              padding: EdgeInsets.symmetric(horizontal: dense ? 12 : 16, vertical: dense ? 6 : 9),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (busy)
-                    SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: fg))
-                  else if (icon != null)
-                    Icon(icon, size: 17, color: fg),
-                  if (busy || icon != null) const SizedBox(width: 6),
-                  Text(
-                    label,
-                    style: TextStyle(color: fg, fontSize: 14, fontWeight: FontWeight.w600, height: 1.2),
-                  ),
-                ],
+            border: Border.all(color: edge),
+            boxShadow: kind == BtnKind.primary || kind == BtnKind.record
+                ? [BoxShadow(color: bg.withValues(alpha: 0.25), blurRadius: 12, offset: const Offset(0, 4))]
+                : null,
+          ),
+          child: Material(
+            type: MaterialType.transparency,
+            child: InkWell(
+              borderRadius: r,
+              onTap: disabled ? null : onPressed,
+              child: Padding(
+                padding: EdgeInsets.symmetric(horizontal: dense ? 12 : 16, vertical: dense ? 6 : 9),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (busy)
+                      SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: fg))
+                    else if (icon != null)
+                      Icon(icon, size: 17, color: fg),
+                    if (busy || icon != null) const SizedBox(width: 6),
+                    Text(
+                      label,
+                      style: TextStyle(color: fg, fontSize: 14, fontWeight: FontWeight.w600, height: 1.2),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
         ),
-      ),
+    ),
     );
   }
 }

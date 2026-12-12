@@ -1554,6 +1554,18 @@ class $RecordingsTable extends Recordings
     requiredDuringInsert: false,
     defaultValue: const Constant('none'),
   );
+  static const VerificationMeta _refineErrorMeta = const VerificationMeta(
+    'refineError',
+  );
+  @override
+  late final GeneratedColumn<String> refineError = GeneratedColumn<String>(
+    'refine_error',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
   static const VerificationMeta _createdAtMeta = const VerificationMeta(
     'createdAt',
   );
@@ -1618,6 +1630,7 @@ class $RecordingsTable extends Recordings
     languages,
     marks,
     refineStatus,
+    refineError,
     createdAt,
     updatedAt,
     deleted,
@@ -1716,6 +1729,15 @@ class $RecordingsTable extends Recordings
         ),
       );
     }
+    if (data.containsKey('refine_error')) {
+      context.handle(
+        _refineErrorMeta,
+        refineError.isAcceptableOrUnknown(
+          data['refine_error']!,
+          _refineErrorMeta,
+        ),
+      );
+    }
     if (data.containsKey('created_at')) {
       context.handle(
         _createdAtMeta,
@@ -1801,6 +1823,10 @@ class $RecordingsTable extends Recordings
         DriftSqlType.string,
         data['${effectivePrefix}refine_status'],
       )!,
+      refineError: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}refine_error'],
+      )!,
       createdAt: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
         data['${effectivePrefix}created_at'],
@@ -1839,6 +1865,7 @@ class Recording extends DataClass implements Insertable<Recording> {
   final String languages;
   final String marks;
   final String refineStatus;
+  final String refineError;
   final int createdAt;
   final int updatedAt;
   final bool deleted;
@@ -1856,6 +1883,7 @@ class Recording extends DataClass implements Insertable<Recording> {
     required this.languages,
     required this.marks,
     required this.refineStatus,
+    required this.refineError,
     required this.createdAt,
     required this.updatedAt,
     required this.deleted,
@@ -1882,6 +1910,7 @@ class Recording extends DataClass implements Insertable<Recording> {
     map['languages'] = Variable<String>(languages);
     map['marks'] = Variable<String>(marks);
     map['refine_status'] = Variable<String>(refineStatus);
+    map['refine_error'] = Variable<String>(refineError);
     map['created_at'] = Variable<int>(createdAt);
     map['updated_at'] = Variable<int>(updatedAt);
     map['deleted'] = Variable<bool>(deleted);
@@ -1909,6 +1938,7 @@ class Recording extends DataClass implements Insertable<Recording> {
       languages: Value(languages),
       marks: Value(marks),
       refineStatus: Value(refineStatus),
+      refineError: Value(refineError),
       createdAt: Value(createdAt),
       updatedAt: Value(updatedAt),
       deleted: Value(deleted),
@@ -1934,6 +1964,7 @@ class Recording extends DataClass implements Insertable<Recording> {
       languages: serializer.fromJson<String>(json['languages']),
       marks: serializer.fromJson<String>(json['marks']),
       refineStatus: serializer.fromJson<String>(json['refineStatus']),
+      refineError: serializer.fromJson<String>(json['refineError']),
       createdAt: serializer.fromJson<int>(json['createdAt']),
       updatedAt: serializer.fromJson<int>(json['updatedAt']),
       deleted: serializer.fromJson<bool>(json['deleted']),
@@ -1956,6 +1987,7 @@ class Recording extends DataClass implements Insertable<Recording> {
       'languages': serializer.toJson<String>(languages),
       'marks': serializer.toJson<String>(marks),
       'refineStatus': serializer.toJson<String>(refineStatus),
+      'refineError': serializer.toJson<String>(refineError),
       'createdAt': serializer.toJson<int>(createdAt),
       'updatedAt': serializer.toJson<int>(updatedAt),
       'deleted': serializer.toJson<bool>(deleted),
@@ -1976,6 +2008,7 @@ class Recording extends DataClass implements Insertable<Recording> {
     String? languages,
     String? marks,
     String? refineStatus,
+    String? refineError,
     int? createdAt,
     int? updatedAt,
     bool? deleted,
@@ -1993,6 +2026,7 @@ class Recording extends DataClass implements Insertable<Recording> {
     languages: languages ?? this.languages,
     marks: marks ?? this.marks,
     refineStatus: refineStatus ?? this.refineStatus,
+    refineError: refineError ?? this.refineError,
     createdAt: createdAt ?? this.createdAt,
     updatedAt: updatedAt ?? this.updatedAt,
     deleted: deleted ?? this.deleted,
@@ -2018,6 +2052,9 @@ class Recording extends DataClass implements Insertable<Recording> {
       refineStatus: data.refineStatus.present
           ? data.refineStatus.value
           : this.refineStatus,
+      refineError: data.refineError.present
+          ? data.refineError.value
+          : this.refineError,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
       updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
       deleted: data.deleted.present ? data.deleted.value : this.deleted,
@@ -2040,6 +2077,7 @@ class Recording extends DataClass implements Insertable<Recording> {
           ..write('languages: $languages, ')
           ..write('marks: $marks, ')
           ..write('refineStatus: $refineStatus, ')
+          ..write('refineError: $refineError, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('deleted: $deleted, ')
@@ -2062,6 +2100,7 @@ class Recording extends DataClass implements Insertable<Recording> {
     languages,
     marks,
     refineStatus,
+    refineError,
     createdAt,
     updatedAt,
     deleted,
@@ -2083,6 +2122,7 @@ class Recording extends DataClass implements Insertable<Recording> {
           other.languages == this.languages &&
           other.marks == this.marks &&
           other.refineStatus == this.refineStatus &&
+          other.refineError == this.refineError &&
           other.createdAt == this.createdAt &&
           other.updatedAt == this.updatedAt &&
           other.deleted == this.deleted &&
@@ -2102,6 +2142,7 @@ class RecordingsCompanion extends UpdateCompanion<Recording> {
   final Value<String> languages;
   final Value<String> marks;
   final Value<String> refineStatus;
+  final Value<String> refineError;
   final Value<int> createdAt;
   final Value<int> updatedAt;
   final Value<bool> deleted;
@@ -2120,6 +2161,7 @@ class RecordingsCompanion extends UpdateCompanion<Recording> {
     this.languages = const Value.absent(),
     this.marks = const Value.absent(),
     this.refineStatus = const Value.absent(),
+    this.refineError = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.updatedAt = const Value.absent(),
     this.deleted = const Value.absent(),
@@ -2139,6 +2181,7 @@ class RecordingsCompanion extends UpdateCompanion<Recording> {
     this.languages = const Value.absent(),
     this.marks = const Value.absent(),
     this.refineStatus = const Value.absent(),
+    this.refineError = const Value.absent(),
     required int createdAt,
     required int updatedAt,
     this.deleted = const Value.absent(),
@@ -2162,6 +2205,7 @@ class RecordingsCompanion extends UpdateCompanion<Recording> {
     Expression<String>? languages,
     Expression<String>? marks,
     Expression<String>? refineStatus,
+    Expression<String>? refineError,
     Expression<int>? createdAt,
     Expression<int>? updatedAt,
     Expression<bool>? deleted,
@@ -2181,6 +2225,7 @@ class RecordingsCompanion extends UpdateCompanion<Recording> {
       if (languages != null) 'languages': languages,
       if (marks != null) 'marks': marks,
       if (refineStatus != null) 'refine_status': refineStatus,
+      if (refineError != null) 'refine_error': refineError,
       if (createdAt != null) 'created_at': createdAt,
       if (updatedAt != null) 'updated_at': updatedAt,
       if (deleted != null) 'deleted': deleted,
@@ -2202,6 +2247,7 @@ class RecordingsCompanion extends UpdateCompanion<Recording> {
     Value<String>? languages,
     Value<String>? marks,
     Value<String>? refineStatus,
+    Value<String>? refineError,
     Value<int>? createdAt,
     Value<int>? updatedAt,
     Value<bool>? deleted,
@@ -2221,6 +2267,7 @@ class RecordingsCompanion extends UpdateCompanion<Recording> {
       languages: languages ?? this.languages,
       marks: marks ?? this.marks,
       refineStatus: refineStatus ?? this.refineStatus,
+      refineError: refineError ?? this.refineError,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
       deleted: deleted ?? this.deleted,
@@ -2268,6 +2315,9 @@ class RecordingsCompanion extends UpdateCompanion<Recording> {
     if (refineStatus.present) {
       map['refine_status'] = Variable<String>(refineStatus.value);
     }
+    if (refineError.present) {
+      map['refine_error'] = Variable<String>(refineError.value);
+    }
     if (createdAt.present) {
       map['created_at'] = Variable<int>(createdAt.value);
     }
@@ -2301,6 +2351,7 @@ class RecordingsCompanion extends UpdateCompanion<Recording> {
           ..write('languages: $languages, ')
           ..write('marks: $marks, ')
           ..write('refineStatus: $refineStatus, ')
+          ..write('refineError: $refineError, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('deleted: $deleted, ')
@@ -5471,6 +5522,7 @@ typedef $$RecordingsTableCreateCompanionBuilder = RecordingsCompanion Function({
   Value<String> languages,
   Value<String> marks,
   Value<String> refineStatus,
+  Value<String> refineError,
   required int createdAt,
   required int updatedAt,
   Value<bool> deleted,
@@ -5490,6 +5542,7 @@ typedef $$RecordingsTableUpdateCompanionBuilder = RecordingsCompanion Function({
   Value<String> languages,
   Value<String> marks,
   Value<String> refineStatus,
+  Value<String> refineError,
   Value<int> createdAt,
   Value<int> updatedAt,
   Value<bool> deleted,
@@ -5563,6 +5616,11 @@ class $$RecordingsTableFilterComposer
 
   ColumnFilters<String> get refineStatus => $composableBuilder(
     column: $table.refineStatus,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get refineError => $composableBuilder(
+    column: $table.refineError,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -5656,6 +5714,11 @@ class $$RecordingsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get refineError => $composableBuilder(
+    column: $table.refineError,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<int> get createdAt => $composableBuilder(
     column: $table.createdAt,
     builder: (column) => ColumnOrderings(column),
@@ -5728,6 +5791,11 @@ class $$RecordingsTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<String> get refineError => $composableBuilder(
+    column: $table.refineError,
+    builder: (column) => column,
+  );
+
   GeneratedColumn<int> get createdAt =>
       $composableBuilder(column: $table.createdAt, builder: (column) => column);
 
@@ -5784,6 +5852,7 @@ class $$RecordingsTableTableManager
                 Value<String> languages = const Value.absent(),
                 Value<String> marks = const Value.absent(),
                 Value<String> refineStatus = const Value.absent(),
+                Value<String> refineError = const Value.absent(),
                 Value<int> createdAt = const Value.absent(),
                 Value<int> updatedAt = const Value.absent(),
                 Value<bool> deleted = const Value.absent(),
@@ -5802,6 +5871,7 @@ class $$RecordingsTableTableManager
                 languages: languages,
                 marks: marks,
                 refineStatus: refineStatus,
+                refineError: refineError,
                 createdAt: createdAt,
                 updatedAt: updatedAt,
                 deleted: deleted,
@@ -5822,6 +5892,7 @@ class $$RecordingsTableTableManager
                 Value<String> languages = const Value.absent(),
                 Value<String> marks = const Value.absent(),
                 Value<String> refineStatus = const Value.absent(),
+                Value<String> refineError = const Value.absent(),
                 required int createdAt,
                 required int updatedAt,
                 Value<bool> deleted = const Value.absent(),
@@ -5840,6 +5911,7 @@ class $$RecordingsTableTableManager
                 languages: languages,
                 marks: marks,
                 refineStatus: refineStatus,
+                refineError: refineError,
                 createdAt: createdAt,
                 updatedAt: updatedAt,
                 deleted: deleted,

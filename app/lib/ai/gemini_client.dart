@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 
 import '../l10n/l10n.dart';
+import 'model_catalog.dart';
 
 class GeminiException implements Exception {
   GeminiException(this.message, [this.status]);
@@ -68,10 +69,26 @@ class GeminiClient {
     return parts.map((p) => (p as Map)['text'] ?? '').join();
   }
 
-  /// Cheap call used by Settings to check a key.
-  Future<void> ping() async {
-    final r = await _http.get(Uri.parse('$_base/v1beta/models?pageSize=1'), headers: _headers);
-    if (r.statusCode != 200) _fail(r);
+  /// Every model this key can call; also how Settings checks a key.
+  Future<List<RemoteModel>> listModels() async {
+    final out = <RemoteModel>[];
+    String? page;
+    do {
+      final r = await _http
+          .get(Uri.parse('$_base/v1beta/models?pageSize=1000${page == null ? '' : '&pageToken=$page'}'), headers: _headers)
+          .timeout(const Duration(seconds: 20));
+      if (r.statusCode != 200) _fail(r);
+      final j = jsonDecode(utf8.decode(r.bodyBytes)) as Map<String, dynamic>;
+      for (final m in (j['models'] as List? ?? const []).cast<Map<String, dynamic>>()) {
+        out.add(RemoteModel(
+          (m['name'] as String).replaceFirst('models/', ''),
+          (m['displayName'] as String?) ?? '',
+          ((m['supportedGenerationMethods'] as List?) ?? const []).cast<String>(),
+        ));
+      }
+      page = j['nextPageToken'] as String?;
+    } while (page != null && page.isNotEmpty);
+    return out;
   }
 
   /// Uploads bytes with the resumable Files API and waits until the file is ACTIVE.

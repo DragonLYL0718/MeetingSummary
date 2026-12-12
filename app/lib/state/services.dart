@@ -142,7 +142,7 @@ class Jobs {
       throw StateError(tr('The audio for this recording is no longer on this device, so it cannot be refined'));
     }
     final project = rec.projectId == null ? null : await _repo.project(rec.projectId!);
-    await _repo.updateRecording(recordingId, const RecordingsCompanion(refineStatus: Value('running')));
+    await _repo.updateRecording(recordingId, const RecordingsCompanion(refineStatus: Value('running'), refineError: Value('')));
     try {
       final segs = await Refiner(_client(), model: _settings.refineModel).refine(
         await audio.readPcm(rec.audioPath!),
@@ -167,7 +167,7 @@ class Jobs {
         languages: langs.isEmpty ? const Value.absent() : Value(langs),
       ));
     } catch (e) {
-      await _repo.updateRecording(recordingId, const RecordingsCompanion(refineStatus: Value('failed')));
+      await _repo.updateRecording(recordingId, RecordingsCompanion(refineStatus: const Value('failed'), refineError: Value('$e')));
       rethrow;
     }
   }

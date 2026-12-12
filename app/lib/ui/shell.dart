@@ -68,19 +68,24 @@ Future<void> startRecording(BuildContext context, WidgetRef ref, {String? projec
   await nav?.push(MaterialPageRoute(builder: (_) => const LivePage()));
 }
 
+/// Sections replace each other instantly, but still fade out under pages pushed on top.
+class _SectionRoute extends MaterialPageRoute<void> {
+  _SectionRoute(Section s) : super(builder: (_) => pageFor(s));
+
+  @override
+  Duration get transitionDuration => Duration.zero;
+
+  @override
+  Duration get reverseTransitionDuration => Duration.zero;
+}
+
 class Shell extends ConsumerWidget {
   const Shell({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     ref.listen(sectionProvider, (prev, next) {
-      contentNavKey.currentState?.pushAndRemoveUntil(
-        PageRouteBuilder(
-          pageBuilder: (_, _, _) => pageFor(next),
-          transitionDuration: Duration.zero,
-        ),
-        (_) => false,
-      );
+      contentNavKey.currentState?.pushAndRemoveUntil(_SectionRoute(next), (_) => false);
     });
     return context.isDesktop ? const _DesktopShell() : const _MobileShell();
   }
@@ -102,10 +107,7 @@ class _DesktopShell extends ConsumerWidget {
               child: Stack(children: [
                 Navigator(
                   key: contentNavKey,
-                  onGenerateRoute: (_) => PageRouteBuilder(
-                    pageBuilder: (_, _, _) => pageFor(section.kind == SectionKind.projects ? const Section(SectionKind.home) : section),
-                    transitionDuration: Duration.zero,
-                  ),
+                  onGenerateRoute: (_) => _SectionRoute(section.kind == SectionKind.projects ? const Section(SectionKind.home) : section),
                 ),
                 // Content scrolling up under the title bar fades out instead of meeting a hard edge.
                 if (macTitlebar > 0)
@@ -198,18 +200,6 @@ class Sidebar extends ConsumerWidget {
       // On macOS the traffic lights sit in the top band of the sidebar.
       padding: EdgeInsets.fromLTRB(14, macTitlebar > 0 ? macTitlebar - 8 + 4 : 16, 14, 14),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Row(children: [
-          Container(
-            width: 28,
-            height: 28,
-            decoration: BoxDecoration(color: c.inverse, borderRadius: BorderRadius.circular(8)),
-            child: Icon(Icons.mic_none_rounded, size: 17, color: c.page),
-          ),
-          const SizedBox(width: 10),
-          Expanded(child: Text('MeetingSummary', style: TStyle.heading(context))),
-          Icon(Icons.cloud_outlined, size: 18, color: syncColor),
-        ]),
-        const SizedBox(height: 16),
         if (rec.active)
           Btn(tr('Recording {0}', [clock(rec.elapsedMs)]), icon: Icons.graphic_eq, kind: BtnKind.record, onPressed: () => startRecording(context, ref))
         else
