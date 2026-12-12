@@ -1,3 +1,55 @@
-# meeting_summary
+# MeetingSummary development
 
-A new Flutter project.
+See the [project README](../README.md) for installation, recording, and optional Firebase setup. Run Flutter and Dart commands from this directory.
+
+## Local checks
+
+Use Flutter 3.50.3 to match [CI](../.github/workflows/build.yml). The tests use an in-memory SQLite database and require no Gemini key or Firebase project.
+
+```sh
+flutter pub get
+flutter analyze
+flutter test
+flutter devices
+```
+
+Use `flutter run -d <device-id>` to launch the app. For macOS window changes, check the recording detail page in a wide window, in full screen, and after returning to a window. Check the sidebar recording button, back button, and traffic lights. Resize below 860 logical pixels to check the compact layout.
+
+## Source map
+
+| Area | Responsibility |
+| --- | --- |
+| [lib/main.dart](lib/main.dart) | Startup, settings, database, and recovery of interrupted recordings |
+| [lib/ui](lib/ui/) · [lib/l10n](lib/l10n/) | Responsive shells, pages, shared widgets, and translated strings |
+| [lib/state](lib/state/) · [lib/settings](lib/settings/) | Riverpod controllers, background jobs, preferences, and secure storage |
+| [lib/core](lib/core/) · [lib/data](lib/data/) | Models, project memory, Drift schema, and repository operations |
+| [lib/audio](lib/audio/) | Capture, mixing, import, WAV files, and browser audio chunks |
+| [lib/ai](lib/ai/) | Gemini clients, model selection, transcription, translation, and summaries |
+| [lib/sync](lib/sync/) · [Firestore rules](../firebase/firestore.rules) | Firebase Auth, device sign-in, and Firestore replication |
+
+The native runners handle platform-specific audio. Start with [macOS](macos/Runner/), [Windows](windows/runner/), or [Android](android/app/src/main/kotlin/top/rayleighlin/meeting_summary/). The [web shell](web/) loads the browser database worker and Google sign-in helper.
+
+## Generated files
+
+After changing Drift tables in [database.dart](lib/data/database.dart), update the schema version and migration as needed, then regenerate [database.g.dart](lib/data/database.g.dart).
+
+```sh
+dart run build_runner build
+```
+
+The browser uses the checked-in [SQLite WASM binary](web/sqlite3.wasm) from sqlite3.dart 3.9.3 and a [Drift worker](tool/drift_worker.dart). When updating the worker or its dependencies, check the SQLite version against [pubspec.lock](pubspec.lock) and rebuild the worker.
+
+```sh
+dart compile js -O4 tool/drift_worker.dart -o web/drift_worker.js
+```
+
+## Release builds
+
+| Target | Command | Output under `build/` |
+| --- | --- | --- |
+| macOS | `flutter build macos --release` | `macos/Build/Products/Release/MeetingSummary.app` |
+| Windows | `flutter build windows --release` | `windows/x64/runner/Release/` |
+| Android (JDK 21 in CI) | `flutter build apk --release` | `app/outputs/flutter-apk/app-release.apk` |
+| Web | `flutter build web --release` | `web/` |
+
+Pushes and pull requests run analysis, tests, and platform builds. Only pushes to `main` can publish. Once analysis, tests, and the web build pass, CI checks that the commit is still the tip of `main` and publishes the generated site to `web-dist` for Vercel.

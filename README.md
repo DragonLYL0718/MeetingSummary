@@ -1,99 +1,63 @@
 # MeetingSummary
 
-以项目为核心的开源会议录音、实时转录、翻译与 AI 总结应用，支持 macOS、Windows、Android 和网页。
+Record or import a meeting, follow the transcript as people speak, and turn one or more recordings into a summary with decisions, timestamps, and to-dos. Each project can keep its own vocabulary, speaker names, and notes for the next meeting.
 
-An open-source, project-centric app for recording meetings, transcribing them in real time, translating, and summarizing with AI, on macOS, Windows, Android and the web.
+[Open the web app](https://meeting.rayleigh-lin.top) · [Download builds](https://github.com/DragonLYL0718/MeetingSummary/actions/workflows/build.yml?query=branch%3Amain) · [Developer guide](app/README.md) · [MIT license](LICENSE)
 
-## 功能
+## Record your first meeting
 
-- **以项目为中心**：每个项目有自己的简介、总结 Prompt、模板、自定义词汇、说话人名字、语言、音频保留策略和一份「项目记忆」。
-- **录音 + 实时转录**：自动识别语言（中英混说也可以），可选逐句实时翻译（原文译文对照，或只看译文），可以打标记、暂停。连接每 10 分钟自动续接，断网会缓存并重连。
-- **录系统声音**：桌面版可以录麦克风、系统声音（线上会议里对方的声音），或两者混合。
-- **安卓后台录音**：锁屏或切到别的 App 时继续录，通知栏会显示正在录音。
-- **多语言**：界面内置中文和英文，跟随系统；也可以选任何其他语言，用你的 Gemini Key 翻译一次后缓存。转录语言和翻译目标语言可以用任何语言直接输入，比如「粤语」「Brazilian Portuguese」。
-- **精修转录**：停止后用 Gemini Transcribe 处理整段音频，补上说话人和时间戳。
-- **多段录音一起总结**：选中一段或几段（比如断线后重开的会议），结合录音时间、间隔、标记、项目记忆和模板生成总结，提取待办，引用时间点。
-- **项目记忆**：每次总结后模型会建议补充或修改记忆，由你接受或忽略；记忆有版本历史，可以回滚，也可以在项目设置里直接编辑。
-- **整理录音**：在首页开始的录音停止后再选项目，在项目页开始的直接存进该项目；录音可以随时移到别的项目或移出项目。
-- **音频保留策略**：全局和每个项目都可以选「保留音频」「精修后删除」「只保留转录」。
-- **多设备同步**：用你自己的 Firebase 项目同步项目、转录、总结、记忆和待办（音频不同步）。
-- **自带 API Key**：Gemini API Key 只存在本机钥匙串里。
+1. Open the web app or install a build below. You can record audio without an account or API key. Leave **Default audio retention** set to **Keep on the recording device** if you want to transcribe it later.
+2. For live transcription, create a Gemini API key in [Google AI Studio](https://aistudio.google.com/). Open **Settings → Models and API key**, paste the key, and choose **Save and verify**. You can select a different model for each task.
+3. Choose **Start recording** or **Import audio file**. On desktop, select the microphone, system audio, or both on the Home page. During a recording, you can pause, add markers, and turn on translation.
+4. Save the recording to a project or leave it in **Unfiled**. Open the recording to review the transcript, jump to a sentence in the audio, or choose **Summarize**.
 
-设计稿见 [Figma](https://www.figma.com/design/La19hlUs0buRazCRTcA2qX)，架构见 [docs/architecture.html](docs/architecture.html)。
+The [default models](app/lib/settings/settings.dart) are `gemini-transcribe-live-1` for live transcription, `gemini-transcribe-1` for refinement, `gemini-3.5-flash-lite` for translation, and `gemini-3.8-flash` for summaries.
 
-## 下载
+## Platforms and downloads
 
-网页版直接打开 <https://meeting.rayleigh-lin.top> 就能用。推送到 `main` 或 `claude/flutter-app` 后，CI 把网页构建推到 `web-dist` 分支，Vercel 再从这个分支自动部署。
+Open a successful [Build run on main](https://github.com/DragonLYL0718/MeetingSummary/actions/workflows/build.yml?query=branch%3Amain) and download the artifact for your platform. These are development builds.
 
-每次推送代码，[GitHub Actions](https://github.com/DragonLYL0718/MeetingSummary/actions/workflows/build.yml) 都会编译四个平台。打开最新一次成功的运行，在页面底部的 Artifacts 下载：
+| Platform | Artifact | Installation and audio capture |
+| --- | --- | --- |
+| macOS | `MeetingSummary-macos` | Extract `MeetingSummary.app` from the included ZIP. The build is not notarized. System audio requires macOS 13 or later. Grant **Screen & System Audio Recording** access and restart the app. |
+| Windows | `MeetingSummary-windows` | Extract the entire folder and run `meeting_summary.exe`. System audio follows the default playback device. |
+| Android | `MeetingSummary-android` | Install `app-release.apk`. It uses a debug signing key. Android captures microphone audio only and shows a notification while recording with the screen locked. |
+| Web | `MeetingSummary-web` | Use the [hosted app](https://meeting.rayleigh-lin.top) or serve the extracted files over HTTPS. The browser captures microphone audio only. |
 
-- `MeetingSummary-macos`：解压得到 MeetingSummary.app。没有签名，第一次打开要右键选「打开」。
-- `MeetingSummary-windows`：解压后运行 `meeting_summary.exe`。
-- `MeetingSummary-android`：`app-release.apk`，用调试证书签名，可以直接安装。
-- `MeetingSummary-web`：静态网页，放到任何静态托管（比如 Firebase Hosting、GitHub Pages）即可。
+## Working with projects
 
-## 运行
+- **Review a transcript.** The live transcript can show the original text alongside a translation. After saving, refinement adds speaker labels and timestamps. Long recordings are processed in 14-minute chunks on native apps and 5-minute chunks on the web. Speaker numbers can change between chunks.
+- **Combine recordings.** Select the parts of an interrupted meeting and summarize them together. Choose a template for a meeting, interview, or lecture, or supply your own instructions.
+- **Keep project context.** Set the project's languages, custom terms, speakers, and summary instructions. Review suggested changes to project memory, accept or dismiss each change, and restore earlier versions.
+- **Choose a language.** English and Simplified Chinese are built in. Gemini can translate the interface into other languages and the app caches the result. You can enter speech and translation languages by name.
 
-需要 Flutter 3.50 或更新版本。
+## Data and privacy
 
-```bash
+MeetingSummary stores your library locally. Native apps save audio as WAV files. The web app stores audio in the browser, so clearing site data removes local recordings. Budget about 115 MB per hour of audio.
+
+- **Gemini** receives audio for transcription and the relevant text for translation and summaries. Summary requests can include project memory, instructions, and transcripts. Review your provider's data settings before processing sensitive meetings.
+- **Audio retention** can be set globally or per project. Keep audio, delete it after successful refinement, or keep only text. With text-only recording, the app removes the audio even if live transcription produced no text.
+- **Firebase sync** is optional. It copies projects, recording metadata, transcripts, summaries, project memory, and to-dos. Audio files and the Gemini key are excluded from routine sync. Device sign-in can transfer the key separately.
+
+## Optional sync across devices
+
+1. Create a project in the [Firebase console](https://console.firebase.google.com/). Enable **Email/Password** or **Google** in Authentication. For Google sign-in, authorize the web app's hostname or `localhost` for native apps.
+2. Create the default Firestore database and publish [the Firestore rules](firebase/firestore.rules).
+3. Copy the **Web API Key** and **Project ID** from your project's general settings into **Settings → Account and sync**. Create an account or sign in.
+4. On another device, use the same account or choose **Sign in with QR code**. On the signed-in device, choose **Add a device**, verify the request, and approve it. You can paste the code if a camera is unavailable. **Also send the Gemini API key** is selected by default when a key is available.
+
+**Use one account per local profile.** Signing out leaves the local library in place. Switching accounts in the same OS or browser profile can upload pending local edits to the next account.
+
+## Run from source
+
+CI uses Flutter 3.50.3 with Dart 3.14.3. Start in the repository root.
+
+```sh
 cd app
 flutter pub get
-flutter run -d macos      # 或 windows、chrome、安卓设备 id
+flutter run -d macos
 ```
 
-## 设置
+Replace `macos` with `windows`, `chrome`, or an Android device ID from `flutter devices`.
 
-### Gemini API Key
-
-1. 打开 [Google AI Studio](https://aistudio.google.com/)，点「Get API key」创建一个 Key。
-2. 在 App 的「设置 → 模型与 API Key」里粘贴，点「保存并验证」。
-
-免费层的数据可能被 Google 用于改进产品；敏感会议请在 AI Studio 开通付费层。
-
-默认模型：实时转录 `gemini-transcribe-live-1`，精修 `gemini-transcribe-1`，翻译 `gemini-3.5-flash-lite`，总结 `gemini-3.8-flash`，都可以在设置里改。
-
-### 录系统声音
-
-在首页「开始一段新录音」卡片的第一个选项里选「系统声音」或「麦克风 + 系统声音」。
-
-- macOS 需要 13 或更新版本。第一次使用时系统会请求「录屏与系统录音」权限，允许后重启 App。
-- Windows 录的是默认播放设备，耳机和扬声器都可以。
-- 安卓和网页版只能录麦克风。
-
-### 同步（可选）
-
-1. 在 [Firebase 控制台](https://console.firebase.google.com/) 新建项目（免费的 Spark 方案即可）。
-2. Authentication → 登录方法 → 启用「电子邮件/密码」。
-3. Firestore Database → 创建数据库，然后在「规则」里粘贴 [firebase/firestore.rules](firebase/firestore.rules) 并发布。
-4. 项目设置 → 常规：复制「Web API 密钥」和「项目 ID」。
-5. 在 App 的「设置 → 账号与同步」里填入，用邮箱注册或登录。每台设备登录同一个账号即可同步。
-
-## 代码结构
-
-```
-app/lib/
-  ai/        Gemini 客户端、实时转录、翻译、精修、总结
-  audio/     麦克风和系统声音采集、混音、音频存储（桌面和安卓存 WAV 文件，网页存数据库）
-  l10n/      界面文案（英文写在代码里，zh.dart 是中文）
-  core/      数据模型、记忆合并、格式化
-  data/      drift 数据库和仓库
-  settings/  设置和钥匙串
-  state/     Riverpod 状态：录音、后台任务、同步
-  sync/      Firebase Auth 和 Firestore（REST）
-  ui/        主题、通用组件、各页面
-```
-
-原生部分：macOS 系统声音在 `app/macos/Runner/SystemAudio.swift`，Windows 在 `app/windows/runner/system_audio.cpp`，安卓前台服务在 `app/android/app/src/main/kotlin/.../RecordingService.kt`。网页版的数据库用 `app/web/sqlite3.wasm`（来自 sqlite3.dart 3.9.3 发布）和 `app/web/drift_worker.js`（由 `app/tool/drift_worker.dart` 编译：`dart compile js -O4 tool/drift_worker.dart -o web/drift_worker.js`）。
-
-## 目前的限制
-
-- 音频以 WAV 存储，约 115 MB/小时；网页版存在浏览器里，清除网站数据会一起删掉。
-- 精修时每 14 分钟一段（网页版 5 分钟），不同段之间的说话人编号不一定对应。
-- 同步不包含音频文件；登录方式只有邮箱密码。
-- 目前只接入了 Gemini。
-- 安卓和网页版不能录系统声音。
-
-## License
-
-MIT
+The [developer guide](app/README.md) covers the source layout, checks, and release builds. The [original architecture proposal](docs/architecture.html) is in Chinese. [Design mockups](docs/design/) and the [Figma file](https://www.figma.com/design/La19hlUs0buRazCRTcA2qX) show the initial layouts.

@@ -1,5 +1,5 @@
 name: meeting_summary
-description: "A new Flutter project."
+description: "Record meetings, transcribe them live, translate and summarize them by project."
 publish_to: 'none'
 version: 0.1.0+1
 
