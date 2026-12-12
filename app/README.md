@@ -4,7 +4,7 @@ See the [project README](../README.md) for installation, recording, and optional
 
 ## Local checks
 
-Use Flutter 3.50.3 to match [CI](../.github/workflows/build.yml). The tests use an in-memory SQLite database and require no Gemini key or Firebase project.
+Use Flutter 3.50.3 to match [CI](../.github/workflows/build.yml). The tests use in-memory and temporary SQLite databases, fake credentials, and simulated HTTP responses. They require no Gemini key or Firebase project.
 
 ```sh
 flutter pub get
@@ -19,7 +19,7 @@ Use `flutter run -d <device-id>` to launch the app. For macOS window changes, ch
 
 | Area | Responsibility |
 | --- | --- |
-| [lib/main.dart](lib/main.dart) | Startup, settings, database, and recovery of interrupted recordings |
+| [lib/main.dart](lib/main.dart) | Startup, library switching, and recovery of interrupted recordings |
 | [lib/ui](lib/ui/) · [lib/l10n](lib/l10n/) | Responsive shells, pages, shared widgets, and translated strings |
 | [lib/state](lib/state/) · [lib/settings](lib/settings/) | Riverpod controllers, background jobs, preferences, and secure storage |
 | [lib/core](lib/core/) · [lib/data](lib/data/) | Models, project memory, Drift schema, and repository operations |
@@ -28,6 +28,12 @@ Use `flutter run -d <device-id>` to launch the app. For macOS window changes, ch
 | [lib/sync](lib/sync/) · [Firestore rules](../firebase/firestore.rules) | Firebase Auth, device sign-in, and Firestore replication |
 
 The native runners handle platform-specific audio. Start with [macOS](macos/Runner/), [Windows](windows/runner/), or [Android](android/app/src/main/kotlin/top/rayleighlin/meeting_summary/). The [web shell](web/) loads the browser database worker and Google sign-in helper.
+
+## Storage and sync checks
+
+- [Libraries](lib/data/libraries.dart) records the original database owner in local metadata. Keep legacy file references and browser audio in place. Open a fresh provider container and navigation stack when switching libraries. Test upgrades with [synthetic libraries](test/libraries_test.dart) and [mock sessions](test/firebase_auth_test.dart).
+- [Recording jobs](lib/state/services.dart) handle retention after saving or refining. Test missing, empty, and failed transcripts with [audio retention tests](test/audio_retention_test.dart).
+- [Firestore sync](lib/sync/firestore_sync.dart) checks document versions before writing. Pulls order each page by timestamp and document name. The local v2 cursors track client edits and server uploads separately. [Sync tests](test/firestore_sync_test.dart) exercise contention, delayed uploads, and timestamps spanning several pages.
 
 ## Generated files
 

@@ -36,7 +36,7 @@ Open a successful [Build run on main](https://github.com/DragonLYL0718/MeetingSu
 MeetingSummary stores your library locally. Native apps save audio as WAV files. The web app stores audio in the browser, so clearing site data removes local recordings. Budget about 115 MB per hour of audio.
 
 - **Gemini** receives audio for transcription and the relevant text for translation and summaries. Summary requests can include project memory, instructions, and transcripts. Review your provider's data settings before processing sensitive meetings.
-- **Audio retention** can be set globally or per project. Keep audio, delete it after successful refinement, or keep only text. With text-only recording, the app removes the audio even if live transcription produced no text.
+- **Audio retention** can be set globally or per project. Keep audio, delete it after successful refinement, or keep only text. In text-only mode, saving a nonempty live transcript removes the audio. If there is no text, choose **Keep audio for retry** or **Discard**. Imports and retries keep the audio if transcription fails or returns no text. A successful retry applies the current project’s retention setting.
 - **Firebase sync** is optional. It copies projects, recording metadata, transcripts, summaries, project memory, and to-dos. Audio files and the Gemini key are excluded from routine sync. Device sign-in can transfer the key separately.
 
 ## Optional sync across devices
@@ -46,7 +46,17 @@ MeetingSummary stores your library locally. Native apps save audio as WAV files.
 3. Copy the **Web API Key** and **Project ID** from your project's general settings into **Settings → Account and sync**. Create an account or sign in.
 4. On another device, use the same account or choose **Sign in with QR code**. On the signed-in device, choose **Add a device**, verify the request, and approve it. You can paste the code if a camera is unavailable. **Also send the Gemini API key** is selected by default when a key is available.
 
-**Use one account per local profile.** Signing out leaves the local library in place. Switching accounts in the same OS or browser profile can upload pending local edits to the next account.
+### Local and signed-in libraries
+
+Each Firebase project and user ID has a separate library, including local audio, pending edits, the Gemini key, and recording preferences. Sign out to return to the local library. Sign back in to resume that account’s pending changes. Signing out leaves its files on this device. Finish recordings and wait for background jobs before switching accounts. Use one open app window or tab per library when recording.
+
+**Upgrading from a shared library.** If the saved account matches all previous sync records, the app asks whether to connect the existing library. Choose **Connect and sync** only if all meetings belong to that account. After verification, pending edits can upload. Choose **Keep separate** to leave those meetings and their audio in the local library. The app also keeps the library local if the account or sync history is missing or ambiguous. This is a one-time choice. It does not remove copies already uploaded by earlier versions.
+
+### Concurrent edits
+
+Sync compares each record’s edit time. The newer version wins, and the cloud version wins a tie. Changes to different fields on the same record are not merged. Keep device clocks accurate. If another device changes the cloud version during an upload, the app rereads it before retrying.
+
+The first sync after upgrading checks the full history. Later syncs use both edit time and server upload time to find delayed offline changes. This adds Firestore reads, including a check before uploading pending changes. Update all devices to benefit from these checks.
 
 ## Run from source
 
