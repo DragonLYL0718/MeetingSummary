@@ -37,6 +37,27 @@ jobs:
         with:
           name: MeetingSummary-web
           path: app/build/web
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: app/build/web
+
+  # Publishes the web build to GitHub Pages, served at https://meeting.rayleigh-lin.top.
+  deploy-web:
+    needs: web
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/claude/flutter-app')
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5
 
   android:
     runs-on: ubuntu-latest
