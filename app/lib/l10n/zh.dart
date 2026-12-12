@@ -1,5 +1,19 @@
 /// Built-in Simplified Chinese UI strings, keyed by the English text used in code.
 const zh = <String, String>{
+  'Connect this library to {0}?': '将本机资料库关联到 {0}？',
+  'Earlier versions shared one library on this device. Connect it only if all meetings belong to this account in Firebase project {0}. Pending edits will upload. If you keep it separate, sign out to access it.':
+      '旧版在这台设备上共用一个资料库。仅当所有会议都属于 Firebase 项目 {0} 下的此账号时才关联，未同步的修改将会上传。若选择保持独立，退出账号即可查看原资料库。',
+  'Could not verify this account. Check your connection and try again, or keep the library local.':
+      '无法验证此账号。请检查网络后重试，也可以将资料库保留在本机。',
+  'Keep separate': '保持独立',
+  'Connect and sync': '关联并同步',
+  'Could not open the library. Retry': '无法打开资料库，点此重试',
+  'Finish recording and wait for background work to complete before switching accounts.':
+      '请先结束录音，等后台任务完成后再切换账号。',
+  'The Firebase account or project does not match. Check your sign-in settings.':
+      'Firebase 账号或项目不匹配，请检查登录设置。',
+  'Each account has its own library and Gemini key. Sign out to return to the separate local library. Local meetings are never uploaded automatically.':
+      '每个账号都有独立的资料库和 Gemini 密钥。退出登录后会回到本机资料库，其中的会议不会自动上传。',
   'Refining': '精修中',
   'Refined': '已精修',
   'Refine failed': '精修失败',
@@ -73,6 +87,15 @@ const zh = <String, String>{
   'Resume': '继续',
   'Pause': '暂停',
   'Save recording': '保存录音',
+  'No live transcript': '没有实时转录内容',
+  'Text-only mode is on, but there is no text to save. Keep the audio on this device until transcription succeeds, or permanently discard the recording.':
+      '当前设置为只留文字，但这次没有转录出文字。可以在本机保留音频，直到重试转录成功，也可以永久丢弃这段录音。',
+  'Keep audio for retry': '保留音频，稍后重试',
+  'Transcription returned no text. The audio was kept so you can retry.': '转录没有返回文字，音频已保留，可以重试。',
+  'There is no transcript. Deleting the audio will prevent playback and transcription of this recording.':
+      '这段录音没有转录内容。删除音频后将无法再播放或转录这段录音。',
+  'Text-only mode is on. This device keeps the audio until transcription succeeds. To remove it now, choose “Delete audio only” from the menu.':
+      '当前设置为只留文字，音频会在本机保留到转录成功。要立即删除，请在菜单中选择「只删除音频」。',
   'Title': '标题',
   'Save to': '保存到',
   'Unfiled (sort later)': '未归档（以后再整理）',

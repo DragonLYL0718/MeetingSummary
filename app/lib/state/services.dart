@@ -47,10 +47,24 @@ List<String> vocabularyOf(Project? project) => (project?.vocabulary ?? '')
     .where((s) => s.isNotEmpty)
     .toList();
 
+enum SaveResult { saved, refining, discarded }
+
 /// Long-running jobs that outlive a page: refinement, audio policy, summaries, memory.
 class Jobs {
   Jobs(this.ref);
   final Ref ref;
+  int _running = 0;
+
+  bool get busy => _running > 0;
+
+  Future<T> _track<T>(Future<T> Function() work) async {
+    _running++;
+    try {
+      return await work();
+    } finally {
+      _running--;
+    }
+  }
 
   Repo get _repo => ref.read(repoProvider);
   AppSettings get _settings => ref.read(settingsProvider);
@@ -64,32 +78,41 @@ class Jobs {
   AudioPolicy policyFor(Project? project) =>
       project?.audioPolicy == null ? _settings.audioPolicy : parsePolicy(project!.audioPolicy);
 
-  /// Runs after the user saves a recording: refine and apply the audio policy.
-  Future<void> afterSave(String recordingId) async {
-    final rec = await _repo.recording(recordingId);
-    if (rec == null) return;
-    final project = rec.projectId == null ? null : await _repo.project(rec.projectId!);
+  /// A text-only save without words needs an explicit decision about the only copy.
+  Future<SaveResult?> saveRecording(
+    String id, {
+    required String? projectId,
+    required String title,
+    required Future<bool?> Function() keepAudioIfEmpty,
+  }) => _track(() async {
+    final project = projectId == null ? null : await _repo.project(projectId);
     final policy = policyFor(project);
+    final rec = await _repo.recording(id);
+    if (rec == null || rec.deleted) return null;
+    var deleteAudio = false;
     if (policy == AudioPolicy.none) {
-      await _repo.deleteAudio(rec);
-      return;
-    }
-    if (_settings.autoRefine && _settings.hasGemini) {
-      try {
-        await refine(recordingId);
-      } catch (_) {
-        return; // Keep the audio so the user can retry.
+      deleteAudio = (await _repo.bestTranscript(id))?.plainText.trim().isNotEmpty ?? false;
+      if (!deleteAudio) {
+        final keep = await keepAudioIfEmpty();
+        if (keep == null) return null;
+        if (!keep) {
+          await _repo.deleteRecording(id);
+          return SaveResult.discarded;
+        }
       }
     }
-    if (policy == AudioPolicy.afterRefine) {
-      final fresh = await _repo.recording(recordingId);
-      if (fresh?.refineStatus == 'done') await _repo.deleteAudio(fresh);
+    await _repo.updateRecording(id, RecordingsCompanion(projectId: Value(projectId), title: Value(title)));
+    if (deleteAudio) await _repo.deleteAudio(rec);
+    if (policy != AudioPolicy.none && _settings.autoRefine && _settings.hasGemini) {
+      unawaited(refine(id).catchError((_) {}));
+      return SaveResult.refining;
     }
-  }
+    return SaveResult.saved;
+  });
 
   /// Converts an audio or video file into a recording of [projectId] (null: unfiled) and transcribes it.
   /// The user's file is left untouched; the app keeps its own 16 kHz copy for refining.
-  Future<String> importAudio(XFile file, {String? projectId}) async {
+  Future<String> importAudio(XFile file, {String? projectId}) => _track(() async {
     final audio = ref.read(audioStoreProvider);
     final id = newId();
     final sink = await audio.create(id);
@@ -122,20 +145,12 @@ class Jobs {
       createdAt: now,
       updatedAt: now,
     ));
-    unawaited(_afterImport(id).catchError((_) {}));
+    // Imports have no live transcript. Keep the copy until transcription succeeds.
+    if (_settings.hasGemini) unawaited(refine(id).catchError((_) {}));
     return id;
-  }
+  });
 
-  /// An imported file has no live transcript, so it is always transcribed before the audio policy applies.
-  Future<void> _afterImport(String recordingId) async {
-    if (!_settings.hasGemini) return;
-    await refine(recordingId);
-    final rec = await _repo.recording(recordingId);
-    final project = rec?.projectId == null ? null : await _repo.project(rec!.projectId!);
-    if (policyFor(project) != AudioPolicy.keep && rec?.refineStatus == 'done') await _repo.deleteAudio(rec);
-  }
-
-  Future<void> refine(String recordingId) async {
+  Future<void> refine(String recordingId) => _track(() async {
     final rec = await _repo.recording(recordingId);
     final audio = ref.read(audioStoreProvider);
     if (rec == null || !await audio.exists(rec.audioPath)) {
@@ -150,6 +165,9 @@ class Jobs {
         languageCodes: decodeLangs(project?.languageCodes ?? (_settings.languageCodes)).map((l) => l.code).toList(),
         vocabulary: vocabularyOf(project),
       );
+      if (!segs.any((s) => s.text.trim().isNotEmpty)) {
+        throw GeminiException(tr('Transcription returned no text. The audio was kept so you can retry.'));
+      }
       final existing = (await _repo.watchTranscripts(recordingId).first)
           .where((t) => t.kind == 'refined')
           .firstOrNull;
@@ -170,7 +188,12 @@ class Jobs {
       await _repo.updateRecording(recordingId, RecordingsCompanion(refineStatus: const Value('failed'), refineError: Value('$e')));
       rethrow;
     }
-  }
+    // A recording can move between projects while the transcription runs.
+    final saved = await _repo.recording(recordingId);
+    if (saved == null || saved.deleted || saved.audioPath != rec.audioPath) return;
+    final target = saved.projectId == null ? null : await _repo.project(saved.projectId!);
+    if (policyFor(target) != AudioPolicy.keep) await _repo.deleteAudio(saved);
+  });
 
   Future<String> buildSummaryPrompt({
     required String? projectId,
@@ -205,7 +228,7 @@ class Jobs {
     required List<String> recordingIds,
     required String templateId,
     String extra = '',
-  }) async {
+  }) => _track(() async {
     final prompt = await buildSummaryPrompt(
       projectId: projectId,
       recordingIds: recordingIds,
@@ -241,7 +264,7 @@ class Jobs {
       ));
     }
     return id;
-  }
+  });
 
   /// Accepts the given suggestions of a summary into a new memory revision.
   Future<void> acceptSuggestions(Summary s, List<int> indexes) async {

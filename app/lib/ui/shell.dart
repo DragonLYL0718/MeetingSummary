@@ -37,7 +37,7 @@ class SectionNotifier extends Notifier<Section> {
 final sectionProvider = NotifierProvider<SectionNotifier, Section>(SectionNotifier.new);
 
 /// Navigator for the desktop content area (right of the sidebar).
-final contentNavKey = GlobalKey<NavigatorState>();
+final contentNavKeyProvider = Provider((ref) => GlobalKey<NavigatorState>());
 
 Widget pageFor(Section s) => switch (s.kind) {
   SectionKind.home => const HomePage(),
@@ -64,7 +64,7 @@ Future<void> startRecording(BuildContext context, WidgetRef ref, {String? projec
     }
   }
   if (!context.mounted) return;
-  final nav = context.isDesktop ? contentNavKey.currentState : Navigator.of(context, rootNavigator: true);
+  final nav = context.isDesktop ? ref.read(contentNavKeyProvider).currentState : Navigator.of(context, rootNavigator: true);
   await nav?.push(MaterialPageRoute(builder: (_) => const LivePage()));
 }
 
@@ -85,7 +85,7 @@ class Shell extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     ref.listen(sectionProvider, (prev, next) {
-      contentNavKey.currentState?.pushAndRemoveUntil(_SectionRoute(next), (_) => false);
+      ref.read(contentNavKeyProvider).currentState?.pushAndRemoveUntil(_SectionRoute(next), (_) => false);
     });
     return context.isDesktop ? const _DesktopShell() : const _MobileShell();
   }
@@ -106,7 +106,7 @@ class _DesktopShell extends ConsumerWidget {
             child: ClipRect(
               child: Stack(children: [
                 Navigator(
-                  key: contentNavKey,
+                  key: ref.watch(contentNavKeyProvider),
                   onGenerateRoute: (_) => _SectionRoute(section.kind == SectionKind.projects ? const Section(SectionKind.home) : section),
                 ),
                 // Content scrolling up under the title bar fades out instead of meeting a hard edge.

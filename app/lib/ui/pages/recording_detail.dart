@@ -70,7 +70,9 @@ class _RecordingDetailPageState extends ConsumerState<RecordingDetailPage> {
     final c = context.c;
     final rec = ref.watch(recordingProvider(widget.recordingId)).value;
     if (rec == null) return const PageFrame(child: SizedBox());
-    final transcripts = ref.watch(transcriptsProvider(widget.recordingId)).value ?? const [];
+    final transcripts = (ref.watch(transcriptsProvider(widget.recordingId)).value ?? const [])
+        .where((t) => t.plainText.trim().isNotEmpty)
+        .toList();
     final project = rec.projectId == null ? null : ref.watch(projectProvider(rec.projectId!)).value;
     final names = speakerNames(project);
     final bilingual = ref.watch(settingsProvider.select((s) => s.bilingual));
@@ -190,7 +192,10 @@ class _RecordingDetailPageState extends ConsumerState<RecordingDetailPage> {
                   case 'reveal':
                     os == TargetPlatform.macOS ? await Process.run('open', ['-R', file!]) : await Process.run('explorer', ['/select,', file!]);
                   case 'deleteAudio':
-                    if (context.mounted && await confirm(context, tr('Delete this audio?'), tr('The transcript stays, but you will not be able to play or refine it again.'))) {
+                    final message = transcripts.isEmpty
+                        ? tr('There is no transcript. Deleting the audio will prevent playback and transcription of this recording.')
+                        : tr('The transcript stays, but you will not be able to play or refine it again.');
+                    if (context.mounted && await confirm(context, tr('Delete this audio?'), message)) {
                       await repo.deleteAudio(rec);
                     }
                   case 'delete':
@@ -214,6 +219,10 @@ class _RecordingDetailPageState extends ConsumerState<RecordingDetailPage> {
         ],
         if (refining) ...[
           Note(tr('Refining with Gemini Transcribe to add speakers and timestamps. Long recordings take a few minutes.'), tone: Tone.blue),
+          const SizedBox(height: 16),
+        ],
+        if (!refining && hasAudio && transcripts.isEmpty && ref.watch(jobsProvider).policyFor(project) == AudioPolicy.none) ...[
+          Note(tr('Text-only mode is on. This device keeps the audio until transcription succeeds. To remove it now, choose “Delete audio only” from the menu.')),
           const SizedBox(height: 16),
         ],
         if (playback != null) ...[

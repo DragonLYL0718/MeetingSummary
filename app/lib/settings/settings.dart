@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../audio/mic.dart';
 import '../audio/system_audio.dart';
 import '../core/lang.dart';
+import '../data/database.dart';
 import '../l10n/l10n.dart';
 
 /// Defaults per pipeline stage. Users can type any model id in Settings.
@@ -111,8 +112,16 @@ class AppSettings {
 
 /// Secrets live in the OS keychain/keystore; everything else in shared preferences.
 class SettingsStore {
-  SettingsStore(this._prefs);
+  SettingsStore(this._prefs, [this._library = AppDatabase.originalName]);
   final SharedPreferences _prefs;
+  final String _library;
+
+  SettingsStore forLibrary(String name) => SettingsStore(_prefs, name);
+
+  String _key(String field) => _library == AppDatabase.originalName ? field : '${_library}_$field';
+
+  String get firebaseApiKey => _prefs.getString('firebase_api_key')?.trim() ?? '';
+  String get firebaseProjectId => _prefs.getString('firebase_project_id')?.trim() ?? '';
 
   SharedPreferences get prefs => _prefs;
 
@@ -123,50 +132,56 @@ class SettingsStore {
 
   static Future<SettingsStore> open() async => SettingsStore(await SharedPreferences.getInstance());
 
-  Future<AppSettings> load() async {
-    String s(String k, String d) => _prefs.getString(k) ?? d;
+  Future<AppSettings> load({String? receivedKey}) async {
+    String s(String k, String d) => _prefs.getString(_key(k)) ?? d;
     String key = '';
     try {
-      key = await secure.read(key: 'gemini_key') ?? '';
-    } catch (_) {}
+      key = await secure.read(key: _key('gemini_key')) ?? '';
+    } catch (_) {
+      if (receivedKey != null) rethrow;
+    }
+    if (key.isEmpty && receivedKey != null && receivedKey.isNotEmpty) {
+      key = receivedKey.trim();
+      await secure.write(key: _key('gemini_key'), value: key);
+    }
     return AppSettings(
       geminiKey: key,
       liveModel: s('live_model', Models.live),
       refineModel: s('refine_model', Models.refine),
       translateModel: s('translate_model', Models.translate),
       summaryModel: s('summary_model', Models.summary),
-      autoRefine: _prefs.getBool('auto_refine') ?? true,
-      audioPolicy: parsePolicy(_prefs.getString('audio_policy')),
+      autoRefine: _prefs.getBool(_key('auto_refine')) ?? true,
+      audioPolicy: parsePolicy(_prefs.getString(_key('audio_policy'))),
       languageCodes: s('language_codes', ''),
       translateTo: s('translate_to', 'en|English'),
-      liveTranslate: _prefs.getBool('live_translate') ?? false,
-      bilingual: _prefs.getBool('bilingual') ?? true,
+      liveTranslate: _prefs.getBool(_key('live_translate')) ?? false,
+      bilingual: _prefs.getBool(_key('bilingual')) ?? true,
       audioSource: SystemAudio.supported
-          ? AudioSource.values.asNameMap()[_prefs.getString('audio_source')] ?? AudioSource.mic
+          ? AudioSource.values.asNameMap()[_prefs.getString(_key('audio_source'))] ?? AudioSource.mic
           : AudioSource.mic,
-      uiLanguage: s('ui_language', ''),
+      uiLanguage: _prefs.getString('ui_language') ?? '',
       themeMode: ThemeMode.values.firstWhere(
         (m) => m.name == _prefs.getString('theme_mode'),
         orElse: () => ThemeMode.system,
       ),
-      firebaseApiKey: s('firebase_api_key', ''),
-      firebaseProjectId: s('firebase_project_id', ''),
+      firebaseApiKey: firebaseApiKey,
+      firebaseProjectId: firebaseProjectId,
     );
   }
 
   Future<void> save(AppSettings a) async {
-    await secure.write(key: 'gemini_key', value: a.geminiKey.trim());
-    await _prefs.setString('live_model', a.liveModel);
-    await _prefs.setString('refine_model', a.refineModel);
-    await _prefs.setString('translate_model', a.translateModel);
-    await _prefs.setString('summary_model', a.summaryModel);
-    await _prefs.setBool('auto_refine', a.autoRefine);
-    await _prefs.setString('audio_policy', a.audioPolicy.name);
-    await _prefs.setString('language_codes', a.languageCodes);
-    await _prefs.setString('translate_to', a.translateTo);
-    await _prefs.setBool('live_translate', a.liveTranslate);
-    await _prefs.setBool('bilingual', a.bilingual);
-    await _prefs.setString('audio_source', a.audioSource.name);
+    await secure.write(key: _key('gemini_key'), value: a.geminiKey.trim());
+    await _prefs.setString(_key('live_model'), a.liveModel);
+    await _prefs.setString(_key('refine_model'), a.refineModel);
+    await _prefs.setString(_key('translate_model'), a.translateModel);
+    await _prefs.setString(_key('summary_model'), a.summaryModel);
+    await _prefs.setBool(_key('auto_refine'), a.autoRefine);
+    await _prefs.setString(_key('audio_policy'), a.audioPolicy.name);
+    await _prefs.setString(_key('language_codes'), a.languageCodes);
+    await _prefs.setString(_key('translate_to'), a.translateTo);
+    await _prefs.setBool(_key('live_translate'), a.liveTranslate);
+    await _prefs.setBool(_key('bilingual'), a.bilingual);
+    await _prefs.setString(_key('audio_source'), a.audioSource.name);
     await _prefs.setString('ui_language', a.uiLanguage);
     await _prefs.setString('theme_mode', a.themeMode.name);
     await _prefs.setString('firebase_api_key', a.firebaseApiKey.trim());

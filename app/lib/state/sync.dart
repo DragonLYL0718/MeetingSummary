@@ -7,7 +7,9 @@ import '../settings/settings.dart';
 import '../sync/firebase_auth.dart';
 import '../sync/firestore_sync.dart';
 import '../sync/google_sign_in.dart';
+import 'recording.dart';
 import 'services.dart';
+import 'ui_language.dart';
 
 class SyncState {
   const SyncState({this.email, this.syncing = false, this.lastSync, this.error});
@@ -19,75 +21,87 @@ class SyncState {
   bool get signedIn => email != null;
 }
 
+typedef SwitchLibrary = Future<void> Function(FirebaseAuthRest? auth, {String? receivedKey});
+
+final switchLibraryProvider = Provider<SwitchLibrary>((ref) => throw UnimplementedError());
+final sessionAuthProvider = Provider<FirebaseAuthRest?>((ref) => null);
+
 class SyncController extends Notifier<SyncState> {
-  FirebaseAuthRest? _auth;
   FirestoreSync? _sync;
   Timer? _timer;
   Timer? _debounce;
   StreamSubscription? _changes;
   bool _running = false;
+  bool _switching = false;
+
+  FirebaseAuthRest? get auth => ref.read(sessionAuthProvider);
 
   @override
   SyncState build() {
-    final s = ref.watch(settingsProvider.select((s) => (s.firebaseApiKey, s.firebaseProjectId)));
+    final session = auth;
+    if (session == null) return const SyncState();
+    _sync = FirestoreSync(db: ref.read(dbProvider), auth: session, projectId: session.projectId);
     ref.onDispose(_stop);
-    if (s.$1.trim().isEmpty || s.$2.trim().isEmpty) return const SyncState();
-    _auth = FirebaseAuthRest(s.$1.trim());
-    _sync = FirestoreSync(db: ref.read(dbProvider), auth: _auth!, projectId: s.$2.trim());
-    Future.microtask(_restore);
-    return const SyncState();
-  }
-
-  Future<void> _restore() async {
-    final u = await _auth?.restore();
-    if (u == null) return;
-    state = SyncState(email: u.email);
     _startLoop();
-    unawaited(syncNow());
+    scheduleMicrotask(() {
+      if (ref.mounted) unawaited(syncNow());
+    });
+    return SyncState(email: session.user!.email);
   }
 
-  Future<void> signIn(String email, String password, {bool create = false}) async {
-    final auth = _auth;
-    if (auth == null) throw AuthException(tr('Enter the Firebase Web API key and project ID first'));
-    final u = await auth.signIn(email.trim(), password, create: create);
-    state = SyncState(email: u.email);
-    _startLoop();
-    await syncNow();
+  void _checkIdle() {
+    if (ref.read(recordingControllerProvider).active || ref.read(jobsProvider).busy || ref.read(uiLangProvider).busy) {
+      throw AuthException(tr('Finish recording and wait for background work to complete before switching accounts.'));
+    }
   }
 
-  /// The signed-in session, for handing to another device.
-  FirebaseAuthRest? get auth => state.signedIn ? _auth : null;
+  Future<void> signIn(String email, String password, {bool create = false}) =>
+      _login((a) => a.signIn(email.trim(), password, create: create));
 
-  Future<void> signInWithGoogle({Future<void>? cancel}) async {
-    final s = ref.read(settingsProvider);
-    if (_auth == null) throw AuthException(tr('Enter the Firebase Web API key and project ID first'));
-    final u = await googleSignIn(apiKey: s.firebaseApiKey.trim(), projectId: s.firebaseProjectId.trim(), cancel: cancel);
-    if (u != null) await adopt(u);
-  }
+  Future<void> signInWithGoogle({Future<void>? cancel}) => _login((a) async {
+    final user = await googleSignIn(apiKey: a.apiKey, projectId: a.projectId, cancel: cancel);
+    return user == null ? null : await a.adopt(user);
+  });
 
-  /// Signs in with a session obtained elsewhere (Google, another device).
-  Future<void> adopt(FirebaseUser u) async {
-    final auth = _auth;
-    if (auth == null) throw AuthException(tr('Enter the Firebase Web API key and project ID first'));
-    await auth.adopt(u);
-    state = SyncState(email: u.email);
-    _startLoop();
-    await syncNow();
+  Future<FirebaseAuthRest?> adopt(FirebaseUser user, {String? receivedKey}) =>
+      _login((a) => a.adopt(user), receivedKey: receivedKey);
+
+  Future<FirebaseAuthRest?> _login(Future<FirebaseUser?> Function(FirebaseAuthRest) verify, {String? receivedKey}) async {
+    if (auth != null || _switching) return null;
+    _checkIdle();
+    final settings = ref.read(settingsProvider);
+    if (!settings.hasFirebase) throw AuthException(tr('Enter the Firebase Web API key and project ID first'));
+    final candidate = FirebaseAuthRest(settings.firebaseApiKey.trim(), projectId: settings.firebaseProjectId.trim());
+    _switching = true;
+    var activated = false;
+    try {
+      if (await verify(candidate) == null || !ref.mounted) return null;
+      _checkIdle();
+      await ref.read(switchLibraryProvider)(candidate, receivedKey: receivedKey);
+      activated = true;
+      return candidate;
+    } finally {
+      if (!activated) candidate.close();
+      _switching = false;
+    }
   }
 
   Future<void> signOut() async {
-    _stop();
-    await _auth?.signOut();
-    state = const SyncState();
+    if (auth == null || _switching) return;
+    _checkIdle();
+    _switching = true;
+    try {
+      await ref.read(switchLibraryProvider)(null);
+    } finally {
+      _switching = false;
+    }
   }
 
   void _startLoop() {
-    _timer?.cancel();
     _timer = Timer.periodic(const Duration(minutes: 2), (_) => syncNow());
-    _changes?.cancel();
-    // Push local edits shortly after they happen.
-    _changes = ref.read(dbProvider).tableUpdates().listen((_) {
-      if (_running) return;
+    final db = ref.read(dbProvider);
+    _changes = db.tableUpdates().listen((updates) {
+      if (_running || updates.every((u) => u.table == db.localKv.actualTableName || u.table == db.audioChunks.actualTableName)) return;
       _debounce?.cancel();
       _debounce = Timer(const Duration(seconds: 8), syncNow);
     });
@@ -97,21 +111,23 @@ class SyncController extends Notifier<SyncState> {
     _timer?.cancel();
     _debounce?.cancel();
     _changes?.cancel();
+    _sync?.close();
   }
 
   Future<void> syncNow() async {
     final sync = _sync;
-    if (sync == null || !state.signedIn || _running) return;
+    if (sync == null || !state.signedIn || _running || _switching) return;
     _running = true;
     state = SyncState(email: state.email, syncing: true, lastSync: state.lastSync);
     try {
       await sync.syncOnce();
-      state = SyncState(email: state.email, lastSync: DateTime.now());
+      if (ref.mounted) state = SyncState(email: state.email, lastSync: DateTime.now());
     } catch (e) {
-      state = SyncState(email: state.email, lastSync: state.lastSync, error: '$e');
+      if (ref.mounted) state = SyncState(email: state.email, lastSync: state.lastSync, error: '$e');
     } finally {
-      // Let the table updates caused by pulling settle before listening again.
-      Future.delayed(const Duration(seconds: 1), () => _running = false);
+      // Allow Drift to deliver notifications from this round of pulls.
+      await Future<void>.delayed(Duration.zero);
+      _running = false;
     }
   }
 }

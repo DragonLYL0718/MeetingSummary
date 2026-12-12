@@ -248,7 +248,10 @@ class _Control extends StatelessWidget {
 
 /// Asks where to save a stopped recording. Returns true if saved, false if discarded.
 Future<bool?> showSaveSheet(BuildContext context, WidgetRef ref, {required String recordingId, String? defaultProjectId}) {
-  final body = _SaveSheet(recordingId: recordingId, defaultProjectId: defaultProjectId);
+  final body = PopScope(
+    canPop: false,
+    child: _SaveSheet(recordingId: recordingId, defaultProjectId: defaultProjectId),
+  );
   if (context.isDesktop) {
     return showAppDialog<bool>(
       context,
@@ -264,6 +267,7 @@ Future<bool?> showSaveSheet(BuildContext context, WidgetRef ref, {required Strin
   return showModalBottomSheet<bool>(
     context: context,
     isDismissible: false,
+    enableDrag: false,
     isScrollControlled: true,
     backgroundColor: Colors.transparent,
     builder: (ctx) => Padding(
@@ -285,16 +289,63 @@ class _SaveSheet extends ConsumerStatefulWidget {
 class _SaveSheetState extends ConsumerState<_SaveSheet> {
   final title = TextEditingController();
   String? projectId;
-  bool loaded = false;
+  bool saving = false;
 
   @override
   void initState() {
     super.initState();
     projectId = widget.defaultProjectId;
     ref.read(repoProvider).recording(widget.recordingId).then((r) {
-      if (r != null && mounted) setState(() => title.text = r.title);
-      loaded = true;
+      if (r != null && mounted && title.text.isEmpty) title.text = r.title;
     });
+  }
+
+  @override
+  void dispose() {
+    title.dispose();
+    super.dispose();
+  }
+
+  Future<bool?> _keepAudioIfEmpty() async {
+    if (!mounted) return null;
+    return showAppDialog<bool>(
+      context,
+      dismissible: false,
+      (ctx) => AlertDialog(
+        title: Text(tr('No live transcript'), style: TStyle.title(ctx)),
+        content: Text(
+          tr('Text-only mode is on, but there is no text to save. Keep the audio on this device until transcription succeeds, or permanently discard the recording.'),
+          style: TStyle.body(ctx),
+        ),
+        actions: [
+          Btn(tr('Discard'), kind: BtnKind.danger, onPressed: () => Navigator.pop(ctx, false)),
+          Btn(tr('Keep audio for retry'), kind: BtnKind.primary, onPressed: () => Navigator.pop(ctx, true)),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _save() async {
+    if (saving) return;
+    setState(() => saving = true);
+    try {
+      final result = await ref.read(jobsProvider).saveRecording(
+        widget.recordingId,
+        projectId: projectId,
+        title: title.text.trim().isEmpty ? tr('Untitled recording') : title.text.trim(),
+        keepAudioIfEmpty: _keepAudioIfEmpty,
+      );
+      if (!mounted || result == null) return;
+      final name = ref.read(projectsProvider).value?.where((p) => p.id == projectId).firstOrNull?.name ?? tr('Unfiled');
+      Navigator.pop(context, result != SaveResult.discarded);
+      if (result != SaveResult.discarded) {
+        toast(context, tr('Saved to "{0}"{1}', [name, result == SaveResult.refining ? tr('; refining the transcript in the background') : '']));
+      }
+    } catch (e) {
+      if (mounted) toast(context, '$e');
+    } finally {
+      if (mounted) setState(() => saving = false);
+    }
   }
 
   @override
@@ -345,26 +396,13 @@ class _SaveSheetState extends ConsumerState<_SaveSheet> {
         ),
         const SizedBox(height: 16),
         Row(children: [
-          Btn(tr('Discard'), kind: BtnKind.danger, onPressed: () async {
+          Btn(tr('Discard'), kind: BtnKind.danger, onPressed: saving ? null : () async {
             if (!await confirm(context, tr('Discard this recording?'), tr('The audio and transcript will be deleted for good.'), ok: tr('Discard'))) return;
             await ref.read(repoProvider).deleteRecording(widget.recordingId);
             if (context.mounted) Navigator.pop(context, false);
           }),
           const Spacer(),
-          Btn(tr('Save'), kind: BtnKind.primary, onPressed: () async {
-            await saveRecording(
-              ref.read(repoProvider),
-              ref.read(jobsProvider),
-              widget.recordingId,
-              projectId: projectId,
-              title: title.text.trim().isEmpty ? tr('Untitled recording') : title.text.trim(),
-            );
-            if (context.mounted) {
-              Navigator.pop(context, true);
-              final name = projects.where((p) => p.id == projectId).firstOrNull?.name ?? tr('Unfiled');
-              toast(context, tr('Saved to "{0}"{1}', [name, ref.read(settingsProvider).autoRefine ? tr('; refining the transcript in the background') : '']));
-            }
-          }),
+          Btn(tr('Save'), kind: BtnKind.primary, busy: saving, onPressed: _save),
         ]),
       ]),
     );

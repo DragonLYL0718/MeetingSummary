@@ -20,8 +20,9 @@ class AvailableModels extends Notifier<AsyncValue<List<RemoteModel>>?> {
     }
     state = const AsyncLoading();
     final client = GeminiClient(key);
-    state = await AsyncValue.guard(client.listModels);
+    final result = await AsyncValue.guard(client.listModels);
     client.close();
+    if (ref.mounted) state = result;
   }
 }
 

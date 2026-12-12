@@ -22,9 +22,9 @@ bool get canScan =>
 Future<void> showAddDevice(BuildContext context) =>
     showAppDialog(context, (_) => const _AddDeviceDialog(), dismissible: false);
 
-/// Signed out: sign in from a device that is already signed in. True when it worked.
-Future<bool?> showDeviceSignIn(BuildContext context) =>
-    showAppDialog<bool>(context, (_) => const _DeviceSignInDialog(), dismissible: false);
+/// Successful sign-in replaces the whole navigation stack.
+Future<void> showDeviceSignIn(BuildContext context) =>
+    showAppDialog<void>(context, (_) => const _DeviceSignInDialog(), dismissible: false);
 
 /// Scans with the camera where there is one, otherwise asks for the pasted code.
 Future<String?> _readCode(BuildContext context, {required bool scan}) async {
@@ -333,7 +333,7 @@ class _DeviceSignInDialogState extends ConsumerState<_DeviceSignInDialog> with _
     if (r == null || finishing || DateTime.now().isAfter(r.expires)) return;
     try {
       final g = await r.poll();
-      if (g != null) await _finish(r, g);
+      if (g != null && mounted && !finishing) await _finish(r, g);
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -349,13 +349,14 @@ class _DeviceSignInDialogState extends ConsumerState<_DeviceSignInDialog> with _
       await ref.read(settingsProvider.notifier).update((a) => a.copyWith(
         firebaseApiKey: r.apiKey,
         firebaseProjectId: r.projectId,
-        geminiKey: a.hasGemini ? null : g.geminiKey,
       ));
-      ref.read(syncProvider); // rebuild with the new Firebase settings
-      final sync = ref.read(syncProvider.notifier);
-      await sync.adopt(g.user);
-      await r.finish(sync.auth!);
-      if (mounted) Navigator.pop(context, true);
+      if (!mounted) return;
+      final auth = await ref.read(syncProvider.notifier).adopt(g.user, receivedKey: g.geminiKey);
+      if (auth == null) {
+        if (mounted) setState(() => finishing = false);
+        return;
+      }
+      await r.finish(auth);
     } catch (e) {
       if (mounted) setState(() { finishing = false; error = '$e'; });
     }

@@ -184,7 +184,9 @@ class RecordingController extends Notifier<RecState> {
     final seg = Segment(startMs: startMs, endMs: endMs, text: text);
     state = state.copyWith(segments: [...state.segments, seg]);
     if (state.translate) {
+      final recordingId = state.recordingId;
       _translator?.translate(text, (tr) {
+        if (!ref.mounted || state.recordingId != recordingId) return;
         seg.translation = tr;
         state = state.copyWith(segments: List.of(state.segments));
         _scheduleSave();
@@ -273,9 +275,3 @@ class RecordingController extends Notifier<RecState> {
 
 final recordingControllerProvider =
     NotifierProvider<RecordingController, RecState>(RecordingController.new);
-
-/// Saves a stopped recording into a project (or the unfiled inbox) and starts post-processing.
-Future<void> saveRecording(Repo repo, Jobs jobs, String id, {required String? projectId, required String title}) async {
-  await repo.updateRecording(id, RecordingsCompanion(projectId: Value(projectId), title: Value(title)));
-  unawaited(jobs.afterSave(id).catchError((_) {}));
-}

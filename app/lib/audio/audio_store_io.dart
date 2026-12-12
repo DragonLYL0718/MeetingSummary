@@ -8,13 +8,16 @@ import '../data/database.dart';
 import 'audio_store.dart';
 import 'wav.dart';
 
-AudioStore createAudioStore(AppDatabase db) => _FileAudioStore();
+AudioStore createAudioStore(AppDatabase db) => _FileAudioStore(db.name);
 
 class _FileAudioStore implements AudioStore {
+  _FileAudioStore(this.library);
+  final String library;
+
   @override
   Future<AudioSink> create(String recordingId) async {
     final dir = await getApplicationSupportDirectory();
-    final path = p.join(dir.path, 'audio', '$recordingId.wav');
+    final path = p.join(dir.path, 'audio', library, '$recordingId.wav');
     final f = File(path);
     await f.parent.create(recursive: true);
     final raf = await f.open(mode: FileMode.write);

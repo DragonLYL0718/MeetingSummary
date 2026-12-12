@@ -1,31 +1,228 @@
+import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'core/lang.dart';
 import 'data/database.dart';
+import 'data/libraries.dart';
 import 'l10n/l10n.dart';
 import 'settings/settings.dart';
 import 'state/services.dart';
 import 'state/sync.dart';
 import 'state/ui_language.dart';
+import 'sync/firebase_auth.dart';
 import 'ui/shell.dart';
 import 'ui/theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await initializeDateFormatting();
-  final store = await SettingsStore.open();
-  final settings = await store.load();
-  final missing = applyLang(store, Lang.decode(settings.uiLanguage) ?? systemLang());
-  final container = ProviderContainer(overrides: [
-    dbProvider.overrideWithValue(AppDatabase()),
-    settingsStoreProvider.overrideWithValue(store),
-    initialSettingsProvider.overrideWithValue(settings),
-  ]);
-  await container.read(jobsProvider).recoverUnfinished();
-  if (missing > 0) container.read(uiLangProvider.notifier).translateMissing();
-  runApp(UncontrolledProviderScope(container: container, child: const MeetingSummaryApp()));
+  runApp(LibraryHost(store: await SettingsStore.open()));
+}
+
+/// Every library has its own database, navigation stack, and Riverpod state.
+class LibraryHost extends StatefulWidget {
+  const LibraryHost({super.key, required this.store, this.openDatabase = _openDatabase});
+
+  final SettingsStore store;
+  final AppDatabase Function(String name) openDatabase;
+
+  static AppDatabase _openDatabase(String name) => AppDatabase(null, name);
+
+  @override
+  State<LibraryHost> createState() => _LibraryHostState();
+}
+
+class _LibraryHostState extends State<LibraryHost> {
+  final _startup = GlobalKey<NavigatorState>();
+  late Libraries _libraries;
+  ProviderContainer? _current;
+  bool _switching = false;
+  bool _failed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _start();
+  }
+
+  Future<void> _start() async {
+    final store = widget.store;
+    FirebaseAuthRest? auth;
+    try {
+      applyLang(store, Lang.decode(store.prefs.getString('ui_language') ?? '') ?? systemLang());
+      if (store.firebaseApiKey.isNotEmpty && store.firebaseProjectId.isNotEmpty) {
+        auth = FirebaseAuthRest(store.firebaseApiKey, projectId: store.firebaseProjectId);
+        if (await auth.restore() == null) {
+          auth.close();
+          auth = null;
+        }
+      }
+      final session = auth;
+      final original = widget.openDatabase(AppDatabase.originalName);
+      try {
+        _libraries = await Libraries.resolve(
+          original,
+          previousUid: session?.user?.uid,
+          projectId: session?.projectId,
+          confirm: session == null ? null : () => _confirmUpgrade(session),
+        );
+      } catch (_) {
+        await original.close();
+        rethrow;
+      }
+      await _open(session, original: original);
+    } catch (_) {
+      auth?.close();
+      if (mounted) setState(() => _failed = true);
+    }
+  }
+
+  Future<bool> _confirmUpgrade(FirebaseAuthRest auth) async {
+    var failed = false;
+    while (mounted) {
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted) break;
+      final connect = await showDialog<bool>(
+        context: _startup.currentContext!,
+        barrierDismissible: false,
+        builder: (context) => PopScope(
+          canPop: false,
+          child: AlertDialog(
+            title: Text(tr('Connect this library to {0}?', [auth.user!.email])),
+            content: SingleChildScrollView(
+              child: Text(failed
+                  ? tr('Could not verify this account. Check your connection and try again, or keep the library local.')
+                  : tr('Earlier versions shared one library on this device. Connect it only if all meetings belong to this account in Firebase project {0}. Pending edits will upload. If you keep it separate, sign out to access it.', [auth.projectId])),
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(context, false), child: Text(tr('Keep separate'))),
+              FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(tr('Connect and sync'))),
+            ],
+          ),
+        ),
+      );
+      if (connect != true) return false;
+      try {
+        await auth.idToken().timeout(const Duration(seconds: 15));
+        return true;
+      } catch (_) {
+        failed = true;
+      }
+    }
+    throw StateError('Library host closed');
+  }
+
+  AppDatabase _openDistinct(String name, ProviderContainer? old) {
+    if (old == null) return widget.openDatabase(name);
+    if (old.read(dbProvider).name == name) throw StateError('Library already open');
+    // Distinct names use independent executors. Both stay open only during the handoff.
+    final previous = driftRuntimeOptions.dontWarnAboutMultipleDatabases;
+    driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+    try {
+      return widget.openDatabase(name);
+    } finally {
+      driftRuntimeOptions.dontWarnAboutMultipleDatabases = previous;
+    }
+  }
+
+  Future<void> _open(FirebaseAuthRest? auth, {String? receivedKey, AppDatabase? original}) async {
+    final old = _current;
+    final owner = auth == null ? Libraries.local : Libraries.account(auth.projectId, auth.user!.uid);
+    final name = _libraries.nameFor(owner);
+    final store = widget.store.forLibrary(name);
+    if (mounted) setState(() => _switching = true);
+    AppDatabase? db = original;
+    ProviderContainer? next;
+    try {
+      if (!mounted) throw StateError('Library host closed');
+      if (db != null && db.name != name) {
+        await db.close();
+        db = null;
+      }
+      db ??= _openDistinct(name, old);
+      final settings = await store.load(receivedKey: receivedKey);
+      next = ProviderContainer(overrides: [
+        dbProvider.overrideWithValue(db),
+        settingsStoreProvider.overrideWithValue(store),
+        initialSettingsProvider.overrideWithValue(settings),
+        sessionAuthProvider.overrideWithValue(auth),
+        switchLibraryProvider.overrideWithValue(_open),
+      ]);
+      await next.read(jobsProvider).recoverUnfinished();
+      if (!mounted) throw StateError('Library host closed');
+      if (old != null) {
+        if (auth == null) {
+          await old.read(sessionAuthProvider)!.signOut();
+        } else {
+          await auth.activate();
+        }
+      }
+      if (!mounted) throw StateError('Library host closed');
+      final missing = applyLang(store, Lang.decode(settings.uiLanguage) ?? systemLang());
+      if (missing > 0) next.read(uiLangProvider.notifier).translateMissing();
+      _current = next;
+    } catch (_) {
+      next?.dispose();
+      await db?.close();
+      rethrow;
+    } finally {
+      if (mounted) setState(() => _switching = false);
+    }
+    if (old != null) {
+      // Let Flutter unmount the old routes before disposing their providers.
+      WidgetsBinding.instance.addPostFrameCallback((_) => _close(old));
+    }
+  }
+
+  void _close(ProviderContainer container) {
+    final db = container.read(dbProvider);
+    final auth = container.read(sessionAuthProvider);
+    container.dispose();
+    auth?.close();
+    db.close();
+  }
+
+  @override
+  void dispose() {
+    if (_current != null) _close(_current!);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final current = _current;
+    if (current == null) {
+      return MaterialApp(
+        navigatorKey: _startup,
+        theme: buildTheme(Brightness.light),
+        darkTheme: buildTheme(Brightness.dark),
+        debugShowCheckedModeBanner: false,
+        home: Scaffold(
+          body: Center(
+            child: _failed
+                ? TextButton(
+                    onPressed: () {
+                      setState(() => _failed = false);
+                      _start();
+                    },
+                    child: Text(tr('Could not open the library. Retry')),
+                  )
+                : const CircularProgressIndicator(),
+          ),
+        ),
+      );
+    }
+    return AbsorbPointer(
+      absorbing: _switching,
+      child: UncontrolledProviderScope(
+        key: ObjectKey(current),
+        container: current,
+        child: const MeetingSummaryApp(),
+      ),
+    );
+  }
 }
 
 class MeetingSummaryApp extends ConsumerStatefulWidget {

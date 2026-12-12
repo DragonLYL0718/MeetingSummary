@@ -57,32 +57,38 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     });
     final k = key.text.trim();
     await _n.update((a) => a.copyWith(geminiKey: k));
+    if (!mounted) return;
     await ref.read(availableModelsProvider.notifier).load(k);
+    if (!mounted) return;
     final r = ref.read(availableModelsProvider);
     keyStatus = r == null ? null : (r.hasError ? '${r.error}' : 'ok');
     if (mounted) setState(() => checking = false);
   }
 
-  Future<void> _signIn({required bool create}) async {
+  Future<void> _authenticate(Future<void> Function() action) async {
+    if (signingIn) return;
     setState(() => signingIn = true);
     try {
       await _saveFirebase();
-      await ref.read(syncProvider.notifier).signIn(email.text, password.text, create: create);
-      password.clear();
+      if (!mounted) return;
+      await action();
     } catch (e) {
       if (mounted) toast(context, '$e');
+    } finally {
+      if (mounted) setState(() => signingIn = false);
     }
-    if (mounted) setState(() => signingIn = false);
   }
+
+  Future<void> _signIn({required bool create}) => _authenticate(() async {
+    await ref.read(syncProvider.notifier).signIn(email.text, password.text, create: create);
+    if (mounted) password.clear();
+  });
 
   Future<void> _saveFirebase() async {
     await _n.update((a) => a.copyWith(firebaseApiKey: fbKey.text.trim(), firebaseProjectId: fbProject.text.trim()));
-    ref.read(syncProvider); // rebuild with the new Firebase settings
   }
 
   Future<void> _google() async {
-    await _saveFirebase();
-    if (!mounted) return;
     final cancel = Completer<void>();
     BuildContext? waiting;
     // Native builds finish in the system browser; web opens the pop-up directly.
@@ -103,25 +109,26 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     }
     try {
       await ref.read(syncProvider.notifier).signInWithGoogle(cancel: cancel.future);
+    } finally {
+      final w = waiting;
+      if (w != null && w.mounted) Navigator.pop(w);
+    }
+  }
+
+  Future<void> _signOut() async {
+    try {
+      await ref.read(syncProvider.notifier).signOut();
     } catch (e) {
       if (mounted) toast(context, '$e');
     }
-    final w = waiting;
-    if (w != null && w.mounted) Navigator.pop(w);
   }
 
-  Future<void> _deviceSignIn() async {
-    await _saveFirebase();
-    if (!mounted || await showDeviceSignIn(context) != true || !mounted) return;
-    // The other device may have filled in the Firebase settings and the Gemini key.
-    final s = ref.read(settingsProvider);
-    fbKey.text = s.firebaseApiKey;
-    fbProject.text = s.firebaseProjectId;
-    if (key.text.trim().isEmpty && s.hasGemini) {
-      key.text = s.geminiKey;
-      unawaited(ref.read(availableModelsProvider.notifier).load(s.geminiKey.trim()));
+  @override
+  void dispose() {
+    for (final controller in [key, fbKey, fbProject, email, password]) {
+      controller.dispose();
     }
-    setState(() {});
+    super.dispose();
   }
 
   Widget _section(String title, List<Widget> children, {String? kicker}) => Padding(
@@ -320,9 +327,11 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             tr('Sync projects, transcripts, summaries and memory across devices with your own Firebase project (the free Spark plan is enough): create a project in the Firebase console, enable Email/Password (and Google, for one-click sign-in) in Authentication, create a Firestore database, and paste the rules from firebase/firestore.rules in the repository. The Web API key and project ID are under Project settings → General.'),
             style: TStyle.caption(context),
           ),
+          const SizedBox(height: 10),
+          Note(tr('Each account has its own library and Gemini key. Sign out to return to the separate local library. Local meetings are never uploaded automatically.'), tone: Tone.blue),
           const SizedBox(height: 14),
-          FieldRow(label: 'Web API Key', child: TextField(controller: fbKey, enabled: !sync.signedIn)),
-          FieldRow(label: tr('Project ID'), child: TextField(controller: fbProject, enabled: !sync.signedIn, decoration: const InputDecoration(hintText: 'my-meetings-1234'))),
+          FieldRow(label: 'Web API Key', child: TextField(controller: fbKey, enabled: !sync.signedIn && !signingIn)),
+          FieldRow(label: tr('Project ID'), child: TextField(controller: fbProject, enabled: !sync.signedIn && !signingIn, decoration: const InputDecoration(hintText: 'my-meetings-1234'))),
           if (sync.signedIn) ...[
             Row(children: [
               Icon(Icons.cloud_done_outlined, color: c.green, size: 18),
@@ -338,7 +347,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             Wrap(spacing: 8, runSpacing: 8, children: [
               Btn(tr('Sync now'), busy: sync.syncing, onPressed: () => ref.read(syncProvider.notifier).syncNow()),
               Btn(tr('Add a device'), icon: Icons.qr_code_2, onPressed: () => showAddDevice(context)),
-              Btn(tr('Sign out'), kind: BtnKind.ghost, onPressed: () => ref.read(syncProvider.notifier).signOut()),
+              Btn(tr('Sign out'), kind: BtnKind.ghost, onPressed: _signOut),
             ]),
             if (sync.error != null) ...[const SizedBox(height: 10), Note(sync.error!, tone: Tone.red)],
           ] else ...[
@@ -352,8 +361,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             Text(tr('Or sign in without a password'), style: TStyle.caption(context)),
             const SizedBox(height: 8),
             Wrap(spacing: 8, runSpacing: 8, children: [
-              Btn(tr('Sign in with Google'), icon: Icons.account_circle_outlined, onPressed: _google),
-              Btn(tr('Sign in with QR code'), icon: Icons.qr_code_scanner, onPressed: _deviceSignIn),
+              Btn(tr('Sign in with Google'), icon: Icons.account_circle_outlined, onPressed: signingIn ? null : () => _authenticate(_google)),
+              Btn(tr('Sign in with QR code'), icon: Icons.qr_code_scanner, onPressed: signingIn ? null : () => _authenticate(() => showDeviceSignIn(context))),
             ]),
           ],
           const SizedBox(height: 12),

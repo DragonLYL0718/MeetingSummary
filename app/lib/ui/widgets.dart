@@ -284,9 +284,12 @@ class Btn extends StatelessWidget {
                     else if (icon != null)
                       Icon(icon, size: 17, color: fg),
                     if (busy || icon != null) const SizedBox(width: 6),
-                    Text(
-                      label,
-                      style: TextStyle(color: fg, fontSize: 14, fontWeight: FontWeight.w600, height: 1.2),
+                    Flexible(
+                      child: Text(
+                        label,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: fg, fontSize: 14, fontWeight: FontWeight.w600, height: 1.2),
+                      ),
                     ),
                   ],
                 ),
@@ -294,7 +297,7 @@ class Btn extends StatelessWidget {
             ),
           ),
         ),
-    ),
+      ),
     );
   }
 }
