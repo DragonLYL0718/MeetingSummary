@@ -250,8 +250,9 @@ class PageBody extends StatelessWidget {
       child: ListView(
         padding: EdgeInsets.fromLTRB(desktop ? 40 : 20, desktop ? 36 + contentTopInset : 12, desktop ? 40 : 20, bottom),
         children: [
+          // Centred in the content area so wide windows stay balanced.
           Align(
-            alignment: Alignment.topLeft,
+            alignment: Alignment.topCenter,
             child: ConstrainedBox(
               constraints: BoxConstraints(maxWidth: maxWidth),
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
