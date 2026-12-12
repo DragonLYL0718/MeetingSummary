@@ -4,7 +4,7 @@
     "start_url": ".",
     "display": "standalone",
     "background_color": "#F3F7F9",
-    "theme_color": "#00708A",
+    "theme_color": "#0090A9",
     "description": "Record meetings, transcribe them live, translate and summarize them by project.",
     "prefer_related_applications": false,
     "icons": [
