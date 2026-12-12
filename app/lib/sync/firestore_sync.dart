@@ -1,5 +1,5 @@
-import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:drift/drift.dart';
 import 'package:http/http.dart' as http;
@@ -8,11 +8,10 @@ import '../data/database.dart';
 import '../l10n/l10n.dart';
 import 'firebase_auth.dart';
 
-/// Local-first sync: SQLite is the source of truth; Firestore is a per-user mirror.
-///
-/// Push: rows with dirty=1 are committed in batches. Pull: each collection is
-/// queried for updated_at > cursor. Conflicts resolve by last writer wins on
-/// updated_at. Device-only columns (dirty, audio_path) never leave the device.
+typedef _Json = Map<String, dynamic>;
+
+/// Local edits win only if newer than the stored copy. Firestore's updateTime
+/// protects that decision from other writers until the commit completes.
 class FirestoreSync {
   FirestoreSync({required this.db, required this.auth, required this.projectId, http.Client? client})
     : _http = client ?? http.Client();
@@ -21,8 +20,15 @@ class FirestoreSync {
   final FirebaseAuthRest auth;
   final String projectId;
   final http.Client _http;
+  bool _closed = false;
+
+  void close() {
+    _closed = true;
+    _http.close();
+  }
 
   static const _localOnly = {'dirty', 'audio_path', 'refine_error'};
+  static const _pageSize = 300;
   static const _overlapMs = 2 * 60 * 1000;
 
   List<TableInfo> get _tables => [
@@ -37,13 +43,36 @@ class FirestoreSync {
   String get _root => 'projects/$projectId/databases/(default)/documents';
   String get _api => 'https://firestore.googleapis.com/v1';
 
-  Future<Map<String, String>> _headers() async => {
-    'Authorization': 'Bearer ${await auth.idToken()}',
-    'Content-Type': 'application/json',
-  };
+  void _checkUser(String uid) {
+    if (_closed || auth.user?.uid != uid) throw AuthException(tr('Not signed in'));
+  }
+
+  Future<http.Response> _post(String uid, String path, _Json body) async {
+    _checkUser(uid);
+    final token = await auth.idToken();
+    _checkUser(uid);
+    final response = await _http.post(
+      Uri.parse('$_api/$_root$path'),
+      headers: {'Authorization': 'Bearer $token', 'Content-Type': 'application/json'},
+      body: jsonEncode(body),
+    ).timeout(const Duration(seconds: 60));
+    _checkUser(uid);
+    return response;
+  }
+
+  Future<List<_Json>> _read(String uid, String path, _Json body) async {
+    final res = await _post(uid, path, body);
+    if (res.statusCode != 200) throw Exception(tr('Sync download failed: {0}', [_err(res)]));
+    final results = (jsonDecode(utf8.decode(res.bodyBytes)) as List).cast<_Json>();
+    // A streamed response may fail after returning part of a page.
+    final error = results.lastOrNull?['error'];
+    if (error != null) throw Exception(tr('Sync download failed: {0}', [error['message'] ?? error['status']]));
+    return results;
+  }
 
   Future<({int pushed, int pulled})> syncOnce() async {
-    final uid = auth.user!.uid;
+    final uid = auth.user?.uid;
+    if (uid == null || _closed) throw AuthException(tr('Not signed in'));
     var pushed = 0, pulled = 0;
     for (final t in _tables) {
       pushed += await _push(t, uid);
@@ -58,30 +87,86 @@ class FirestoreSync {
 
   Future<int> _push(TableInfo t, String uid) async {
     final rows = await db.customSelect('SELECT * FROM ${t.actualTableName} WHERE dirty = 1').get();
-    if (rows.isEmpty) return 0;
+    var pushed = 0;
     for (var i = 0; i < rows.length; i += 200) {
-      final batch = rows.sublist(i, (i + 200).clamp(0, rows.length));
-      final writes = batch.map((r) => {
-        'update': {
-          'name': '$_root/users/$uid/${t.actualTableName}/${r.data['id']}',
-          'fields': _encode(t, r.data),
-        },
-      }).toList();
-      final res = await _http.post(
-        Uri.parse('$_api/$_root:commit'),
-        headers: await _headers(),
-        body: jsonEncode({'writes': writes}),
-      );
-      if (res.statusCode != 200) throw Exception(tr('Sync upload failed: {0}', [_err(res)]));
-      for (final r in batch) {
-        await db.customUpdate(
-          'UPDATE ${t.actualTableName} SET dirty = 0 WHERE id = ? AND updated_at = ?',
-          variables: [Variable(r.data['id']), Variable(r.data['updated_at'])],
-          updates: {t},
-        );
-      }
+      final batch = {
+        for (final row in rows.skip(i).take(200)) '$_root/users/$uid/${t.actualTableName}/${row.data['id']}': row.data,
+      };
+      pushed += await _commitBatch(t, uid, batch);
     }
-    return rows.length;
+    return pushed;
+  }
+
+  Future<int> _commitBatch(TableInfo t, String uid, Map<String, _Json> batch) async {
+    for (var attempt = 0; ; attempt++) {
+      final docs = await _read(uid, ':batchGet', {'documents': batch.keys.toList()});
+      // batchGet can return documents in any order.
+      final remote = <String, _Json?>{
+        for (final d in docs) (d['missing'] ?? d['found']['name']) as String: d['found'] as _Json?,
+      };
+      final writes = <_Json>[];
+      final winners = <String, Map<String, Object?>>{};
+      for (final entry in batch.entries) {
+        final name = entry.key;
+        final row = entry.value;
+        if (!remote.containsKey(name)) throw const FormatException('Incomplete Firestore batch');
+        final doc = remote[name];
+        if (doc != null) {
+          final data = _decode(t, doc['fields'] as _Json);
+          if ((data['updated_at'] as int) >= (row['updated_at'] as int)) {
+            winners[name] = data;
+            continue;
+          }
+        }
+        writes.add({
+          'update': {'name': name, 'fields': _encode(t, row)},
+          'currentDocument': doc == null ? {'exists': false} : {'updateTime': doc['updateTime'] as String},
+          'updateTransforms': [{'fieldPath': 'synced_at', 'setToServerValue': 'REQUEST_TIME'}],
+        });
+      }
+
+      if (writes.isNotEmpty) {
+        final res = await _post(uid, ':commit', {'writes': writes});
+        if (res.statusCode != 200) {
+          // The commit is atomic. Reread the whole batch before retrying.
+          if (attempt < 2 && _isConflict(res)) continue;
+          throw Exception(tr('Sync upload failed: {0}', [_err(res)]));
+        }
+      }
+
+      await db.transaction(() async {
+        for (final entry in batch.entries) {
+          // A new local edit, even in the same millisecond, must remain dirty.
+          final snapshot = entry.value;
+          final changed = await db.customUpdate(
+            'UPDATE ${t.actualTableName} SET dirty = 0 WHERE ${snapshot.keys.map((c) => '$c IS ?').join(' AND ')}',
+            variables: [for (final v in snapshot.values) Variable(v)],
+            updates: {t},
+          );
+          final winner = winners[entry.key];
+          if (changed == 1 && winner != null) await _upsert(t, winner);
+          if (changed == 0 && winner == null) {
+            // Distinguish a same-tick edit from the version we just committed.
+            await db.customUpdate(
+              'UPDATE ${t.actualTableName} SET updated_at = updated_at + 1 WHERE id = ? AND dirty = 1 AND updated_at = ?',
+              variables: [Variable(snapshot['id']), Variable(snapshot['updated_at'])],
+              updates: {t},
+            );
+          }
+        }
+      });
+      return writes.length;
+    }
+  }
+
+  bool _isConflict(http.Response res) {
+    if (res.statusCode == 409 || res.statusCode == 412) return true;
+    try {
+      final status = jsonDecode(res.body)['error']['status'];
+      return status == 'FAILED_PRECONDITION' || status == 'NOT_FOUND';
+    } catch (_) {
+      return false;
+    }
   }
 
   Map<String, dynamic> _encode(TableInfo t, Map<String, dynamic> row) {
@@ -105,49 +190,66 @@ class FirestoreSync {
   // ---------- pull ----------
 
   Future<int> _pull(TableInfo t, String uid) async {
-    final key = 'cursor:$uid:${t.actualTableName}';
-    var cursor = int.tryParse(await _kv(key) ?? '') ?? 0;
+    // The previous cursor could skip a timestamp shared by multiple pages.
+    // Rebuild once, then read both legacy edits and late offline uploads.
+    final key = 'cursor:$uid:v2:${t.actualTableName}';
+    final edited = int.tryParse(await _kv('$key:updated_at') ?? '');
+    final synced = int.tryParse(await _kv('$key:synced_at') ?? '');
+    var maxEdited = edited ?? 0;
+    var maxSynced = synced ?? 0;
     var total = 0;
-    while (true) {
-      final res = await _http.post(
-        Uri.parse('$_api/$_root/users/$uid:runQuery'),
-        headers: await _headers(),
-        body: jsonEncode({
+    String? readTime;
+    for (final field in ['updated_at', if (synced != null) 'synced_at']) {
+      final server = field == 'synced_at';
+      final since = max(0, (server ? synced! : edited ?? 0) - _overlapMs);
+      final value = server
+          ? {'timestampValue': DateTime.fromMillisecondsSinceEpoch(since, isUtc: true).toIso8601String()}
+          : {'integerValue': '$since'};
+      _Json? after;
+      while (true) {
+        final results = await _read(uid, '/users/$uid:runQuery', {
+          'readTime': ?readTime,
           'structuredQuery': {
             'from': [{'collectionId': t.actualTableName}],
             'where': {
               'fieldFilter': {
-                'field': {'fieldPath': 'updated_at'},
-                'op': 'GREATER_THAN',
-                'value': {'integerValue': '${(cursor - _overlapMs).clamp(0, 1 << 53)}'},
+                'field': {'fieldPath': field},
+                'op': 'GREATER_THAN_OR_EQUAL',
+                'value': value,
               },
             },
-            'orderBy': [{'field': {'fieldPath': 'updated_at'}, 'direction': 'ASCENDING'}],
-            'limit': 300,
+            'orderBy': [
+              for (final name in [field, '__name__']) {'field': {'fieldPath': name}, 'direction': 'ASCENDING'},
+            ],
+            'startAt': ?after,
+            'limit': _pageSize,
           },
-        }),
-      );
-      if (res.statusCode != 200) throw Exception(tr('Sync download failed: {0}', [_err(res)]));
-      final docs = (jsonDecode(utf8.decode(res.bodyBytes)) as List)
-          .map((e) => (e as Map)['document'] as Map<String, dynamic>?)
-          .whereType<Map<String, dynamic>>()
-          .toList();
-      var maxSeen = cursor;
-      for (final d in docs) {
-        final row = _decode(t, d['fields'] as Map<String, dynamic>);
-        await _upsert(t, row);
-        final u = row['updated_at'] as int? ?? 0;
-        if (u > maxSeen) maxSeen = u;
+        });
+        readTime ??= results.firstOrNull?['readTime'] as String?;
+        final docs = results.map((r) => r['document']).whereType<_Json>().toList();
+        await db.transaction(() async {
+          for (final doc in docs) {
+            final fields = doc['fields'] as _Json;
+            final row = _decode(t, fields);
+            await _upsert(t, row);
+            maxEdited = max(maxEdited, row['updated_at'] as int);
+            final stamp = fields['synced_at']?['timestampValue'] as String?;
+            if (stamp != null) maxSynced = max(maxSynced, DateTime.parse(stamp).millisecondsSinceEpoch);
+          }
+        });
+        total += docs.length;
+        if (docs.length < _pageSize) break;
+        after = {
+          'before': false,
+          'values': [docs.last['fields'][field], {'referenceValue': docs.last['name']}],
+        };
       }
-      total += docs.length;
-      // Avoid looping on the overlap window when a page brings nothing newer.
-      if (docs.length < 300 || maxSeen <= cursor) {
-        cursor = maxSeen;
-        break;
-      }
-      cursor = maxSeen + _overlapMs;
     }
-    await _setKv(key, '$cursor');
+    if (readTime != null) maxSynced = max(maxSynced, DateTime.parse(readTime).millisecondsSinceEpoch);
+    await db.transaction(() async {
+      if (maxEdited != edited) await _setKv('$key:updated_at', '$maxEdited');
+      if (maxSynced != synced) await _setKv('$key:synced_at', '$maxSynced');
+    });
     return total;
   }
 
@@ -172,10 +274,14 @@ class FirestoreSync {
   Future<void> _upsert(TableInfo t, Map<String, Object?> row) async {
     final cols = row.keys.toList();
     final name = t.actualTableName;
-    final sets = cols.where((c) => c != 'id').map((c) => '$c = excluded.$c').join(', ');
+    final fields = cols.where((c) => c != 'id');
+    final sets = fields.map((c) => '$c = excluded.$c').join(', ');
+    // On a tie, converge on the cloud copy without rewriting identical rows in overlapping pages.
+    final changed = fields.map((c) => '$name.$c IS NOT excluded.$c').join(' OR ');
     await db.customUpdate(
       'INSERT INTO $name (${cols.join(', ')}, dirty) VALUES (${List.filled(cols.length, '?').join(', ')}, 0) '
-      'ON CONFLICT(id) DO UPDATE SET $sets, dirty = 0 WHERE excluded.updated_at > $name.updated_at',
+      'ON CONFLICT(id) DO UPDATE SET $sets, dirty = 0 '
+      'WHERE $name.dirty = 0 AND excluded.updated_at >= $name.updated_at AND ($changed)',
       variables: [for (final c in cols) Variable(row[c])],
       updates: {t},
     );
@@ -189,10 +295,9 @@ class FirestoreSync {
 
   String _err(http.Response r) {
     try {
-      return (jsonDecode(r.body) is List
-              ? ((jsonDecode(r.body) as List).first as Map)['error']['message']
-              : (jsonDecode(r.body) as Map)['error']['message'])
-          as String;
+      final data = jsonDecode(utf8.decode(r.bodyBytes));
+      final error = (data is List ? data.last : data)['error'];
+      return (error['message'] ?? error['status']) as String;
     } catch (_) {
       return 'HTTP ${r.statusCode}';
     }

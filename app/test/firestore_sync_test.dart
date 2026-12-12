@@ -1,0 +1,265 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:drift/drift.dart' show Value;
+import 'package:drift/native.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:meeting_summary/data/database.dart';
+import 'package:meeting_summary/sync/firebase_auth.dart';
+import 'package:meeting_summary/sync/firestore_sync.dart';
+
+typedef Json = Map<String, dynamic>;
+
+class _Auth extends FirebaseAuthRest {
+  _Auth() : super('fake-key') {
+    user = FirebaseUser(uid: 'alice', email: 'alice@example.com', refreshToken: 'fake-refresh');
+  }
+
+  @override
+  Future<String> idToken() async => 'fake-token';
+}
+
+const _collection = 'projects/test/databases/(default)/documents/users/alice/recordings';
+const _time = '2026-12-12T11:00:00.000Z';
+
+Json _doc(String id, int edited, {String stamp = _time}) => {
+  'name': '$_collection/$id',
+  'updateTime': stamp,
+  'fields': {
+    'id': {'stringValue': id},
+    'title': {'stringValue': 'remote'},
+    'started_at': {'integerValue': '1'},
+    'duration_ms': {'integerValue': '0'},
+    'device': {'stringValue': 'test'},
+    'audio_status': {'stringValue': 'local'},
+    'languages': {'stringValue': ''},
+    'marks': {'stringValue': '[]'},
+    'refine_status': {'stringValue': 'none'},
+    'created_at': {'integerValue': '1'},
+    'updated_at': {'integerValue': '$edited'},
+    'deleted': {'booleanValue': false},
+    'synced_at': {'timestampValue': stamp},
+  },
+};
+
+http.Response _reply(Object body, [int code = 200]) => http.Response(jsonEncode(body), code);
+
+http.Response _page(List<Json> docs) => _reply([
+  for (final doc in docs) {'document': doc, 'readTime': _time},
+  if (docs.isEmpty) {'readTime': _time},
+]);
+
+void main() {
+  late AppDatabase db;
+  setUp(() => db = AppDatabase(NativeDatabase.memory()));
+  tearDown(() => db.close());
+
+  FirestoreSync sync(FutureOr<http.Response> Function(String, Json) respond) => FirestoreSync(
+    db: db,
+    auth: _Auth(),
+    projectId: 'test',
+    client: MockClient((request) async {
+      final body = jsonDecode(request.body) as Json;
+      final action = request.url.path.split(':').last;
+      if (action == 'runQuery' && body['structuredQuery']['from'].single['collectionId'] != 'recordings') {
+        return _page([]);
+      }
+      return respond(action, body);
+    }),
+  );
+
+  Future<void> addLocal(String id) => db
+      .into(db.recordings)
+      .insert(
+        RecordingsCompanion.insert(
+          id: id,
+          title: 'local',
+          startedAt: 1,
+          createdAt: 1,
+          updatedAt: 5,
+          audioPath: const Value('/test.wav'),
+          refineError: const Value('local-only'),
+        ),
+      );
+
+  test('newer cloud edits win and guarded creates never send device-only fields', () async {
+    await addLocal('a');
+    await addLocal('b');
+    final result = await sync((action, body) {
+      switch (action) {
+        case 'batchGet':
+          expect(body['documents'], unorderedEquals(['$_collection/a', '$_collection/b']));
+          return _reply([
+            {'missing': '$_collection/b'},
+            {'found': _doc('a', 9)},
+          ]);
+        case 'commit':
+          final write = body['writes'].single;
+          expect(write['update']['name'], '$_collection/b');
+          expect(write['currentDocument'], {'exists': false});
+          expect(write['updateTransforms'].single, {'fieldPath': 'synced_at', 'setToServerValue': 'REQUEST_TIME'});
+          expect(
+            (write['update']['fields'] as Map).keys,
+            isNot(anyElement(isIn(['dirty', 'audio_path', 'refine_error']))),
+          );
+          return _reply({});
+        default:
+          return _page([]);
+      }
+    }).syncOnce();
+    expect(result.pushed, 1);
+    final all = await db.select(db.recordings).get();
+    expect(all.every((r) => !r.dirty), isTrue);
+    final a = all.singleWhere((r) => r.id == 'a');
+    expect(a.title, 'remote');
+    expect(a.audioPath, '/test.wav');
+    expect(a.refineError, 'local-only');
+  });
+
+  test('a write race triggers a fresh read and stops when the other device wins', () async {
+    await addLocal('a');
+    var reads = 0;
+    final result = await sync((action, body) {
+      if (action == 'batchGet') {
+        return _reply([
+          {'found': _doc('a', ++reads == 1 ? 3 : 8)},
+        ]);
+      }
+      if (action == 'commit') {
+        expect(body['writes'].single['currentDocument'], {'updateTime': _time});
+        return _reply({
+          'error': {'status': 'FAILED_PRECONDITION'},
+        }, 400);
+      }
+      return _page([]);
+    }).syncOnce();
+    expect(reads, 2);
+    expect(result.pushed, 0);
+    expect((await db.select(db.recordings).getSingle()).title, 'remote');
+  });
+
+  test('an existing cloud version breaks a timestamp tie', () async {
+    await addLocal('a');
+    final result = await sync((action, body) {
+      if (action == 'batchGet') {
+        return _reply([
+          {'found': _doc('a', 5)},
+        ]);
+      }
+      expect(action, 'runQuery');
+      return _page([]);
+    }).syncOnce();
+    expect(result.pushed, 0);
+    final row = await db.select(db.recordings).getSingle();
+    expect(row.title, 'remote');
+    expect(row.dirty, isFalse);
+  });
+
+  test('a pull resolves a timestamp tie on a clean row and keeps local audio', () async {
+    await addLocal('a');
+    await db.update(db.recordings).write(const RecordingsCompanion(dirty: Value(false)));
+    await sync((action, body) {
+      expect(action, 'runQuery');
+      return _page([_doc('a', 5)]);
+    }).syncOnce();
+    final row = await db.select(db.recordings).getSingle();
+    expect(row.title, 'remote');
+    expect(row.audioPath, '/test.wav');
+    expect(row.dirty, isFalse);
+  });
+
+  test('closing a session rejects a late download before applying it', () async {
+    late FirestoreSync engine;
+    engine = sync((action, body) {
+      engine.close();
+      return _page([_doc('a', 5)]);
+    });
+    await expectLater(engine.syncOnce(), throwsA(isA<AuthException>()));
+    expect(await db.select(db.recordings).get(), isEmpty);
+  });
+
+  test('persistent conflicts stop retrying and keep the edit queued', () async {
+    await addLocal('a');
+    var commits = 0;
+    final engine = sync((action, body) {
+      if (action == 'batchGet') {
+        return _reply([
+          {'missing': '$_collection/a'},
+        ]);
+      }
+      if (action == 'commit') {
+        if (++commits > 5) fail('unbounded retries');
+        return _reply({
+          'error': {'status': 'ALREADY_EXISTS'},
+        }, 409);
+      }
+      return _page([]);
+    });
+    await expectLater(engine.syncOnce(), throwsException);
+    expect(commits, inInclusiveRange(2, 5));
+    expect((await db.select(db.recordings).getSingle()).dirty, isTrue);
+  });
+
+  test('a local edit while uploading survives acknowledgement and pull', () async {
+    await addLocal('a');
+    await sync((action, body) async {
+      if (action == 'batchGet') {
+        return _reply([
+          {'missing': '$_collection/a'},
+        ]);
+      }
+      if (action == 'commit') {
+        await db.update(db.recordings).write(const RecordingsCompanion(title: Value('edited in the same millisecond')));
+        return _reply({});
+      }
+      return _page([_doc('a', 9)]);
+    }).syncOnce();
+    final local = await db.select(db.recordings).getSingle();
+    expect(local.title, 'edited in the same millisecond');
+    expect(local.dirty, isTrue);
+    expect(local.updatedAt, greaterThan(5));
+  });
+
+  test('upgrade rescans missing rows, pages by document name, then finds late offline uploads', () async {
+    await db.into(db.localKv).insert(LocalKvCompanion.insert(key: 'cursor:alice:recordings', value: '9999999'));
+    final docs = [for (var i = 100; i < 701; i++) _doc('$i', 500000)];
+    var page = 0;
+    var secondSync = false;
+    var serverQuery = false;
+    final engine = sync((action, body) {
+      expect(action, 'runQuery');
+      final q = body['structuredQuery'];
+      final fields = [for (final order in q['orderBy']) order['field']['fieldPath']];
+      expect(fields.last, '__name__');
+      final lowerBound = q['where']['fieldFilter']['value'];
+      if (fields.first == 'synced_at') {
+        serverQuery = true;
+        expect(DateTime.parse(lowerBound['timestampValue']).isAfter(DateTime.utc(2026)), isTrue);
+        return _page([_doc('late', 100, stamp: '2026-12-12T11:00:01.000Z')]);
+      }
+      expect(fields.first, 'updated_at');
+      expect(lowerBound['integerValue'], secondSync ? '380000' : '0');
+      if (page > 0) {
+        expect(body['readTime'], _time);
+        final cursor = q['startAt'];
+        expect(cursor['before'], isFalse);
+        expect(cursor['values'], [
+          {'integerValue': '500000'},
+          {'referenceValue': docs[page * 300 - 1]['name']},
+        ]);
+      }
+      return _page(docs.skip(page++ * 300).take(300).toList());
+    });
+    await engine.syncOnce();
+    expect(page, 3);
+    expect(await db.select(db.recordings).get(), hasLength(601));
+    secondSync = true;
+    page = 0;
+    await engine.syncOnce();
+    expect(page, 3);
+    expect(serverQuery, isTrue);
+    expect(await db.select(db.recordings).get(), hasLength(602));
+  });
+}
