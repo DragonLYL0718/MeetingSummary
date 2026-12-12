@@ -125,11 +125,18 @@ class Repo {
     }
   }
 
-  Future<void> deleteRecording(String id) async {
-    final rec = await recording(id);
-    await deleteAudio(rec);
+  Future<void> deleteRecording(String id) => db.transaction(() async {
+    await deleteAudio(await recording(id));
     await updateRecording(id, const RecordingsCompanion(deleted: Value(true)));
-  }
+    // Sync the deletion without retaining the transcript in the tombstone.
+    await (db.update(db.transcripts)..where((t) => t.recordingId.equals(id))).write(TranscriptsCompanion(
+      segments: const Value('[]'),
+      plainText: const Value(''),
+      deleted: const Value(true),
+      dirty: const Value(true),
+      updatedAt: Value(nowMs()),
+    ));
+  });
 
   Future<void> deleteAudio(Recording? rec) async {
     if (rec?.audioPath == null) return;
@@ -140,9 +147,11 @@ class Repo {
     ));
   }
 
-  /// Recordings whose app session ended mid-recording (crash, force quit).
+  /// Only this device has an audio path for a recording it started.
   Future<List<Recording>> unfinishedRecordings() =>
-      (db.select(db.recordings)..where((r) => r.endedAt.isNull() & r.deleted.equals(false))).get();
+      (db.select(db.recordings)
+            ..where((r) => r.endedAt.isNull() & r.audioPath.isNotNull() & r.deleted.equals(false)))
+          .get();
 
   // ---------- transcripts ----------
 
@@ -167,7 +176,10 @@ class Repo {
     required String model,
     required String segments,
     required String plainText,
-  }) async {
+  }) => db.transaction(() async {
+    // A pending transcription can finish after the user discards the recording.
+    final parent = await recording(recordingId);
+    if (parent == null || parent.deleted) return;
     final t = nowMs();
     await db.into(db.transcripts).insertOnConflictUpdate(TranscriptsCompanion.insert(
       id: id,
@@ -178,8 +190,9 @@ class Repo {
       plainText: Value(plainText),
       createdAt: t,
       updatedAt: t,
+      dirty: const Value(true),
     ));
-  }
+  });
 
   Future<void> updateTranscript(String id, TranscriptsCompanion c) =>
       (db.update(db.transcripts)..where((t) => t.id.equals(id)))
