@@ -6,6 +6,8 @@ See the [project README](../README.md) for installation, recording, and optional
 
 Use Flutter 3.50.3 to match [CI](../.github/workflows/build.yml). The tests use in-memory and temporary SQLite databases, fake credentials, and simulated HTTP responses. They require no Gemini key or Firebase project.
 
+Linux test runners use the system SQLite library (`libsqlite3-dev` on Ubuntu). Release builds keep their platform defaults.
+
 ```sh
 flutter pub get
 flutter analyze

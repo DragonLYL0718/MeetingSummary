@@ -39,3 +39,10 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+
+# Linux runs the test suite. Avoid a release-asset download on every fresh CI runner.
+hooks:
+  user_defines:
+    sqlite3:
+      source:
+        linux: system
