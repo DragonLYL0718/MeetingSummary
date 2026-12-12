@@ -146,13 +146,30 @@ class RecordingSelectionState extends ConsumerState<RecordingSelection> {
     final c = context.c;
     final recs = (ref.watch(allRecordingsProvider).value ?? const []).where((r) => selected.contains(r.id)).toList();
     final total = recs.fold<int>(0, (a, r) => a + r.durationMs);
+    final desktop = context.isDesktop;
+    Future<void> move() async {
+      final target = await pickProject(context, ref, title: tr('Move {0} recordings to…', [selected.length]));
+      if (target == null) return;
+      await ref.read(repoProvider).moveRecordings(selected.toList(), target.id);
+      clear();
+    }
+
+    Future<void> delete() async {
+      if (!await confirm(context, tr('Delete {0} recordings?', [selected.length]), tr('Their transcripts and the audio on this device will be deleted.'))) return;
+      final repo = ref.read(repoProvider);
+      for (final id in selected.toList()) {
+        await repo.deleteRecording(id);
+      }
+      clear();
+    }
+
     return Stack(children: [
       Positioned.fill(child: widget.builder(this)),
       if (selected.isNotEmpty)
         Positioned(
           left: 0,
           right: 0,
-          bottom: context.isDesktop ? 24 : 96,
+          bottom: desktop ? 24 : 96,
           child: Center(
             child: Glass(
               radius: 999,
@@ -160,14 +177,19 @@ class RecordingSelectionState extends ConsumerState<RecordingSelection> {
               padding: const EdgeInsets.fromLTRB(8, 6, 6, 6),
               child: Row(mainAxisSize: MainAxisSize.min, children: [
                 IconButton(icon: Icon(Icons.close, size: 18, color: c.text2), onPressed: clear, tooltip: tr('Clear selection')),
-                Text(tr('{0} selected · {1} total', [selected.length, duration(total)]), style: TStyle.bodyStrong(context)),
+                Text(desktop ? tr('{0} selected · {1} total', [selected.length, duration(total)]) : tr('{0} selected', [selected.length]),
+                    style: TStyle.bodyStrong(context)),
                 const SizedBox(width: 14),
-                Btn(tr('Move to…'), icon: Icons.drive_file_move_outline, onPressed: () async {
-                  final target = await pickProject(context, ref, title: tr('Move {0} recordings to…', [selected.length]));
-                  if (target == null) return;
-                  await ref.read(repoProvider).moveRecordings(selected.toList(), target.id);
-                  clear();
-                }),
+                // Phones get icon buttons so the bar fits.
+                if (desktop) ...[
+                  Btn(tr('Move to…'), icon: Icons.drive_file_move_outline, onPressed: move),
+                  const SizedBox(width: 8),
+                  Btn(tr('Delete'), icon: Icons.delete_outline, kind: BtnKind.danger, onPressed: delete),
+                ] else ...[
+                  CircleIconBtn(Icons.drive_file_move_outline, size: 38, tooltip: tr('Move to…'), onPressed: move),
+                  const SizedBox(width: 6),
+                  CircleIconBtn(Icons.delete_outline, size: 38, tooltip: tr('Delete'), color: c.record, onPressed: delete),
+                ],
                 const SizedBox(width: 8),
                 Btn(tr('Summarize'), icon: Icons.auto_awesome, kind: BtnKind.primary, onPressed: () async {
                   final ids = recs.map((r) => r.id).toList();
