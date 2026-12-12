@@ -47,7 +47,7 @@ jobs:
       contents: write
     concurrency:
       group: publish-web
-      cancel-in-progress: true
+      cancel-in-progress: false
     steps:
       - uses: actions/download-artifact@v8
         with:
@@ -56,6 +56,9 @@ jobs:
       - name: Push to web-dist
         working-directory: site
         run: |
+          # Runs can finish out of order: only the build of the branch's current head is published.
+          head=$(git ls-remote "https://github.com/${{ github.repository }}.git" "${{ github.ref }}" | cut -f1)
+          if [ "$head" != "$GITHUB_SHA" ]; then echo "Skipped: $GITHUB_SHA is no longer the head"; exit 0; fi
           git init -q -b web-dist
           git add -A
           git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
