@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -8,7 +11,9 @@ import '../../l10n/l10n.dart';
 import '../../settings/settings.dart';
 import '../../state/sync.dart';
 import '../../state/ui_language.dart';
+import '../../sync/google_sign_in.dart';
 import '../common.dart';
+import '../device_login_dialogs.dart';
 import '../lang_picker.dart';
 import '../model_picker.dart';
 import '../theme.dart';
@@ -42,6 +47,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     if (s0.hasGemini && ref.read(availableModelsProvider) == null) {
       Future.microtask(() => ref.read(availableModelsProvider.notifier).load(s0.geminiKey.trim()));
     }
+    if (kIsWeb) preloadGoogle();
   }
 
   Future<void> _checkKey() async {
@@ -60,13 +66,62 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   Future<void> _signIn({required bool create}) async {
     setState(() => signingIn = true);
     try {
-      await _n.update((a) => a.copyWith(firebaseApiKey: fbKey.text.trim(), firebaseProjectId: fbProject.text.trim()));
+      await _saveFirebase();
       await ref.read(syncProvider.notifier).signIn(email.text, password.text, create: create);
       password.clear();
     } catch (e) {
       if (mounted) toast(context, '$e');
     }
     if (mounted) setState(() => signingIn = false);
+  }
+
+  Future<void> _saveFirebase() async {
+    await _n.update((a) => a.copyWith(firebaseApiKey: fbKey.text.trim(), firebaseProjectId: fbProject.text.trim()));
+    ref.read(syncProvider); // rebuild with the new Firebase settings
+  }
+
+  Future<void> _google() async {
+    await _saveFirebase();
+    if (!mounted) return;
+    final cancel = Completer<void>();
+    BuildContext? waiting;
+    // Native builds finish in the system browser; web opens the pop-up directly.
+    if (!kIsWeb) {
+      unawaited(showAppDialog(context, dismissible: false, (ctx) {
+        waiting = ctx;
+        return AlertDialog(
+          title: Text(tr('Continue in the browser'), style: TStyle.title(ctx)),
+          content: SizedBox(width: 380, child: Text(tr('Finish signing in with Google in the browser page that just opened, then come back here.'), style: TStyle.body(ctx))),
+          actions: [
+            Btn(tr('Cancel'), kind: BtnKind.ghost, onPressed: () {
+              cancel.complete();
+              Navigator.pop(ctx);
+            }),
+          ],
+        );
+      }).then((_) => waiting = null));
+    }
+    try {
+      await ref.read(syncProvider.notifier).signInWithGoogle(cancel: cancel.future);
+    } catch (e) {
+      if (mounted) toast(context, '$e');
+    }
+    final w = waiting;
+    if (w != null && w.mounted) Navigator.pop(w);
+  }
+
+  Future<void> _deviceSignIn() async {
+    await _saveFirebase();
+    if (!mounted || await showDeviceSignIn(context) != true || !mounted) return;
+    // The other device may have filled in the Firebase settings and the Gemini key.
+    final s = ref.read(settingsProvider);
+    fbKey.text = s.firebaseApiKey;
+    fbProject.text = s.firebaseProjectId;
+    if (key.text.trim().isEmpty && s.hasGemini) {
+      key.text = s.geminiKey;
+      unawaited(ref.read(availableModelsProvider.notifier).load(s.geminiKey.trim()));
+    }
+    setState(() {});
   }
 
   Widget _section(String title, List<Widget> children, {String? kicker}) => Padding(
@@ -262,7 +317,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         ]),
         _section(tr('Account and sync'), kicker: 'FIREBASE', [
           Text(
-            tr('Sync projects, transcripts, summaries and memory across devices with your own Firebase project (the free Spark plan is enough): create a project in the Firebase console, enable Email/Password in Authentication, create a Firestore database, and paste the rules from firebase/firestore.rules in the repository. The Web API key and project ID are under Project settings → General.'),
+            tr('Sync projects, transcripts, summaries and memory across devices with your own Firebase project (the free Spark plan is enough): create a project in the Firebase console, enable Email/Password (and Google, for one-click sign-in) in Authentication, create a Firestore database, and paste the rules from firebase/firestore.rules in the repository. The Web API key and project ID are under Project settings → General.'),
             style: TStyle.caption(context),
           ),
           const SizedBox(height: 14),
@@ -278,18 +333,27 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                   style: TStyle.body(context),
                 ),
               ),
+            ]),
+            const SizedBox(height: 12),
+            Wrap(spacing: 8, runSpacing: 8, children: [
               Btn(tr('Sync now'), busy: sync.syncing, onPressed: () => ref.read(syncProvider.notifier).syncNow()),
-              const SizedBox(width: 8),
+              Btn(tr('Add a device'), icon: Icons.qr_code_2, onPressed: () => showAddDevice(context)),
               Btn(tr('Sign out'), kind: BtnKind.ghost, onPressed: () => ref.read(syncProvider.notifier).signOut()),
             ]),
             if (sync.error != null) ...[const SizedBox(height: 10), Note(sync.error!, tone: Tone.red)],
           ] else ...[
             FieldRow(label: tr('Email'), child: TextField(controller: email, keyboardType: TextInputType.emailAddress)),
             FieldRow(label: tr('Password'), child: TextField(controller: password, obscureText: true)),
-            Row(children: [
+            Wrap(spacing: 8, runSpacing: 8, children: [
               Btn(tr('Sign in'), kind: BtnKind.primary, busy: signingIn, onPressed: () => _signIn(create: false)),
-              const SizedBox(width: 8),
               Btn(tr('Create account'), onPressed: signingIn ? null : () => _signIn(create: true)),
+            ]),
+            const SizedBox(height: 14),
+            Text(tr('Or sign in without a password'), style: TStyle.caption(context)),
+            const SizedBox(height: 8),
+            Wrap(spacing: 8, runSpacing: 8, children: [
+              Btn(tr('Sign in with Google'), icon: Icons.account_circle_outlined, onPressed: _google),
+              Btn(tr('Sign in with QR code'), icon: Icons.qr_code_scanner, onPressed: _deviceSignIn),
             ]),
           ],
           const SizedBox(height: 12),

@@ -71,6 +71,19 @@ class FirebaseAuthRest {
     return user!;
   }
 
+  /// Takes over a session obtained elsewhere (Google sign-in, another device) and checks it works.
+  Future<FirebaseUser> adopt(FirebaseUser u) async {
+    user = u;
+    _idToken = null;
+    try {
+      await idToken();
+    } catch (_) {
+      user = null;
+      rethrow;
+    }
+    return user!;
+  }
+
   /// Restores the session saved in the keychain, if any.
   Future<FirebaseUser?> restore() async {
     final raw = await SettingsStore.secure.read(key: 'firebase_session');

@@ -6,6 +6,7 @@ import '../l10n/l10n.dart';
 import '../settings/settings.dart';
 import '../sync/firebase_auth.dart';
 import '../sync/firestore_sync.dart';
+import '../sync/google_sign_in.dart';
 import 'services.dart';
 
 class SyncState {
@@ -49,6 +50,26 @@ class SyncController extends Notifier<SyncState> {
     final auth = _auth;
     if (auth == null) throw AuthException(tr('Enter the Firebase Web API key and project ID first'));
     final u = await auth.signIn(email.trim(), password, create: create);
+    state = SyncState(email: u.email);
+    _startLoop();
+    await syncNow();
+  }
+
+  /// The signed-in session, for handing to another device.
+  FirebaseAuthRest? get auth => state.signedIn ? _auth : null;
+
+  Future<void> signInWithGoogle({Future<void>? cancel}) async {
+    final s = ref.read(settingsProvider);
+    if (_auth == null) throw AuthException(tr('Enter the Firebase Web API key and project ID first'));
+    final u = await googleSignIn(apiKey: s.firebaseApiKey.trim(), projectId: s.firebaseProjectId.trim(), cancel: cancel);
+    if (u != null) await adopt(u);
+  }
+
+  /// Signs in with a session obtained elsewhere (Google, another device).
+  Future<void> adopt(FirebaseUser u) async {
+    final auth = _auth;
+    if (auth == null) throw AuthException(tr('Enter the Firebase Web API key and project ID first'));
+    await auth.adopt(u);
     state = SyncState(email: u.email);
     _startLoop();
     await syncNow();

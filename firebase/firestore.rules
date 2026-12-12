@@ -5,5 +5,46 @@ service cloud.firestore {
     match /users/{uid}/{document=**} {
       allow read, write: if request.auth != null && request.auth.uid == uid;
     }
+
+    // Short-lived handshakes for signing in a new device with a QR code (app/lib/sync/device_login.dart).
+    // The document ID is a random secret that only travels inside the QR code, documents cannot be
+    // listed, and the session inside is encrypted to the new device's key.
+    match /qrLogin/{sid} {
+      function live() {
+        return resource.data.exp > request.time;
+      }
+      function changes(keys) {
+        return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys);
+      }
+
+      allow get: if live();
+
+      allow create: if sid.size() >= 22
+        && request.resource.data.exp is timestamp
+        && request.resource.data.exp < request.time + duration.value(10, 'm')
+        && (
+          // A device that wants to sign in shows a code.
+          (request.resource.data.keys().hasOnly(['state', 'exp']) && request.resource.data.state == 'requested')
+          // A signed-in device shows a code.
+          || (request.auth != null && request.resource.data.keys().hasOnly(['state', 'exp', 'uid'])
+            && request.resource.data.state == 'offered' && request.resource.data.uid == request.auth.uid)
+        );
+
+      allow update: if live() && (
+        // The new device answers a signed-in device's code with its public key.
+        (resource.data.state == 'offered' && request.resource.data.state == 'claimed'
+          && changes(['state', 'pub', 'device'])
+          && request.resource.data.pub is string && request.resource.data.pub.size() < 64
+          && request.resource.data.device is string && request.resource.data.device.size() < 64)
+        // The signed-in device approves, with the encrypted session.
+        || (request.auth != null && request.resource.data.uid == request.auth.uid
+          && (resource.data.state == 'requested' || (resource.data.state == 'claimed' && resource.data.uid == request.auth.uid))
+          && request.resource.data.state == 'approved'
+          && changes(['state', 'uid', 'apub', 'box'])
+          && request.resource.data.box is string && request.resource.data.box.size() < 8192)
+      );
+
+      allow delete: if request.auth != null && resource.data.uid == request.auth.uid;
+    }
   }
 }
