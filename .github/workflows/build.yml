@@ -23,6 +23,7 @@ jobs:
           cache: true
       - run: flutter pub get
       - run: flutter analyze
+      - run: flutter test
 
   web:
     runs-on: ubuntu-latest
@@ -40,8 +41,8 @@ jobs:
 
   # Pushes the web build to the web-dist branch, which Vercel deploys to https://meeting.rayleigh-lin.top.
   publish-web:
-    needs: web
-    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/claude/flutter-app')
+    needs: [analyze, web]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: write
