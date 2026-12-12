@@ -121,8 +121,8 @@ class AppColors extends ThemeExtension<AppColors> {
   AppColors lerp(AppColors? other, double t) => t < 0.5 ? this : (other ?? this);
 }
 
-/// Height of the transparent macOS title bar (with its unified toolbar) that Flutter draws under.
-/// Clicks there move the window, so nothing interactive is placed in it.
+/// Space reserved for the macOS traffic lights. Keeping it in full screen
+/// avoids shifting controls when MainFlutterWindow hides its toolbar.
 double get macTitlebar => !kIsWeb && defaultTargetPlatform == TargetPlatform.macOS ? 52 : 0;
 
 /// Extra top padding for desktop pages so their first row clears the title bar.

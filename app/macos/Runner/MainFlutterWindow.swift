@@ -7,9 +7,8 @@ class MainFlutterWindow: NSWindow {
     let windowFrame = self.frame
     self.contentViewController = flutterViewController
     self.setFrame(windowFrame, display: true)
-    // Draw Flutter content under a transparent title bar. An empty unified toolbar makes the
-    // bar 52 pt tall, so the traffic lights sit inside the sidebar's top band, clear of its
-    // rounded corner. Flutter keeps that band free of controls (see macTitlebar in theme.dart).
+    // The empty toolbar positions the traffic lights inside the rounded sidebar.
+    // In full screen AppKit would draw it as an opaque strip over Flutter.
     self.titlebarAppearsTransparent = true
     self.titleVisibility = .hidden
     self.styleMask.insert(.fullSizeContentView)
@@ -18,10 +17,20 @@ class MainFlutterWindow: NSWindow {
     self.titlebarSeparatorStyle = .none
     self.minSize = NSSize(width: 420, height: 560)
 
+    for event in [NSWindow.didEnterFullScreenNotification, NSWindow.didExitFullScreenNotification] {
+      NotificationCenter.default.addObserver(
+        self, selector: #selector(updateToolbarVisibility(_:)), name: event, object: self)
+    }
+    updateToolbarVisibility()
+
     RegisterGeneratedPlugins(registry: flutterViewController)
     SystemAudio.register(with: flutterViewController.registrar(forPlugin: "SystemAudio"))
     AudioDecoder.register(with: flutterViewController.registrar(forPlugin: "AudioDecoder"))
 
     super.awakeFromNib()
+  }
+
+  @objc private func updateToolbarVisibility(_ notification: Notification? = nil) {
+    toolbar?.isVisible = !styleMask.contains(.fullScreen)
   }
 }
