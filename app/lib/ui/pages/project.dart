@@ -7,6 +7,7 @@ import '../../data/database.dart';
 import '../../l10n/l10n.dart';
 import '../../state/services.dart';
 import '../common.dart';
+import '../import_audio.dart';
 import '../shell.dart';
 import '../theme.dart';
 import '../widgets.dart';
@@ -46,6 +47,7 @@ class _ProjectPageState extends ConsumerState<ProjectPage> {
             subtitle: project.description.isEmpty ? null : project.description,
             actions: [
               Btn(tr('Project settings'), icon: Icons.tune_rounded, onPressed: () => openPage(context, ProjectSettingsPage(projectId: project.id))),
+              Btn(tr('Import audio file'), icon: Icons.upload_outlined, onPressed: () => importAudio(context, ref, projectId: project.id)),
               Btn(tr('Start recording'), icon: Icons.mic_none_rounded, kind: BtnKind.record,
                   onPressed: () => startRecording(context, ref, projectId: project.id)),
             ],
@@ -63,7 +65,7 @@ class _ProjectPageState extends ConsumerState<ProjectPage> {
           ]),
           const SizedBox(height: 16),
           if (tab == 'rec') ...[
-            if (recs.isEmpty) EmptyHint(tr('No recordings in this project yet. Tap "Start recording" at the top right.'), icon: Icons.mic_none_rounded),
+            if (recs.isEmpty) EmptyHint(tr('No recordings in this project yet. Tap "Start recording" or "Import audio file" at the top right.'), icon: Icons.mic_none_rounded),
             for (final r in recs)
               RecordingRow(
                 rec: r,

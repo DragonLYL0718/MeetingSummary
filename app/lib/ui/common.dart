@@ -133,9 +133,9 @@ class ProjectChoice {
 }
 
 Future<ProjectChoice?> pickProject(BuildContext context, WidgetRef ref, {String? title, String? current}) {
-  return showDialog<ProjectChoice>(
-    context: context,
-    builder: (ctx) {
+  return showAppDialog<ProjectChoice>(
+    context,
+    (ctx) {
       final projects = ref.read(projectsProvider).value ?? const [];
       final c = ctx.c;
       Widget item(String? id, String name, Color color) => ListTile(
@@ -180,9 +180,9 @@ Future<String?> createProjectDialog(BuildContext context, WidgetRef ref) async {
 
 Future<String?> promptText(BuildContext context, {required String title, String initial = '', String? hint, int lines = 1}) {
   final ctl = TextEditingController(text: initial);
-  return showDialog<String>(
-    context: context,
-    builder: (ctx) => AlertDialog(
+  return showAppDialog<String>(
+    context,
+    (ctx) => AlertDialog(
       title: Text(title, style: TStyle.title(ctx)),
       content: SizedBox(
         width: 380,
@@ -204,9 +204,9 @@ Future<String?> promptText(BuildContext context, {required String title, String 
 }
 
 Future<bool> confirm(BuildContext context, String title, String body, {String? ok}) async {
-  final r = await showDialog<bool>(
-    context: context,
-    builder: (ctx) => AlertDialog(
+  final r = await showAppDialog<bool>(
+    context,
+    (ctx) => AlertDialog(
       title: Text(title, style: TStyle.title(ctx)),
       content: Text(body, style: TStyle.body(ctx)),
       actions: [
@@ -246,7 +246,7 @@ class PageBody extends StatelessWidget {
   Widget build(BuildContext context) {
     final desktop = context.isDesktop;
     return ListView(
-      padding: EdgeInsets.fromLTRB(desktop ? 40 : 20, desktop ? 36 : 12, desktop ? 40 : 20, bottom),
+      padding: EdgeInsets.fromLTRB(desktop ? 40 : 20, desktop ? 36 + contentTopInset : 12, desktop ? 40 : 20, bottom),
       children: [
         Align(
           alignment: Alignment.topLeft,
@@ -365,24 +365,25 @@ class PickerChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.c;
-    return PopupMenuButton<String>(
-      tooltip: '',
-      onSelected: onSelected,
-      itemBuilder: (_) => [for (final (v, l) in items) PopupMenuItem(value: v, enabled: !disabled.contains(v), child: Text(l))],
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-        decoration: BoxDecoration(
-          color: highlight ? c.brand : c.glassStrong,
-          borderRadius: BorderRadius.circular(999),
-          border: Border.all(color: highlight ? Colors.transparent : c.glassEdge),
+    // The menu button's hover ink is clipped by this Material, so it follows the capsule.
+    return Material(
+      color: highlight ? c.brand : c.glassStrong,
+      shape: StadiumBorder(side: BorderSide(color: highlight ? Colors.transparent : c.glassEdge)),
+      clipBehavior: Clip.antiAlias,
+      child: PopupMenuButton<String>(
+        tooltip: '',
+        onSelected: onSelected,
+        itemBuilder: (_) => [for (final (v, l) in items) PopupMenuItem(value: v, enabled: !disabled.contains(v), child: Text(l))],
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Icon(icon, size: 15, color: highlight ? c.onBrand : c.text2),
+            const SizedBox(width: 6),
+            Text(label, style: TextStyle(fontSize: 13, color: highlight ? c.onBrand : c.text1)),
+            const SizedBox(width: 4),
+            Icon(Icons.expand_more, size: 16, color: highlight ? c.onBrand : c.text3),
+          ]),
         ),
-        child: Row(mainAxisSize: MainAxisSize.min, children: [
-          Icon(icon, size: 15, color: highlight ? c.onBrand : c.text2),
-          const SizedBox(width: 6),
-          Text(label, style: TextStyle(fontSize: 13, color: highlight ? c.onBrand : c.text1)),
-          const SizedBox(width: 4),
-          Icon(Icons.expand_more, size: 16, color: highlight ? c.onBrand : c.text3),
-        ]),
       ),
     );
   }

@@ -6,6 +6,7 @@
 
 #include <memory>
 
+#include "audio_decoder.h"
 #include "system_audio.h"
 #include "win32_window.h"
 
@@ -32,6 +33,9 @@ class FlutterWindow : public Win32Window {
 
   // System audio capture for recording the other side of a call.
   std::unique_ptr<SystemAudio> system_audio_;
+
+  // Converts imported audio files.
+  std::unique_ptr<AudioDecoder> audio_decoder_;
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_

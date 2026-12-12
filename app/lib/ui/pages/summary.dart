@@ -21,15 +21,17 @@ import 'recording_detail.dart';
 Future<String?> showSummarySheet(BuildContext context, {required String? projectId, required List<String> recordingIds}) {
   final body = _SummarySheet(projectId: projectId, recordingIds: recordingIds);
   if (context.isDesktop) {
-    return showDialog<String>(
-      context: context,
-      builder: (_) => Dialog(
+    return showAppDialog<String>(
+      context,
+      (_) => Dialog(
         backgroundColor: Colors.transparent,
+        elevation: 0,
+        shape: const RoundedRectangleBorder(),
         alignment: Alignment.centerRight,
         insetPadding: const EdgeInsets.all(12),
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 560, maxHeight: 860),
-          child: Glass(radius: 26, strong: true, child: body),
+          child: DialogPanel(child: body),
         ),
       ),
     );
@@ -40,7 +42,7 @@ Future<String?> showSummarySheet(BuildContext context, {required String? project
     backgroundColor: Colors.transparent,
     builder: (ctx) => ConstrainedBox(
       constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(ctx).height * 0.9),
-      child: Glass(radius: 28, strong: true, child: SafeArea(top: false, child: body)),
+      child: DialogPanel(radius: 28, child: SafeArea(top: false, child: body)),
     ),
   );
 }
@@ -187,9 +189,9 @@ class _SummarySheetState extends ConsumerState<_SummarySheet> {
   }
 }
 
-Future<void> showPromptDialog(BuildContext context, String prompt) => showDialog<void>(
-  context: context,
-  builder: (ctx) => AlertDialog(
+Future<void> showPromptDialog(BuildContext context, String prompt) => showAppDialog<void>(
+  context,
+  (ctx) => AlertDialog(
     title: Text(tr('Prompt sent to the model'), style: TStyle.title(ctx)),
     content: SizedBox(
       width: 640,

@@ -2,13 +2,17 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:drift/drift.dart' show Value;
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:file_selector/file_selector.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path/path.dart' as p;
 
 import '../ai/gemini_client.dart';
 import '../ai/refiner.dart';
 import '../ai/summarizer.dart';
+import '../audio/audio_import.dart';
 import '../audio/audio_store.dart';
+import '../audio/wav.dart';
 import '../core/lang.dart';
 import '../core/memory.dart';
 import '../core/models.dart';
@@ -81,6 +85,54 @@ class Jobs {
       final fresh = await _repo.recording(recordingId);
       if (fresh?.refineStatus == 'done') await _repo.deleteAudio(fresh);
     }
+  }
+
+  /// Converts an audio or video file into a recording of [projectId] (null: unfiled) and transcribes it.
+  /// The user's file is left untouched; the app keeps its own 16 kHz copy for refining.
+  Future<String> importAudio(XFile file, {String? projectId}) async {
+    final audio = ref.read(audioStoreProvider);
+    final id = newId();
+    final sink = await audio.create(id);
+    final int bytes;
+    try {
+      bytes = await decodeInto(file, sink);
+    } finally {
+      await sink.close();
+    }
+    final durationMs = bytes ~/ bytesPerMs;
+    if (durationMs < 500) {
+      await audio.delete(sink.ref);
+      throw StateError(tr('No audio found in this file'));
+    }
+    final now = DateTime.now().millisecondsSinceEpoch;
+    var endedAt = now;
+    try {
+      endedAt = (await file.lastModified()).millisecondsSinceEpoch;
+    } catch (_) {}
+    final name = p.basenameWithoutExtension(file.name);
+    await _repo.insertRecording(RecordingsCompanion.insert(
+      id: id,
+      projectId: Value(projectId),
+      title: name.isEmpty ? tr('Imported recording') : name,
+      startedAt: endedAt - durationMs,
+      endedAt: Value(endedAt),
+      durationMs: Value(durationMs),
+      device: Value(kIsWeb ? 'web' : defaultTargetPlatform.name),
+      audioPath: Value(sink.ref),
+      createdAt: now,
+      updatedAt: now,
+    ));
+    unawaited(_afterImport(id).catchError((_) {}));
+    return id;
+  }
+
+  /// An imported file has no live transcript, so it is always transcribed before the audio policy applies.
+  Future<void> _afterImport(String recordingId) async {
+    if (!_settings.hasGemini) return;
+    await refine(recordingId);
+    final rec = await _repo.recording(recordingId);
+    final project = rec?.projectId == null ? null : await _repo.project(rec!.projectId!);
+    if (policyFor(project) != AudioPolicy.keep && rec?.refineStatus == 'done') await _repo.deleteAudio(rec);
   }
 
   Future<void> refine(String recordingId) async {

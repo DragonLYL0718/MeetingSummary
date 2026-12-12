@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -100,13 +99,34 @@ class _DesktopShell extends ConsumerWidget {
           const Padding(padding: EdgeInsets.fromLTRB(8, 8, 0, 8), child: SizedBox(width: 264, child: Sidebar())),
           Expanded(
             child: ClipRect(
-              child: Navigator(
-                key: contentNavKey,
-                onGenerateRoute: (_) => PageRouteBuilder(
-                  pageBuilder: (_, _, _) => pageFor(section.kind == SectionKind.projects ? const Section(SectionKind.home) : section),
-                  transitionDuration: Duration.zero,
+              child: Stack(children: [
+                Navigator(
+                  key: contentNavKey,
+                  onGenerateRoute: (_) => PageRouteBuilder(
+                    pageBuilder: (_, _, _) => pageFor(section.kind == SectionKind.projects ? const Section(SectionKind.home) : section),
+                    transitionDuration: Duration.zero,
+                  ),
                 ),
-              ),
+                // Content scrolling up under the title bar fades out instead of meeting a hard edge.
+                if (macTitlebar > 0)
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    top: 0,
+                    height: macTitlebar,
+                    child: IgnorePointer(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [context.c.page, context.c.page.withValues(alpha: 0)],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ]),
             ),
           ),
         ]),
@@ -175,7 +195,8 @@ class Sidebar extends ConsumerWidget {
 
     return Glass(
       radius: 22,
-      padding: EdgeInsets.fromLTRB(14, !kIsWeb && defaultTargetPlatform == TargetPlatform.macOS ? 36 : 16, 14, 14),
+      // On macOS the traffic lights sit in the top band of the sidebar.
+      padding: EdgeInsets.fromLTRB(14, macTitlebar > 0 ? macTitlebar - 8 + 4 : 16, 14, 14),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(children: [
           Container(

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
 import 'package:material_ui/material_ui.dart';
 
 /// Design tokens mirrored from the Figma "Color" variables (Light / Dark modes).
@@ -31,6 +32,9 @@ class AppColors extends ThemeExtension<AppColors> {
     required this.glassHighlight,
     required this.glassEdge,
     required this.shadow,
+    required this.dialog,
+    required this.scrim,
+    required this.hover,
   });
 
   final Color page, canvas, subtle, selected, inverse, border, borderStrong;
@@ -38,6 +42,7 @@ class AppColors extends ThemeExtension<AppColors> {
   final Color record, recordSoft, amber, amberSoft, green, greenSoft, blueSoft;
   final Color projectBlue, violet;
   final Color glassFill, glassStrong, glassHighlight, glassEdge, shadow;
+  final Color dialog, scrim, hover;
 
   static const light = AppColors(
     page: Color(0xFFF3F7F9),
@@ -67,6 +72,9 @@ class AppColors extends ThemeExtension<AppColors> {
     glassHighlight: Color(0xF2FFFFFF),
     glassEdge: Color(0x1A13242E),
     shadow: Color(0x1413242E),
+    dialog: Color(0xF5FFFFFF),
+    scrim: Color(0x2413242E),
+    hover: Color(0x0D13242E),
   );
 
   static const dark = AppColors(
@@ -97,6 +105,9 @@ class AppColors extends ThemeExtension<AppColors> {
     glassHighlight: Color(0x29FFFFFF),
     glassEdge: Color(0x73000000),
     shadow: Color(0x59000000),
+    dialog: Color(0xF2182832),
+    scrim: Color(0x80000000),
+    hover: Color(0x12FFFFFF),
   );
 
   /// Project colour palette, indexed by Projects.color.
@@ -109,6 +120,13 @@ class AppColors extends ThemeExtension<AppColors> {
   @override
   AppColors lerp(AppColors? other, double t) => t < 0.5 ? this : (other ?? this);
 }
+
+/// Height of the transparent macOS title bar (with its unified toolbar) that Flutter draws under.
+/// Clicks there move the window, so nothing interactive is placed in it.
+double get macTitlebar => !kIsWeb && defaultTargetPlatform == TargetPlatform.macOS ? 52 : 0;
+
+/// Extra top padding for desktop pages so their first row clears the title bar.
+double get contentTopInset => macTitlebar > 0 ? macTitlebar - 24 : 0;
 
 extension Tokens on BuildContext {
   AppColors get c => Theme.of(this).extension<AppColors>()!;
@@ -165,7 +183,9 @@ ThemeData buildTheme(Brightness b) {
     fontFamilyFallback: sansFallback,
     extensions: [c],
     splashFactory: NoSplash.splashFactory,
-    hoverColor: c.subtle,
+    hoverColor: c.hover,
+    highlightColor: c.hover,
+    focusColor: c.hover,
     dividerColor: c.border,
     dividerTheme: DividerThemeData(color: c.border, space: 1, thickness: 1),
     textSelectionTheme: TextSelectionThemeData(cursorColor: c.brand, selectionColor: c.accent.withValues(alpha: 0.25)),
@@ -192,8 +212,13 @@ ThemeData buildTheme(Brightness b) {
     ),
     dialogTheme: DialogThemeData(
       backgroundColor: c.canvas,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(26)),
+      surfaceTintColor: Colors.transparent,
+      barrierColor: c.scrim,
+      elevation: 20,
+      shadowColor: c.shadow.withValues(alpha: (c.shadow.a * 3).clamp(0, 1)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(26), side: BorderSide(color: c.glassEdge)),
     ),
+    bottomSheetTheme: BottomSheetThemeData(modalBarrierColor: c.scrim),
     popupMenuTheme: PopupMenuThemeData(
       color: c.canvas,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: c.border)),

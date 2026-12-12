@@ -26,6 +26,7 @@ bool FlutterWindow::OnCreate() {
   }
   RegisterPlugins(flutter_controller_->engine());
   system_audio_ = std::make_unique<SystemAudio>(flutter_controller_->engine()->messenger(), GetHandle());
+  audio_decoder_ = std::make_unique<AudioDecoder>(flutter_controller_->engine()->messenger(), GetHandle());
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
@@ -42,6 +43,7 @@ bool FlutterWindow::OnCreate() {
 
 void FlutterWindow::OnDestroy() {
   system_audio_ = nullptr;
+  audio_decoder_ = nullptr;
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
   }
@@ -66,6 +68,9 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   switch (message) {
     case SystemAudio::kMessage:
       if (system_audio_) system_audio_->Flush();
+      return 0;
+    case AudioDecoder::kMessage:
+      if (audio_decoder_) AudioDecoder::Finish(lparam);
       return 0;
     case WM_FONTCHANGE:
       flutter_controller_->engine()->ReloadSystemFonts();

@@ -80,7 +80,7 @@ class _LivePageState extends ConsumerState<LivePage> {
         Positioned.fill(
           child: CustomScrollView(controller: scroll, slivers: [
             SliverPadding(
-              padding: EdgeInsets.fromLTRB(context.isDesktop ? 40 : 16, context.isDesktop ? 24 : 8, context.isDesktop ? 40 : 16, 0),
+              padding: EdgeInsets.fromLTRB(context.isDesktop ? 40 : 16, context.isDesktop ? 28 + contentTopInset : 8, context.isDesktop ? 40 : 16, 0),
               sliver: SliverToBoxAdapter(
                 child: Column(children: [
                   Row(children: [
@@ -248,12 +248,14 @@ class _Control extends StatelessWidget {
 Future<bool?> showSaveSheet(BuildContext context, WidgetRef ref, {required String recordingId, String? defaultProjectId}) {
   final body = _SaveSheet(recordingId: recordingId, defaultProjectId: defaultProjectId);
   if (context.isDesktop) {
-    return showDialog<bool>(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => Dialog(
+    return showAppDialog<bool>(
+      context,
+      dismissible: false,
+      (_) => Dialog(
         backgroundColor: Colors.transparent,
-        child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 460), child: Glass(radius: 26, strong: true, child: body)),
+        elevation: 0,
+        shape: const RoundedRectangleBorder(),
+        child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 460), child: DialogPanel(child: body)),
       ),
     );
   }
@@ -264,7 +266,7 @@ Future<bool?> showSaveSheet(BuildContext context, WidgetRef ref, {required Strin
     backgroundColor: Colors.transparent,
     builder: (ctx) => Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
-      child: Glass(radius: 28, strong: true, child: SafeArea(top: false, child: body)),
+      child: DialogPanel(radius: 28, child: SafeArea(top: false, child: body)),
     ),
   );
 }

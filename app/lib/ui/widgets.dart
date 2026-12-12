@@ -12,18 +12,24 @@ class Kicker extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.c;
-    return Row(mainAxisSize: MainAxisSize.min, children: [
-      Container(width: 24, height: 1, color: c.accent),
-      const SizedBox(width: 8),
-      Text(
-        text.toUpperCase(),
-        style: TStyle.mono(context, size: 11, color: c.brand).copyWith(letterSpacing: 1.5, fontWeight: FontWeight.w500),
-      ),
-    ]);
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(width: 24, height: 1, color: c.accent),
+        const SizedBox(width: 8),
+        Text(
+          text.toUpperCase(),
+          style: TStyle.mono(context, size: 11, color: c.brand).copyWith(letterSpacing: 1.5, fontWeight: FontWeight.w500),
+        ),
+      ],
+    );
   }
 }
 
-/// Liquid-glass surface: blurred backdrop, translucent fill, dark edge, bright top highlight.
+/// Liquid-glass surface: blurred backdrop, translucent fill, hairline edge and a bright top rim.
+///
+/// The drop shadow is painted outside the shape only, after the glass, so the
+/// backdrop blur never picks it up as a grey band inside the surface.
 class Glass extends StatelessWidget {
   const Glass({
     super.key,
@@ -33,6 +39,7 @@ class Glass extends StatelessWidget {
     this.strong = false,
     this.blur = 24,
     this.shadow = true,
+    this.color,
   });
 
   final Widget child;
@@ -41,35 +48,121 @@ class Glass extends StatelessWidget {
   final bool strong;
   final double blur;
   final bool shadow;
+  final Color? color;
 
   @override
   Widget build(BuildContext context) {
     final c = context.c;
     final r = BorderRadius.circular(radius);
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: r,
-        boxShadow: shadow ? [BoxShadow(color: c.shadow, blurRadius: 30, offset: const Offset(0, 10))] : null,
-      ),
-      child: ClipRRect(
-        borderRadius: r,
-        child: BackdropFilter(
-          filter: ui.ImageFilter.blur(sigmaX: blur, sigmaY: blur),
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: strong ? c.glassStrong : c.glassFill,
-              borderRadius: r,
-              border: Border.all(color: c.glassEdge),
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: const Alignment(0, -0.6),
-                colors: [c.glassHighlight.withValues(alpha: c.glassHighlight.a * 0.35), Colors.transparent],
-              ),
-            ),
+    final body = ClipRRect(
+      borderRadius: r,
+      child: BackdropFilter(
+        filter: ui.ImageFilter.blur(sigmaX: blur, sigmaY: blur),
+        child: CustomPaint(
+          foregroundPainter: _RimPainter(r, c.glassEdge, c.glassHighlight),
+          child: ColoredBox(
+            color: color ?? (strong ? c.glassStrong : c.glassFill),
             child: Padding(padding: padding, child: child),
           ),
         ),
       ),
+    );
+    if (!shadow) return body;
+    return CustomPaint(foregroundPainter: OuterShadowPainter(r, glassShadows(c)), child: body);
+  }
+}
+
+List<BoxShadow> glassShadows(AppColors c, {bool lifted = false}) => [
+  BoxShadow(color: c.shadow, blurRadius: 3, offset: const Offset(0, 1)),
+  BoxShadow(color: c.shadow, blurRadius: lifted ? 60 : 28, offset: Offset(0, lifted ? 24 : 8)),
+];
+
+/// Hairline edge plus a light rim that fades out down the top of the shape.
+class _RimPainter extends CustomPainter {
+  _RimPainter(this.radius, this.edge, this.highlight);
+  final BorderRadius radius;
+  final Color edge, highlight;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rr = radius.toRRect(Offset.zero & size).deflate(0.5);
+    canvas.drawRRect(
+      rr,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1
+        ..color = edge,
+    );
+    final fade = (size.height < 60 ? size.height : 60) / size.height;
+    canvas.drawRRect(
+      rr.deflate(0.5),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1
+        // Fade to the same colour at zero alpha: fading to transparent black would turn grey midway.
+        ..shader = ui.Gradient.linear(Offset.zero, Offset(0, size.height), [highlight, highlight.withValues(alpha: 0)], [0, fade]),
+    );
+  }
+
+  @override
+  bool shouldRepaint(_RimPainter old) => old.edge != edge || old.highlight != highlight || old.radius != radius;
+}
+
+/// Paints [shadows] around a rounded rectangle but never inside it.
+class OuterShadowPainter extends CustomPainter {
+  OuterShadowPainter(this.radius, this.shadows);
+  final BorderRadius radius;
+  final List<BoxShadow> shadows;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+    final rr = radius.toRRect(rect);
+    canvas.save();
+    canvas.clipPath(
+      Path()
+        ..fillType = PathFillType.evenOdd
+        ..addRect(rect.inflate(120))
+        ..addRRect(rr),
+    );
+    for (final s in shadows) {
+      canvas.drawRRect(rr.shift(s.offset).inflate(s.spreadRadius), s.toPaint());
+    }
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(OuterShadowPainter old) => old.radius != radius || old.shadows != shadows;
+}
+
+/// Opens a dialog over a lightly tinted, blurred page so the dialog itself stays bright.
+Future<T?> showAppDialog<T>(BuildContext context, WidgetBuilder builder, {bool dismissible = true}) => showDialog<T>(
+  context: context,
+  barrierDismissible: dismissible,
+  builder: (ctx) => Stack(
+    fit: StackFit.expand,
+    children: [
+      IgnorePointer(
+        child: BackdropFilter(filter: ui.ImageFilter.blur(sigmaX: 8, sigmaY: 8), child: const SizedBox.expand()),
+      ),
+      builder(ctx),
+    ],
+  ),
+);
+
+/// Bright glass panel for custom dialogs and sheets.
+class DialogPanel extends StatelessWidget {
+  const DialogPanel({super.key, required this.child, this.radius = 26});
+  final Widget child;
+  final double radius;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    final r = BorderRadius.circular(radius);
+    return CustomPaint(
+      foregroundPainter: OuterShadowPainter(r, glassShadows(c, lifted: true)),
+      child: Glass(radius: radius, shadow: false, blur: 30, color: c.dialog, child: child),
     );
   }
 }
@@ -87,16 +180,21 @@ class Ambient extends StatelessWidget {
       child: Container(
         width: size,
         height: size,
-        decoration: BoxDecoration(shape: BoxShape.circle, color: col.withValues(alpha: opacity)),
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: col.withValues(alpha: opacity),
+        ),
       ),
     );
     return ColoredBox(
       color: c.page,
-      child: Stack(children: [
-        Positioned(left: -140, top: -120, child: IgnorePointer(child: blob(c.accent, 420, 0.16))),
-        Positioned(left: -140, bottom: -160, child: IgnorePointer(child: blob(c.violet, 380, 0.12))),
-        Positioned.fill(child: child),
-      ]),
+      child: Stack(
+        children: [
+          Positioned(left: -140, top: -120, child: IgnorePointer(child: blob(c.accent, 420, 0.16))),
+          Positioned(left: -140, bottom: -160, child: IgnorePointer(child: blob(c.violet, 380, 0.12))),
+          Positioned.fill(child: child),
+        ],
+      ),
     );
   }
 }
@@ -176,14 +274,20 @@ class Btn extends StatelessWidget {
             onTap: disabled ? null : onPressed,
             child: Padding(
               padding: EdgeInsets.symmetric(horizontal: dense ? 12 : 16, vertical: dense ? 6 : 9),
-              child: Row(mainAxisSize: MainAxisSize.min, children: [
-                if (busy)
-                  SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: fg))
-                else if (icon != null)
-                  Icon(icon, size: 17, color: fg),
-                if (busy || icon != null) const SizedBox(width: 6),
-                Text(label, style: TextStyle(color: fg, fontSize: 14, fontWeight: FontWeight.w600, height: 1.2)),
-              ]),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (busy)
+                    SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: fg))
+                  else if (icon != null)
+                    Icon(icon, size: 17, color: fg),
+                  if (busy || icon != null) const SizedBox(width: 6),
+                  Text(
+                    label,
+                    style: TextStyle(color: fg, fontSize: 14, fontWeight: FontWeight.w600, height: 1.2),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -207,10 +311,17 @@ class CircleIconBtn extends StatelessWidget {
       strong: true,
       shadow: false,
       blur: 12,
-      child: InkWell(
-        customBorder: const CircleBorder(),
-        onTap: onPressed,
-        child: SizedBox(width: size, height: size, child: Icon(icon, size: size * 0.48, color: color ?? context.c.text1)),
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          customBorder: const CircleBorder(),
+          onTap: onPressed,
+          child: SizedBox(
+            width: size,
+            height: size,
+            child: Icon(icon, size: size * 0.48, color: color ?? context.c.text1),
+          ),
+        ),
       ),
     );
     return tooltip == null ? w : Tooltip(message: tooltip!, child: w);
@@ -242,10 +353,16 @@ class Tag extends StatelessWidget {
         borderRadius: BorderRadius.circular(999),
         border: tone == Tone.neutral ? Border.all(color: c.border) : null,
       ),
-      child: Row(mainAxisSize: MainAxisSize.min, children: [
-        if (icon != null) ...[Icon(icon, size: 12, color: fg), const SizedBox(width: 4)],
-        Text(text, style: TextStyle(fontSize: 12, height: 18 / 12, color: fg, fontWeight: FontWeight.w500)),
-      ]),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (icon != null) ...[Icon(icon, size: 12, color: fg), const SizedBox(width: 4)],
+          Text(
+            text,
+            style: TextStyle(fontSize: 12, height: 18 / 12, color: fg, fontWeight: FontWeight.w500),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -276,33 +393,45 @@ class Segmented<T> extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.c;
-    return Glass(
-      radius: 999,
-      strong: true,
-      shadow: false,
-      blur: 12,
-      padding: const EdgeInsets.all(3),
-      child: Row(mainAxisSize: MainAxisSize.min, children: [
-        for (final (v, label) in options)
-          GestureDetector(
-            onTap: () => onChanged(v),
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 160),
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-              decoration: BoxDecoration(
-                color: v == value ? c.canvas : Colors.transparent,
-                borderRadius: BorderRadius.circular(999),
-                boxShadow: v == value ? [BoxShadow(color: c.shadow, blurRadius: 6, offset: const Offset(0, 1))] : null,
-              ),
-              child: Text(label,
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: v == value ? FontWeight.w600 : FontWeight.w400,
-                    color: v == value ? c.text1 : c.text2,
-                  )),
-            ),
+    // Hug the options even when the parent stretches its children.
+    return Align(
+      alignment: AlignmentDirectional.centerStart,
+      widthFactor: 1,
+      heightFactor: 1,
+      child: Material(
+        color: c.subtle,
+        shape: const StadiumBorder(),
+        child: Padding(
+          padding: const EdgeInsets.all(3),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final (v, label) in options)
+                InkWell(
+                  customBorder: const StadiumBorder(),
+                  onTap: () => onChanged(v),
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 160),
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: v == value ? c.canvas : Colors.transparent,
+                      borderRadius: BorderRadius.circular(999),
+                      boxShadow: v == value ? [BoxShadow(color: c.shadow, blurRadius: 6, offset: const Offset(0, 1))] : null,
+                    ),
+                    child: Text(
+                      label,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: v == value ? FontWeight.w600 : FontWeight.w400,
+                        color: v == value ? c.text1 : c.text2,
+                      ),
+                    ),
+                  ),
+                ),
+            ],
           ),
-      ]),
+        ),
+      ),
     );
   }
 }
@@ -316,12 +445,14 @@ class SectionHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.only(bottom: 10),
-    child: Row(children: [
-      Text(title, style: TStyle.heading(context)),
-      if (count != null) ...[const SizedBox(width: 6), Text('$count', style: TStyle.caption(context))],
-      const Spacer(),
-      ?trailing,
-    ]),
+    child: Row(
+      children: [
+        Text(title, style: TStyle.heading(context)),
+        if (count != null) ...[const SizedBox(width: 6), Text('$count', style: TStyle.caption(context))],
+        const Spacer(),
+        ?trailing,
+      ],
+    ),
   );
 }
 
@@ -330,8 +461,11 @@ class Dot extends StatelessWidget {
   final Color color;
   final double size;
   @override
-  Widget build(BuildContext context) =>
-      Container(width: size, height: size, decoration: BoxDecoration(color: color, shape: BoxShape.circle));
+  Widget build(BuildContext context) => Container(
+    width: size,
+    height: size,
+    decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+  );
 }
 
 class EmptyHint extends StatelessWidget {
@@ -342,11 +476,13 @@ class EmptyHint extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.symmetric(vertical: 32),
-    child: Column(children: [
-      Icon(icon, size: 28, color: context.c.text3),
-      const SizedBox(height: 8),
-      Text(text, textAlign: TextAlign.center, style: TStyle.caption(context)),
-    ]),
+    child: Column(
+      children: [
+        Icon(icon, size: 28, color: context.c.text3),
+        const SizedBox(height: 8),
+        Text(text, textAlign: TextAlign.center, style: TStyle.caption(context)),
+      ],
+    ),
   );
 }
 
@@ -362,22 +498,27 @@ class Waveform extends StatelessWidget {
     final c = context.c;
     return SizedBox(
       height: height,
-      child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-        for (var i = 0; i < 48; i++)
-          Builder(builder: (_) {
-            final idx = levels.length - 48 + i;
-            final v = idx >= 0 ? levels[idx] : 0.05;
-            return Container(
-              width: 3,
-              margin: const EdgeInsets.symmetric(horizontal: 1.5),
-              height: (height * (0.12 + 0.88 * v)).clamp(3, height),
-              decoration: BoxDecoration(
-                color: (active ? c.record : c.text3).withValues(alpha: idx >= 0 ? 0.9 : 0.25),
-                borderRadius: BorderRadius.circular(2),
-              ),
-            );
-          }),
-      ]),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          for (var i = 0; i < 48; i++)
+            Builder(
+              builder: (_) {
+                final idx = levels.length - 48 + i;
+                final v = idx >= 0 ? levels[idx] : 0.05;
+                return Container(
+                  width: 3,
+                  margin: const EdgeInsets.symmetric(horizontal: 1.5),
+                  height: (height * (0.12 + 0.88 * v)).clamp(3, height),
+                  decoration: BoxDecoration(
+                    color: (active ? c.record : c.text3).withValues(alpha: idx >= 0 ? 0.9 : 0.25),
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                );
+              },
+            ),
+        ],
+      ),
     );
   }
 }
@@ -430,12 +571,15 @@ class FieldRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.only(bottom: 16),
-    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text(label, style: TStyle.bodyStrong(context)),
-      const SizedBox(height: 6),
-      child,
-      if (hint != null) ...[const SizedBox(height: 6), Text(hint!, style: TStyle.caption(context))],
-    ]),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(label, style: TStyle.bodyStrong(context)),
+        const SizedBox(height: 6),
+        child,
+        if (hint != null) ...[const SizedBox(height: 6), Text(hint!, style: TStyle.caption(context))],
+      ],
+    ),
   );
 }
 
@@ -458,11 +602,16 @@ class Note extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(12)),
-      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Icon(icon, size: 16, color: fg),
-        const SizedBox(width: 8),
-        Expanded(child: Text(text, style: TStyle.caption(context).copyWith(color: c.text1))),
-      ]),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, size: 16, color: fg),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(text, style: TStyle.caption(context).copyWith(color: c.text1)),
+          ),
+        ],
+      ),
     );
   }
 }

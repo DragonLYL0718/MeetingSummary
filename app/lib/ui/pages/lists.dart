@@ -7,6 +7,7 @@ import '../../data/database.dart';
 import '../../l10n/l10n.dart';
 import '../../state/services.dart';
 import '../common.dart';
+import '../import_audio.dart';
 import '../shell.dart';
 import '../theme.dart';
 import '../widgets.dart';
@@ -30,6 +31,7 @@ class ProjectsPage extends ConsumerWidget {
           kicker: kickerDate(DateTime.now()),
           title: tr('Projects'),
           actions: [
+            CircleIconBtn(Icons.upload_outlined, tooltip: tr('Import audio file'), onPressed: () => importAudio(context, ref)),
             CircleIconBtn(Icons.search, tooltip: tr('Search'), onPressed: () => openPage(context, const SearchPage(query: '', standalone: true))),
             CircleIconBtn(Icons.add, tooltip: tr('New project'), onPressed: () async {
               final id = await createProjectDialog(context, ref);
@@ -101,6 +103,7 @@ class UnfiledPage extends ConsumerWidget {
             kicker: 'INBOX',
             title: tr('Unfiled'),
             subtitle: tr('Recordings started from Home without a project land here. Select them to move into a project or summarize directly.'),
+            actions: [Btn(tr('Import audio file'), icon: Icons.upload_outlined, onPressed: () => importAudio(context, ref))],
           ),
           if (recs.isEmpty) EmptyHint(tr('All sorted')),
           for (final r in recs)

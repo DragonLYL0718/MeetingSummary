@@ -10,6 +10,7 @@ import '../../l10n/l10n.dart';
 import '../../settings/settings.dart';
 import '../../state/services.dart';
 import '../common.dart';
+import '../import_audio.dart';
 import '../lang_picker.dart';
 import '../shell.dart';
 import '../theme.dart';
@@ -75,7 +76,9 @@ class HomePage extends ConsumerWidget {
 
     return PageFrame(
       child: PageBody(children: [
-        PageHeader(kicker: kickerDate(DateTime.now()), title: tr('Home')),
+        PageHeader(kicker: kickerDate(DateTime.now()), title: tr('Home'), actions: [
+          Btn(tr('Import audio file'), icon: Icons.upload_outlined, onPressed: () => importAudio(context, ref)),
+        ]),
         const NewRecordingCard(),
         const SizedBox(height: 28),
         LayoutBuilder(

@@ -38,9 +38,9 @@ Future<List<Lang>?> askLanguages(BuildContext context, WidgetRef ref, {required 
   var found = <Lang>[];
   String? error;
   var busy = false;
-  return showDialog<List<Lang>>(
-    context: context,
-    builder: (ctx) => StatefulBuilder(builder: (ctx, setState) {
+  return showAppDialog<List<Lang>>(
+    context,
+    (ctx) => StatefulBuilder(builder: (ctx, setState) {
       final client = ref.read(geminiProvider);
       Future<void> resolve() async {
         if (ctl.text.trim().isEmpty || client == null) return;

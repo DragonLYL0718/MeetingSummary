@@ -82,7 +82,7 @@ class _RecordingDetailPageState extends ConsumerState<RecordingDetailPage> {
           ].join(' · '),
           actions: [
             Btn(
-              rec.refineStatus == 'done' ? tr('Refine again') : tr('Refine transcript'),
+              transcripts.isEmpty ? tr('Transcribe') : (rec.refineStatus == 'done' ? tr('Refine again') : tr('Refine transcript')),
               icon: Icons.auto_fix_high,
               busy: refining,
               onPressed: hasAudio ? _refine : null,

@@ -36,5 +36,18 @@ class MainActivity : FlutterActivity() {
                 result.error("failed", e.message, null)
             }
         }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "meeting_summary/audio_decode").setMethodCallHandler { call, result ->
+            if (call.method != "decode") return@setMethodCallHandler result.notImplemented()
+            val src = call.argument<String>("src")!!
+            val dst = call.argument<String>("dst")!!
+            Thread {
+                try {
+                    AudioDecoder.decode(src, dst)
+                    runOnUiThread { result.success(null) }
+                } catch (e: Exception) {
+                    runOnUiThread { result.error("failed", e.message ?: e.toString(), null) }
+                }
+            }.start()
+        }
     }
 }
