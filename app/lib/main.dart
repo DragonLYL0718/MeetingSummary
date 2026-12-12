@@ -61,6 +61,21 @@ class _MeetingSummaryAppState extends ConsumerState<MeetingSummaryApp> {
       locale: locale,
       supportedLocales: [locale, const Locale('en')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
+      // In the phone layout on macOS the title bar acts like a status bar: report it as a top
+      // inset so SafeArea keeps content clear of the traffic lights.
+      builder: macTitlebar > 0
+          ? (context, child) {
+              final mq = MediaQuery.of(context);
+              if (context.isDesktop) return child!;
+              return MediaQuery(
+                data: mq.copyWith(
+                  padding: mq.padding.copyWith(top: macTitlebar),
+                  viewPadding: mq.viewPadding.copyWith(top: macTitlebar),
+                ),
+                child: child!,
+              );
+            }
+          : null,
       home: const Shell(),
     );
   }
