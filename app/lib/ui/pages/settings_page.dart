@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../ai/model_catalog.dart';
+import '../../ai/system_live.dart';
 import '../../core/format.dart';
 import '../../core/lang.dart';
 import '../../l10n/l10n.dart';
@@ -150,6 +151,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     final sync = ref.watch(syncProvider);
     final ui = ref.watch(uiLangProvider);
     final c = context.c;
+    final live = !kIsWeb && defaultTargetPlatform == TargetPlatform.macOS ? ref.watch(systemLiveCapabilitiesProvider).value : null;
 
     final models = ref.watch(availableModelsProvider);
     final modelStatus = switch (models) {
@@ -192,6 +194,33 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               Btn(tr('Retry'), dense: true, onPressed: () => ref.read(uiLangProvider.notifier).translateMissing()),
             ]),
         ]),
+        if (live != null)
+          _section(tr('Live services'), kicker: 'LIVE', [
+            if (live.transcription || s.systemTranscription)
+              FieldRow(
+                label: tr('Live transcript'),
+                hint: tr('macOS transcribes on this Mac in one language. The first use may download a speech model.'),
+                child: Segmented<bool>(
+                  options: [(false, tr('Gemini')), (true, tr('macOS'))],
+                  value: s.systemTranscription,
+                  onChanged: (v) => _n.update((a) => a.copyWith(systemTranscription: v)),
+                ),
+              ),
+            if (live.translation || s.systemTranslation)
+              FieldRow(
+                label: tr('Live translation'),
+                hint: tr('For macOS translation, download both languages in System Settings → General → Language & Region → Translation Languages.'),
+                child: Segmented<bool>(
+                  options: [(false, tr('Gemini')), (true, tr('macOS'))],
+                  value: s.systemTranslation,
+                  onChanged: (v) => _n.update((a) => a.copyWith(systemTranslation: v)),
+                ),
+              ),
+            if (!live.transcription || !live.translation)
+              Text(tr('System services require macOS 26 or later and a supported Mac.'), style: TStyle.caption(context)),
+            if (live.transcription || live.translation)
+              Note(tr('Changes apply to your next recording. Automatic refinement still sends audio to Gemini when enabled with an API key.'), tone: Tone.blue),
+          ]),
         _section(tr('Models and API key'), kicker: 'GEMINI', [
           FieldRow(
             label: 'Gemini API Key',
@@ -223,7 +252,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
           ),
           const SizedBox(height: 20),
           Row(children: [
-            Text(tr('Model for each step'), style: TStyle.heading(context)),
+            Expanded(child: Text(tr('Model for each step'), style: TStyle.heading(context))),
             const SizedBox(width: 12),
             Expanded(
               child: Text(
@@ -244,15 +273,19 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               ),
           ]),
           const SizedBox(height: 4),
-          modelRow(ModelSlot.live, tr('Live transcript'), tr('Detects the language; each connection lasts 10 minutes and the app reconnects automatically'), s.liveModel,
-              (a, v) => a.copyWith(liveModel: v)),
-          divider,
+          if (!s.systemTranscription) ...[
+            modelRow(ModelSlot.live, tr('Live transcript'), tr('Detects the language; each connection lasts 10 minutes and the app reconnects automatically'), s.liveModel,
+                (a, v) => a.copyWith(liveModel: v)),
+            divider,
+          ],
           modelRow(ModelSlot.refine, tr('Refine transcript'), tr('Processes the whole audio after you stop: speakers and timestamps'), s.refineModel,
               (a, v) => a.copyWith(refineModel: v)),
           divider,
-          modelRow(ModelSlot.translate, tr('Live translation'), tr('Line by line, with the previous lines as context'), s.translateModel,
-              (a, v) => a.copyWith(translateModel: v)),
-          divider,
+          if (!s.systemTranslation) ...[
+            modelRow(ModelSlot.translate, tr('Live translation'), tr('Line by line, with the previous lines as context'), s.translateModel,
+                (a, v) => a.copyWith(translateModel: v)),
+            divider,
+          ],
           modelRow(ModelSlot.summary, tr('Summary'), tr('Recordings + project memory + template'), s.summaryModel, (a, v) => a.copyWith(summaryModel: v)),
           const SizedBox(height: 8),
           Note(
@@ -276,13 +309,13 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
           ),
           FieldRow(
             label: tr('Transcription languages'),
-            hint: tr('Naming the languages improves accuracy; leave empty to detect 88 languages automatically, including mixed speech.'),
+            hint: speechHint(system: s.systemTranscription),
             child: Align(
               alignment: Alignment.centerLeft,
               child: PickerChip(
                 icon: Icons.translate,
-                label: speechLabel(s.languages),
-                items: speechPresets,
+                label: speechLabel(s.languages, system: s.systemTranscription),
+                items: speechPresets(system: s.systemTranscription),
                 onSelected: (v) async {
                   final langs = v == otherLang ? await askLanguages(context, ref, speech: true) : decodeLangs(v);
                   if (langs != null) await _n.update((a) => a.copyWith(languageCodes: encodeLangs(langs)));
@@ -316,6 +349,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             label: tr('Default audio retention'),
             hint: tr('Each project can override this.'),
             child: DropdownButtonFormField<AudioPolicy>(
+              isExpanded: true,
               initialValue: s.audioPolicy,
               items: [for (final e in audioPolicyLabels.entries) DropdownMenuItem(value: e.key, child: Text(e.value))],
               onChanged: (v) => _n.update((a) => a.copyWith(audioPolicy: v)),

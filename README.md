@@ -7,7 +7,7 @@ Record or import a meeting, follow the transcript as people speak, and turn one 
 ## Record your first meeting
 
 1. Open the web app or install a build below. You can record audio without an account or API key. Leave **Default audio retention** set to **Keep on the recording device** if you want to transcribe it later.
-2. For live transcription, create a Gemini API key in [Google AI Studio](https://aistudio.google.com/). Open **Settings → Models and API key**, paste the key, and choose **Save and verify**. You can select a different model for each task.
+2. For Gemini, create an API key in [Google AI Studio](https://aistudio.google.com/). Open **Settings → Models and API key**, paste the key, and choose **Save and verify**. On supported Macs you can also [use macOS for live captions](#on-device-captions-on-mac) without a key.
 3. Choose **Start recording** or **Import audio file**. On desktop, select the microphone, system audio, or both on the Home page. During a recording, you can pause, add markers, and turn on translation.
 4. Save the recording to a project or leave it in **Unfiled**. Open the recording to review the transcript, jump to a sentence in the audio, or choose **Summarize**.
 
@@ -24,9 +24,18 @@ Open a successful [Build run on main](https://github.com/DragonLYL0718/MeetingSu
 | Android | `MeetingSummary-android` | Install `app-release.apk`. It uses a debug signing key. Android captures microphone audio only and shows a notification while recording with the screen locked. |
 | Web | `MeetingSummary-web` | Use the [hosted app](https://meeting.rayleigh-lin.top) or serve the extracted files over HTTPS. The browser captures microphone audio only. |
 
+## On-device captions on Mac
+
+On a supported Mac running macOS 26 or later, open **Settings → Live services**. Choose **Gemini** or **macOS** separately for **Live transcript** and **Live translation**. Both default to Gemini. Changes apply to the next recording in this library.
+
+- **Transcription** uses the first speech language set for the project or, if the project has no preference, the first language in Settings. With neither set, it uses the Mac's language. The first use may download a speech model. The app buffers up to one minute of audio for live transcription while the model loads.
+- **Translation** uses Apple's installed language models. [Download both languages](https://support.apple.com/guide/mac-help/mchldd8b3c15/mac) under **System Settings → General → Language & Region → Translation Languages**. Choose a translation target on the Home page or in project settings, then turn on live translation.
+- **Recording** continues if a system service fails. The app shows a warning and keeps the selected service. Automatic refinement still uploads the saved audio to Gemini when enabled with an API key and an audio retention policy that allows refinement. To keep audio on this Mac, turn off **Settings → Transcription and audio → Refine automatically after saving** and use macOS for live transcription.
+
 ## Working with projects
 
 - **Review a transcript.** The live transcript can show the original text alongside a translation. After saving, refinement adds speaker labels and timestamps. Long recordings are processed in 14-minute chunks on native apps and 5-minute chunks on the web. Speaker numbers can change between chunks.
+- **Retry refinement.** For a temporary failure or an empty response, the app retries only the affected chunk, with up to three attempts in total. It waits 2 and 5 seconds by default and can wait longer when Gemini asks it to. Invalid credentials and requests fail immediately.
 - **Combine recordings.** Select the parts of an interrupted meeting and summarize them together. Choose a template for a meeting, interview, or lecture, or supply your own instructions.
 - **Keep project context.** Set the project's languages, custom terms, speakers, and summary instructions. Review suggested changes to project memory, accept or dismiss each change, and restore earlier versions.
 - **Choose a language.** English and Simplified Chinese are built in. Gemini can translate the interface into other languages and the app caches the result. You can enter speech and translation languages by name.

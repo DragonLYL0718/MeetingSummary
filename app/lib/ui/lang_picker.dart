@@ -13,13 +13,23 @@ import 'widgets.dart';
 const otherLang = '__other__';
 
 /// Quick choices for transcription; the value is an encoded language list.
-List<(String, String)> get speechPresets => [
-  ('', tr('Detect language')),
-  ('cmn-Hans-CN|中文,en-US|English', tr('Chinese + English')),
+List<(String, String)> speechPresets({required bool system}) => [
+  ('', system ? tr('Mac language') : tr('Detect language')),
+  if (!system) ('cmn-Hans-CN|中文,en-US|English', tr('Chinese + English')),
   ('cmn-Hans-CN|中文', tr('Chinese only')),
   ('en-US|English', tr('English only')),
   ('yue-Hant-HK|粵語', tr('Cantonese')),
   ('ja-JP|日本語', tr('Japanese')),
+  if (system)
+    for (final l in const [
+      Lang('zh-Hant-TW', '繁體中文'),
+      Lang('ko-KR', '한국어'),
+      Lang('fr-FR', 'Français'),
+      Lang('de-DE', 'Deutsch'),
+      Lang('es-ES', 'Español'),
+      Lang('it-IT', 'Italiano'),
+      Lang('pt-BR', 'Português'),
+    ]) (l.encode(), l.name),
   (otherLang, tr('Other languages…')),
 ];
 
@@ -29,7 +39,14 @@ List<(String, String)> get targetPresets => [
   (otherLang, tr('Other language…')),
 ];
 
-String speechLabel(List<Lang> langs) => langs.isEmpty ? tr('Detect language') : langs.map((l) => l.name).join(' + ');
+String speechLabel(List<Lang> langs, {bool system = false}) {
+  if (system) return langs.isEmpty ? tr('Mac language') : tr('macOS · {0}', [langs.first.name]);
+  return langs.isEmpty ? tr('Detect language') : langs.map((l) => l.name).join(' + ');
+}
+
+String speechHint({required bool system}) => system
+    ? tr('macOS uses the first selected language, or the Mac language if none is selected.')
+    : tr('Naming the languages improves accuracy; leave empty to detect 88 languages automatically, including mixed speech.');
 
 /// Lets the user type languages in any language; the model turns them into codes.
 /// Returns null when cancelled.

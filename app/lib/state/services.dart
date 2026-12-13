@@ -51,8 +51,9 @@ enum SaveResult { saved, refining, discarded }
 
 /// Long-running jobs that outlive a page: refinement, audio policy, summaries, memory.
 class Jobs {
-  Jobs(this.ref);
+  Jobs(this.ref, {this.waitToRetry = Future<void>.delayed});
   final Ref ref;
+  final Future<void> Function(Duration) waitToRetry;
   int _running = 0;
 
   bool get busy => _running > 0;
@@ -151,15 +152,26 @@ class Jobs {
   });
 
   Future<void> refine(String recordingId) => _track(() async {
-    final rec = await _repo.recording(recordingId);
     final audio = ref.read(audioStoreProvider);
-    if (rec == null || !await audio.exists(rec.audioPath)) {
-      throw StateError(tr('The audio for this recording is no longer on this device, so it cannot be refined'));
+    Future<Recording> requireAudio() async {
+      final rec = await _repo.recording(recordingId);
+      if (rec == null || rec.deleted || !await audio.exists(rec.audioPath)) {
+        throw StateError(tr('The audio for this recording is no longer on this device, so it cannot be refined'));
+      }
+      return rec;
     }
+
+    final rec = await requireAudio();
     final project = rec.projectId == null ? null : await _repo.project(rec.projectId!);
     await _repo.updateRecording(recordingId, const RecordingsCompanion(refineStatus: Value('running'), refineError: Value('')));
     try {
-      final segs = await Refiner(_client(), model: _settings.refineModel).refine(
+      final model = _settings.refineModel;
+      final refiner = Refiner(_client(), model: model, waitToRetry: (delay) async {
+        await waitToRetry(delay);
+        // The user can delete the audio while we wait.
+        await requireAudio();
+      });
+      final segs = await refiner.refine(
         await audio.readPcm(rec.audioPath!),
         inline: kIsWeb,
         languageCodes: decodeLangs(project?.languageCodes ?? (_settings.languageCodes)).map((l) => l.code).toList(),
@@ -175,7 +187,7 @@ class Jobs {
         id: existing?.id ?? newId(),
         recordingId: recordingId,
         kind: 'refined',
-        model: _settings.refineModel,
+        model: model,
         segments: Segment.encodeList(segs),
         plainText: segs.map((s) => s.text).join('\n'),
       );

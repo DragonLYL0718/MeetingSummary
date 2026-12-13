@@ -218,7 +218,7 @@ class _RecordingDetailPageState extends ConsumerState<RecordingDetailPage> {
           const SizedBox(height: 16),
         ],
         if (refining) ...[
-          Note(tr('Refining with Gemini Transcribe to add speakers and timestamps. Long recordings take a few minutes.'), tone: Tone.blue),
+          Note(tr('Gemini is adding speakers and timestamps. Temporary failures are retried up to twice per audio segment.'), tone: Tone.blue),
           const SizedBox(height: 16),
         ],
         if (!refining && hasAudio && transcripts.isEmpty && ref.watch(jobsProvider).policyFor(project) == AudioPolicy.none) ...[

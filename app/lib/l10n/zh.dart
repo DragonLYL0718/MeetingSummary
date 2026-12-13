@@ -80,7 +80,35 @@ const zh = <String, String>{
   'Pick a project after stopping': '停止后选择项目',
   'Translation: off': '翻译：关',
   'Start talking and the transcript appears here': '开始说话，转录会出现在这里',
-  'No API key: recording audio only': '没有 API Key，本次只录音',
+  'Live services': '实时服务',
+  'Gemini': 'Gemini',
+  'macOS': 'macOS',
+  'Mac language': 'Mac 系统语言',
+  'macOS · {0}': 'macOS · {0}',
+  'macOS → {0}': 'macOS → {0}',
+  'macOS transcribes on this Mac in one language. The first use may download a speech model.':
+      'macOS 在本机用一种语言转录。首次使用时可能需要下载语音模型。',
+  'For macOS translation, download both languages in System Settings → General → Language & Region → Translation Languages.':
+      '使用 macOS 翻译前，请在「系统设置 → 通用 → 语言与地区 → 翻译语言」下载源语言和目标语言。',
+  'System services require macOS 26 or later and a supported Mac.': '系统服务需要 macOS 26 或更高版本，且 Mac 机型需受支持。',
+  'Changes apply to your next recording. Automatic refinement still sends audio to Gemini when enabled with an API key.':
+      '更改从下次录音生效。如果已填写 API Key 并开启自动精修，保存后仍会将音频发送给 Gemini。',
+  'macOS uses the first selected language, or the Mac language if none is selected.':
+      'macOS 使用所选的第一种语言，未选择时使用 Mac 系统语言。',
+  'Choose macOS in Settings → Live services or add a Gemini API key for live transcription.':
+      '如需实时转录，请在「设置 → 实时服务」选择 macOS，或填写 Gemini API Key。',
+  'Gemini live translation needs an API key. You can switch to macOS in Settings → Live services.':
+      'Gemini 实时翻译需要 API Key。可在「设置 → 实时服务」改用 macOS。',
+  'Live translation with Gemini needs an API key.': '使用 Gemini 实时翻译需要 API Key。',
+  'Preparing on-device transcription. macOS may need to download the speech model.':
+      '正在准备本机转录，macOS 可能需要下载语音模型。',
+  'macOS cannot transcribe this language. Audio recording continues.': 'macOS 不支持转录这种语言，录音会继续。',
+  'On-device transcription is unavailable on this Mac. Audio recording continues.': '这台 Mac 暂时无法使用本机转录，录音会继续。',
+  'On-device transcription stopped. Audio recording continues. {0}': '本机转录已停止，录音会继续。{0}',
+  'Download both languages in System Settings → General → Language & Region → Translation Languages.':
+      '请在「系统设置 → 通用 → 语言与地区 → 翻译语言」下载源语言和目标语言。',
+  'macOS cannot translate this language pair.': 'macOS 不支持这两种语言之间的翻译。',
+  'On-device translation failed. The original transcript is still available.': '本机翻译失败，转录原文已保留。',
   'Mark': '标记',
   'Marked at {0}': '已在 {0} 处标记',
   'Stop and save': '停止并保存',
@@ -191,8 +219,8 @@ const zh = <String, String>{
   'The transcript stays, but you will not be able to play or refine it again.': '转录会保留，但之后无法回放或重新精修。',
   'The last refine failed. Check your network and API key, then tap "Refine transcript" to retry.':
       '上次精修没有成功。可以检查网络和 API Key 后点「精修转录」重试。',
-  'Refining with Gemini Transcribe to add speakers and timestamps. Long recordings take a few minutes.':
-      '正在用 Gemini Transcribe 精修：补上说话人和时间戳。长录音需要几分钟。',
+  'Gemini is adding speakers and timestamps. Temporary failures are retried up to twice per audio segment.':
+      'Gemini 正在补充说话人和时间戳。遇到临时故障时，每段音频最多自动重试两次。',
   'Refined version': '精修版',
   'Live version': '实时版',
   'No transcript': '没有转录',

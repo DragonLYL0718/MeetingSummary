@@ -75,6 +75,8 @@ class _LivePageState extends ConsumerState<LivePage> {
     }
 
     final bilingual = settings.bilingual;
+    final showOriginal = bilingual || !s.translate || s.translationProblem != null;
+    final target = (Lang.decode(s.translateTo) ?? settings.translateLang).name;
     return PageFrame(
       child: Stack(children: [
         Positioned.fill(
@@ -109,11 +111,11 @@ class _LivePageState extends ConsumerState<LivePage> {
                     const SizedBox(height: 14),
                     Wrap(spacing: 8, runSpacing: 8, alignment: WrapAlignment.center, children: [
                       Tag(project?.name ?? tr('Pick a project after stopping'), icon: Icons.folder_outlined),
-                      Tag(speechLabel(settings.languages), icon: Icons.translate),
+                      Tag(speechLabel(s.languages, system: s.systemTranscription), icon: Icons.translate),
                       GestureDetector(
                         onTap: () => ref.read(recordingControllerProvider.notifier).setTranslate(!s.translate),
                         child: Tag(
-                          s.translate ? tr('Into {0}', [(Lang.decode(s.translateTo) ?? settings.translateLang).name]) : tr('Translation: off'),
+                          !s.translate ? tr('Translation: off') : (s.systemTranslation ? tr('macOS → {0}', [target]) : tr('Into {0}', [target])),
                           icon: Icons.language,
                           tone: s.translate ? Tone.blue : Tone.neutral,
                         ),
@@ -128,6 +130,7 @@ class _LivePageState extends ConsumerState<LivePage> {
                       ),
                     ],
                     if (s.problem != null) ...[const SizedBox(height: 12), Note(s.problem!)],
+                    if (s.translate && s.translationProblem != null) ...[const SizedBox(height: 12), Note(s.translationProblem!)],
                     const SizedBox(height: 20),
                   ]),
                 ),
@@ -135,9 +138,9 @@ class _LivePageState extends ConsumerState<LivePage> {
               SliverPadding(
                 padding: EdgeInsets.fromLTRB(context.isDesktop ? 40 : 16, 0, context.isDesktop ? 40 : 16, 220),
                 sliver: SliverList.list(children: [
-                  if (s.segments.isEmpty && s.interim.isEmpty)
-                    EmptyHint(settings.hasGemini ? tr('Start talking and the transcript appears here') : tr('No API key: recording audio only'), icon: Icons.graphic_eq),
-                  for (final seg in s.segments) _Line(time: clock(seg.startMs), text: seg.text, translation: seg.translation, original: bilingual || !s.translate),
+                  if (s.segments.isEmpty && s.interim.isEmpty && s.problem == null)
+                    EmptyHint(tr('Start talking and the transcript appears here'), icon: Icons.graphic_eq),
+                  for (final seg in s.segments) _Line(time: clock(seg.startMs), text: seg.text, translation: seg.translation, original: showOriginal),
                   if (s.interim.isNotEmpty) _Line(time: clock(s.elapsedMs), text: s.interim, interim: true),
                 ].map((w) => Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 760), child: w))).toList()),
               ),

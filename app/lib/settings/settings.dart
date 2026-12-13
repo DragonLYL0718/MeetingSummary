@@ -37,6 +37,8 @@ class AppSettings {
     this.refineModel = Models.refine,
     this.translateModel = Models.translate,
     this.summaryModel = Models.summary,
+    this.systemTranscription = false,
+    this.systemTranslation = false,
     this.autoRefine = true,
     this.audioPolicy = AudioPolicy.keep,
     this.languageCodes = '',
@@ -55,6 +57,8 @@ class AppSettings {
   final String refineModel;
   final String translateModel;
   final String summaryModel;
+  final bool systemTranscription;
+  final bool systemTranslation;
   final bool autoRefine;
   final AudioPolicy audioPolicy;
   final String languageCodes; // encoded Lang list (see lang.dart); empty = auto
@@ -79,6 +83,8 @@ class AppSettings {
     String? refineModel,
     String? translateModel,
     String? summaryModel,
+    bool? systemTranscription,
+    bool? systemTranslation,
     bool? autoRefine,
     AudioPolicy? audioPolicy,
     String? languageCodes,
@@ -96,6 +102,8 @@ class AppSettings {
     refineModel: refineModel ?? this.refineModel,
     translateModel: translateModel ?? this.translateModel,
     summaryModel: summaryModel ?? this.summaryModel,
+    systemTranscription: systemTranscription ?? this.systemTranscription,
+    systemTranslation: systemTranslation ?? this.systemTranslation,
     autoRefine: autoRefine ?? this.autoRefine,
     audioPolicy: audioPolicy ?? this.audioPolicy,
     languageCodes: languageCodes ?? this.languageCodes,
@@ -150,6 +158,8 @@ class SettingsStore {
       refineModel: s('refine_model', Models.refine),
       translateModel: s('translate_model', Models.translate),
       summaryModel: s('summary_model', Models.summary),
+      systemTranscription: _prefs.getBool(_key('system_transcription')) ?? false,
+      systemTranslation: _prefs.getBool(_key('system_translation')) ?? false,
       autoRefine: _prefs.getBool(_key('auto_refine')) ?? true,
       audioPolicy: parsePolicy(_prefs.getString(_key('audio_policy'))),
       languageCodes: s('language_codes', ''),
@@ -175,6 +185,8 @@ class SettingsStore {
     await _prefs.setString(_key('refine_model'), a.refineModel);
     await _prefs.setString(_key('translate_model'), a.translateModel);
     await _prefs.setString(_key('summary_model'), a.summaryModel);
+    await _prefs.setBool(_key('system_transcription'), a.systemTranscription);
+    await _prefs.setBool(_key('system_translation'), a.systemTranslation);
     await _prefs.setBool(_key('auto_refine'), a.autoRefine);
     await _prefs.setString(_key('audio_policy'), a.audioPolicy.name);
     await _prefs.setString(_key('language_codes'), a.languageCodes);

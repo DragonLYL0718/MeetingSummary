@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../ai/live_transcriber.dart';
+import '../ai/system_live.dart';
 import '../ai/translator.dart';
 import '../audio/audio_store.dart';
 import '../audio/mic.dart';
@@ -31,6 +32,10 @@ class RecState {
     this.segments = const [],
     this.interim = '',
     this.marks = const [],
+    this.liveModel = '',
+    this.languages = const [],
+    this.systemTranslation = false,
+    this.translationProblem,
     this.translate = false,
     this.translateTo = 'en|English',
     this.problem,
@@ -45,11 +50,16 @@ class RecState {
   final List<Segment> segments;
   final String interim;
   final List<Mark> marks;
+  final String liveModel;
+  final List<Lang> languages;
+  final bool systemTranslation;
+  final String? translationProblem;
   final bool translate;
   final String translateTo;
   final String? problem;
 
   bool get active => status != RecStatus.idle;
+  bool get systemTranscription => liveModel == SystemTranscriber.model;
 
   RecState copyWith({
     RecStatus? status,
@@ -61,6 +71,8 @@ class RecState {
     List<Segment>? segments,
     String? interim,
     List<Mark>? marks,
+    List<Lang>? languages,
+    String? Function()? translationProblem,
     bool? translate,
     String? translateTo,
     String? Function()? problem,
@@ -74,6 +86,10 @@ class RecState {
     segments: segments ?? this.segments,
     interim: interim ?? this.interim,
     marks: marks ?? this.marks,
+    liveModel: liveModel,
+    languages: languages ?? this.languages,
+    systemTranslation: systemTranslation,
+    translationProblem: translationProblem == null ? this.translationProblem : translationProblem(),
     translate: translate ?? this.translate,
     translateTo: translateTo ?? this.translateTo,
     problem: problem == null ? this.problem : problem(),
@@ -83,7 +99,7 @@ class RecState {
 class RecordingController extends Notifier<RecState> {
   Mic? _mic;
   AudioSink? _wav;
-  LiveTranscriber? _stt;
+  Transcriber? _stt;
   LiveTranslator? _translator;
   Future<void> _writes = Future.value();
   Timer? _saveTimer;
@@ -101,6 +117,8 @@ class RecordingController extends Notifier<RecState> {
     state = RecState(
       status: RecStatus.starting,
       projectId: projectId,
+      liveModel: settings.systemTranscription ? SystemTranscriber.model : settings.liveModel,
+      systemTranslation: settings.systemTranslation,
       translate: settings.liveTranslate,
       translateTo: settings.translateTo,
     );
@@ -127,35 +145,54 @@ class RecordingController extends Notifier<RecState> {
       _wav = sink;
       _mic = mic;
 
-      final client = ref.read(geminiProvider);
-      if (client != null) {
-        final langs = decodeLangs(project?.languageCodes ?? '').map((l) => l.code).toList();
-        if (langs.isEmpty) langs.addAll(settings.languages.map((l) => l.code));
+      final projectLanguages = decodeLangs(project?.languageCodes ?? '');
+      final languages = projectLanguages.isEmpty ? settings.languages : projectLanguages;
+      final vocabulary = vocabularyOf(project);
+      void interim(String text) => state = state.copyWith(interim: text);
+      void status(String? problem) => state = state.copyWith(problem: () => problem);
+
+      if (settings.systemTranscription) {
+        _stt = SystemTranscriber(
+          language: languages.firstOrNull?.code,
+          vocabulary: vocabulary,
+          onInterim: interim,
+          onFinal: _onFinal,
+          onStatus: status,
+        );
+      } else if (settings.hasGemini) {
         _stt = LiveTranscriber(
           apiKey: settings.geminiKey.trim(),
           model: settings.liveModel,
-          languageCodes: langs,
-          vocabulary: vocabularyOf(project),
-          onInterim: (t) => state = state.copyWith(interim: t),
+          languageCodes: languages.map((l) => l.code).toList(),
+          vocabulary: vocabulary,
+          onInterim: interim,
           onFinal: _onFinal,
-          onStatus: (problem) => state = state.copyWith(problem: () => problem),
+          onStatus: status,
         );
+      }
+
+      if (settings.systemTranslation && _stt != null) {
+        final source = settings.systemTranscription || languages.length == 1 ? languages.firstOrNull?.code : null;
         _translator = LiveTranslator(
-          client,
-          model: settings.translateModel,
-          target: project?.translateTo ?? settings.translateTo,
+          (text, target) => translateOnDevice(text, source, target.code),
+          onStatus: (problem) => state = state.copyWith(translationProblem: () => problem),
         );
-        unawaited(_stt!.start());
+      } else if (settings.hasGemini) {
+        final client = ref.read(geminiProvider);
+        if (client != null) _translator = LiveTranslator.gemini(client, model: settings.translateModel);
       }
 
       state = state.copyWith(
         status: RecStatus.recording,
         recordingId: id,
         startedAt: now.millisecondsSinceEpoch,
-        translateTo: _translator?.target ?? settings.translateTo,
-        problem: () => client == null ? tr('No Gemini API key: recording audio only, no transcript') : null,
+        languages: languages,
+        translateTo: project?.translateTo ?? settings.translateTo,
+        problem: () => _stt == null ? tr('No Gemini API key: recording audio only, no transcript') : null,
+        translationProblem: () => _stt != null && _translator == null ? tr('Live translation with Gemini needs an API key.') : null,
       );
 
+      unawaited(_stt?.start());
       await mic.start(onFrame: _onFrame, onLevel: _onLevel);
     } catch (e) {
       final id = state.recordingId;
@@ -185,7 +222,7 @@ class RecordingController extends Notifier<RecState> {
     state = state.copyWith(segments: [...state.segments, seg]);
     if (state.translate) {
       final recordingId = state.recordingId;
-      _translator?.translate(text, (tr) {
+      _translator?.translate(text, state.translateTo, (tr) {
         if (!ref.mounted || state.recordingId != recordingId) return;
         seg.translation = tr;
         state = state.copyWith(segments: List.of(state.segments));
@@ -203,19 +240,17 @@ class RecordingController extends Notifier<RecState> {
   Future<void> _saveTranscript() async {
     final id = state.recordingId;
     if (id == null) return;
-    final settings = ref.read(settingsProvider);
     await _repo.saveTranscript(
       id: _transcriptId,
       recordingId: id,
       kind: 'live',
-      model: settings.liveModel,
+      model: state.liveModel,
       segments: Segment.encodeList(state.segments),
       plainText: state.segments.map((s) => s.text).join('\n'),
     );
   }
 
   void setTranslate(bool on, {String? target}) {
-    if (target != null) _translator?.target = target;
     state = state.copyWith(translate: on, translateTo: target);
   }
 
@@ -246,7 +281,7 @@ class RecordingController extends Notifier<RecState> {
     final durationMs = state.elapsedMs;
     await _wav?.close();
     _wav = null;
-    await _stt?.finish();
+    await _finishCaptions();
     _saveTimer?.cancel();
     await _saveTranscript();
     await _repo.updateRecording(id, RecordingsCompanion(
@@ -259,11 +294,19 @@ class RecordingController extends Notifier<RecState> {
     return id;
   }
 
-  Future<void> _teardown() async {
-    _saveTimer?.cancel();
+  Future<void> _finishCaptions() async {
     await _stt?.finish();
     _stt = null;
+    if (_translator != null) {
+      await _translator!.finish();
+      if (state.systemTranslation) await endSystemTranslation();
+    }
     _translator = null;
+  }
+
+  Future<void> _teardown() async {
+    await _finishCaptions();
+    _saveTimer?.cancel();
     await _mic?.dispose();
     _mic = null;
     if (_wav != null) {

@@ -3,39 +3,54 @@ import 'dart:async';
 import '../core/lang.dart';
 import 'gemini_client.dart';
 
-/// Translates final utterances one by one, with the previous few as context.
+/// Translates final utterances one by one in order of submission.
 class LiveTranslator {
-  LiveTranslator(this.client, {required this.model, required this.target});
+  LiveTranslator(this._translate, {this.onStatus});
 
-  final GeminiClient client;
-  final String model;
-  String target; // encoded Lang
-  final _history = <String>[];
+  factory LiveTranslator.gemini(GeminiClient client, {required String model}) {
+    final history = <String>[];
+    return LiveTranslator((text, lang) {
+      final context = history.join('\n');
+      history.add(text);
+      if (history.length > 3) history.removeAt(0);
+      return client.generate(
+        model: model,
+        temperature: 0.2,
+        timeout: const Duration(seconds: 30),
+        system: 'You translate live meeting captions. Reply with the translation of the LAST '
+            'line only, into ${lang.name} (${lang.code}). Keep names and technical terms. '
+            'If the line is already in the target language, return it unchanged. No quotes, no notes.',
+        prompt: [
+          if (context.isNotEmpty) 'Earlier lines (context only):\n$context\n',
+          'Line to translate:\n$text',
+        ].join('\n'),
+      );
+    });
+  }
+
+  final Future<String> Function(String, Lang) _translate;
+  final void Function(String?)? onStatus;
   Future<void> _queue = Future.value();
+  bool _closed = false;
 
-  /// Calls [onDone] with the translation, in order of submission.
-  void translate(String text, void Function(String translation) onDone) {
-    final context = _history.length > 3 ? _history.sublist(_history.length - 3) : List.of(_history);
-    _history.add(text);
+  void translate(String text, String target, void Function(String translation) onDone) {
     final lang = Lang.decode(target) ?? const Lang('en', 'English');
     _queue = _queue.then((_) async {
+      if (_closed) return;
       try {
-        final out = await client.generate(
-          model: model,
-          temperature: 0.2,
-          timeout: const Duration(seconds: 30),
-          system: 'You translate live meeting captions. Reply with the translation of the LAST '
-              'line only, into ${lang.name} (${lang.code}). Keep names and technical terms. '
-              'If the line is already in the target language, return it unchanged. No quotes, no notes.',
-          prompt: [
-            if (context.isNotEmpty) 'Earlier lines (context only):\n${context.join('\n')}\n',
-            'Line to translate:\n$text',
-          ].join('\n'),
-        );
+        final out = await _translate(text, lang);
+        if (_closed) return;
+        onStatus?.call(null);
         onDone(out.trim());
-      } catch (_) {
-        // A missed caption translation is not worth interrupting the recording.
+      } catch (e) {
+        if (!_closed && e is StateError) onStatus?.call(e.message);
       }
     });
+  }
+
+  /// Give the last caption a chance to finish without blocking the save dialog.
+  Future<void> finish() async {
+    await _queue.timeout(const Duration(seconds: 2), onTimeout: () {});
+    _closed = true;
   }
 }

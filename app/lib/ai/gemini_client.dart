@@ -8,12 +8,15 @@ import '../l10n/l10n.dart';
 import 'model_catalog.dart';
 
 class GeminiException implements Exception {
-  GeminiException(this.message, [this.status]);
+  GeminiException(this.message, [this.status, this.retryAfterSeconds]);
   final String message;
   final int? status;
+  final int? retryAfterSeconds;
   @override
   String toString() => status == null ? message : '[$status] $message';
 }
+
+typedef UploadedFile = ({String uri, String name, String mimeType});
 
 /// Thin REST client for the Gemini API (generateContent, Files API, Interactions).
 class GeminiClient {
@@ -33,7 +36,7 @@ class GeminiClient {
     try {
       msg = (jsonDecode(r.body) as Map)['error']['message'] as String;
     } catch (_) {}
-    throw GeminiException(msg, r.statusCode);
+    throw GeminiException(msg, r.statusCode, int.tryParse(r.headers['retry-after'] ?? ''));
   }
 
   /// Returns the text of the first candidate. With [schema], the reply is JSON.
@@ -92,7 +95,7 @@ class GeminiClient {
   }
 
   /// Uploads bytes with the resumable Files API and waits until the file is ACTIVE.
-  Future<({String uri, String name, String mimeType})> uploadFile(
+  Future<UploadedFile> uploadFile(
     Uint8List bytes, {
     required String mimeType,
     String displayName = 'audio',
@@ -108,7 +111,7 @@ class GeminiClient {
         'Content-Type': 'application/json',
       },
       body: jsonEncode({'file': {'display_name': displayName}}),
-    );
+    ).timeout(const Duration(seconds: 30));
     if (start.statusCode != 200) _fail(start);
     final uploadUrl = start.headers['x-goog-upload-url'];
     if (uploadUrl == null) throw GeminiException(tr('Upload URL missing'));
@@ -127,23 +130,29 @@ class GeminiClient {
     if (up.statusCode != 200) _fail(up);
     var file = (jsonDecode(up.body) as Map<String, dynamic>)['file'] as Map<String, dynamic>;
 
-    for (var i = 0; i < 60 && file['state'] == 'PROCESSING'; i++) {
-      await Future<void>.delayed(const Duration(seconds: 2));
-      final g = await _http.get(Uri.parse('$_base/v1beta/${file['name']}'), headers: _headers);
-      if (g.statusCode != 200) _fail(g);
-      file = jsonDecode(g.body) as Map<String, dynamic>;
+    final name = file['name'] as String;
+    try {
+      for (var i = 0; i < 60 && file['state'] == 'PROCESSING'; i++) {
+        await Future<void>.delayed(const Duration(seconds: 2));
+        final g = await _http
+            .get(Uri.parse('$_base/v1beta/$name'), headers: _headers)
+            .timeout(const Duration(seconds: 30));
+        if (g.statusCode != 200) _fail(g);
+        file = jsonDecode(g.body) as Map<String, dynamic>;
+      }
+      if (file['state'] == 'FAILED' || file['state'] == 'PROCESSING') {
+        throw GeminiException(tr('File processing failed'));
+      }
+      return (uri: file['uri'] as String, name: name, mimeType: (file['mimeType'] as String?) ?? mimeType);
+    } catch (_) {
+      await deleteFile(name);
+      rethrow;
     }
-    if (file['state'] == 'FAILED') throw GeminiException(tr('File processing failed'));
-    return (
-      uri: file['uri'] as String,
-      name: file['name'] as String,
-      mimeType: (file['mimeType'] as String?) ?? mimeType,
-    );
   }
 
   Future<void> deleteFile(String name) async {
     try {
-      await _http.delete(Uri.parse('$_base/v1beta/$name'), headers: _headers);
+      await _http.delete(Uri.parse('$_base/v1beta/$name'), headers: _headers).timeout(const Duration(seconds: 30));
     } catch (_) {}
   }
 

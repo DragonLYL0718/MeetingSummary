@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../ai/system_live.dart';
 import '../../audio/mic.dart';
 import '../../audio/system_audio.dart';
 import '../../core/format.dart';
@@ -104,7 +105,21 @@ class NewRecordingCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final s = ref.watch(settingsProvider);
     final c = context.c;
-    final trLabel = s.liveTranslate ? tr('Live translation: {0}', [s.translateLang.name]) : tr('Live translation: off');
+    final project = projectId == null ? null : ref.watch(projectProvider(projectId!)).value;
+    final projectLangs = decodeLangs(project?.languageCodes ?? '');
+    final projectTarget = Lang.decode(project?.translateTo);
+    final target = projectTarget ?? s.translateLang;
+    final trLabel = !s.liveTranslate
+        ? tr('Live translation: off')
+        : s.systemTranslation ? tr('macOS → {0}', [target.name]) : tr('Live translation: {0}', [target.name]);
+    String? warning;
+    if (!s.hasGemini && !s.systemTranscription) {
+      warning = ref.watch(systemLiveCapabilitiesProvider).value?.transcription == true
+          ? tr('Choose macOS in Settings → Live services or add a Gemini API key for live transcription.')
+          : tr('No Gemini API key yet, so recordings will only save audio.');
+    } else if (!s.hasGemini && s.liveTranslate && !s.systemTranslation) {
+      warning = tr('Gemini live translation needs an API key. You can switch to macOS in Settings → Live services.');
+    }
     final settings = ref.read(settingsProvider.notifier);
     return AppCard(
       padding: const EdgeInsets.all(24),
@@ -133,30 +148,40 @@ class NewRecordingCard extends ConsumerWidget {
                 disabled: {if (!SystemAudio.supported) ...['system', 'both']},
                 onSelected: (v) => settings.update((a) => a.copyWith(audioSource: AudioSource.values.byName(v))),
               ),
-              PickerChip(
-                icon: Icons.translate,
-                label: speechLabel(s.languages),
-                items: speechPresets,
-                onSelected: (v) async {
-                  final langs = v == otherLang ? await askLanguages(context, ref, speech: true) : decodeLangs(v);
-                  if (langs != null) settings.update((a) => a.copyWith(languageCodes: encodeLangs(langs)));
-                },
-              ),
+              if (projectLangs.isNotEmpty)
+                Tag(speechLabel(projectLangs, system: s.systemTranscription), icon: Icons.translate)
+              else
+                PickerChip(
+                  icon: Icons.translate,
+                  label: speechLabel(s.languages, system: s.systemTranscription),
+                  items: speechPresets(system: s.systemTranscription),
+                  onSelected: (v) async {
+                    final langs = v == otherLang ? await askLanguages(context, ref, speech: true) : decodeLangs(v);
+                    if (langs != null) settings.update((a) => a.copyWith(languageCodes: encodeLangs(langs)));
+                  },
+                ),
               PickerChip(
                 icon: Icons.language,
                 label: trLabel,
                 highlight: s.liveTranslate,
-                items: [('off', tr('Off')), for (final (v, l) in targetPresets) (v, v == otherLang ? l : tr('Into {0}', [l]))],
+                items: [
+                  ('off', tr('Off')),
+                  if (projectTarget != null)
+                    ('project', tr('Into {0}', [projectTarget.name]))
+                  else
+                    for (final (v, l) in targetPresets) (v, v == otherLang ? l : tr('Into {0}', [l])),
+                ],
                 onSelected: (v) async {
                   if (v == 'off') return settings.update((a) => a.copyWith(liveTranslate: false));
+                  if (v == 'project') return settings.update((a) => a.copyWith(liveTranslate: true));
                   final lang = v == otherLang ? (await askLanguages(context, ref, speech: false))?.firstOrNull : Lang.decode(v);
                   if (lang != null) settings.update((a) => a.copyWith(liveTranslate: true, translateTo: lang.encode()));
                 },
               ),
             ]),
-            if (!s.hasGemini) ...[
+            if (warning != null) ...[
               const SizedBox(height: 12),
-              Text(tr('No Gemini API key yet, so recordings will only save audio.'), style: TStyle.caption(context).copyWith(color: c.amber)),
+              Text(warning, style: TStyle.caption(context).copyWith(color: c.amber)),
             ],
           ]),
         ),

@@ -298,18 +298,19 @@ class _LangTab extends ConsumerWidget {
     final repo = ref.read(repoProvider);
     final global = ref.watch(settingsProvider);
     final langs = decodeLangs(p.languageCodes);
+    final system = global.systemTranscription;
     final target = Lang.decode(p.translateTo);
     return AppCard(
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         FieldRow(
           label: tr('Transcription languages'),
-          hint: tr('Naming the languages improves accuracy; leave empty to detect 88 languages automatically, including mixed speech.'),
+          hint: speechHint(system: system),
           child: Align(
             alignment: Alignment.centerLeft,
             child: PickerChip(
               icon: Icons.translate,
-              label: langs.isEmpty ? tr('Use global setting ({0})', [speechLabel(global.languages)]) : speechLabel(langs),
-              items: [('', tr('Use global setting')), ...speechPresets.where((e) => e.$1.isNotEmpty)],
+              label: langs.isEmpty ? tr('Use global setting ({0})', [speechLabel(global.languages, system: system)]) : speechLabel(langs, system: system),
+              items: [('', tr('Use global setting')), ...speechPresets(system: system).where((e) => e.$1.isNotEmpty)],
               onSelected: (v) async {
                 final picked = v == otherLang ? await askLanguages(context, ref, speech: true) : decodeLangs(v);
                 if (picked != null) await repo.updateProject(p.id, ProjectsCompanion(languageCodes: Value(encodeLangs(picked))));

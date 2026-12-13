@@ -1,5 +1,8 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
+
+import 'package:http/http.dart' as http;
 
 import '../audio/wav.dart';
 import '../core/models.dart';
@@ -11,9 +14,29 @@ import 'gemini_client.dart';
 /// Diarization works on at most 15 minutes, so longer audio is sent in 14-minute
 /// chunks. Speaker labels are per chunk; the app lets users rename them.
 class Refiner {
-  Refiner(this.client, {required this.model});
+  Refiner(this.client, {required this.model, this.waitToRetry = Future<void>.delayed});
   final GeminiClient client;
   final String model;
+  final Future<void> Function(Duration) waitToRetry;
+
+  Future<List<Segment>> _retryChunk(Future<List<Segment>> Function() run) async {
+    for (final seconds in const [2, 5]) {
+      var wait = seconds;
+      try {
+        final segments = await run();
+        if (segments.any((s) => s.text.trim().isNotEmpty)) return segments;
+      } on GeminiException catch (e) {
+        final status = e.status;
+        if (status != null && status < 500 && status != 408 && status != 429) rethrow;
+        wait = (e.retryAfterSeconds ?? seconds).clamp(seconds, 120);
+      } catch (e) {
+        if (e is! TimeoutException && e is! http.ClientException && e is! FormatException) rethrow;
+      }
+      await waitToRetry(Duration(seconds: wait));
+    }
+    // A single chunk can be silent. Jobs checks the whole recording for usable text.
+    return run();
+  }
 
   /// [inline] sends audio inside the request instead of through the Files API, which browsers cannot use.
   Future<List<Segment>> refine(
@@ -29,19 +52,24 @@ class Refiner {
     for (var i = 0; i < chunks.length; i++) {
       onProgress?.call(i, chunks.length);
       final c = chunks[i];
-      final file = inline ? null : await client.uploadFile(c.bytes, mimeType: 'audio/wav', displayName: 'meeting-$i');
+      UploadedFile? file;
       try {
-        final res = await client.transcribe(
-          model: model,
-          fileUri: file?.uri,
-          data: inline ? c.bytes : null,
-          mimeType: file?.mimeType ?? 'audio/wav',
-          languageCodes: languageCodes,
-          vocabulary: vocabulary,
-        );
-        out.addAll(parseInteraction(res, offsetMs: c.offsetMs));
+        final segments = await _retryChunk(() async {
+          if (!inline) file ??= await client.uploadFile(c.bytes, mimeType: 'audio/wav', displayName: 'meeting-$i');
+          final res = await client.transcribe(
+            model: model,
+            fileUri: file?.uri,
+            data: inline ? c.bytes : null,
+            mimeType: file?.mimeType ?? 'audio/wav',
+            languageCodes: languageCodes,
+            vocabulary: vocabulary,
+          );
+          return parseInteraction(res, offsetMs: c.offsetMs);
+        });
+        out.addAll(segments);
       } finally {
-        if (file != null) await client.deleteFile(file.name);
+        final name = file?.name;
+        if (name != null) await client.deleteFile(name);
       }
     }
     onProgress?.call(chunks.length, chunks.length);

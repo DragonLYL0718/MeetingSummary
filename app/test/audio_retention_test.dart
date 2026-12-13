@@ -26,15 +26,20 @@ void main() {
   late Jobs jobs;
   late AudioStore audio;
   late Future<http.Response> Function() transcribe;
+  late List<Duration> retries;
+  late List<String> requests;
 
   ProviderContainer setup(AudioPolicy policy, {bool hasKey = true}) {
     final db = AppDatabase(NativeDatabase.memory());
     addTearDown(db.close);
     audio = createAudioStore(db);
+    retries = [];
+    requests = [];
     transcribe = () async => http.Response('{"output_text":"Success"}', 200);
     final client = GeminiClient(
       'test',
       client: MockClient((request) async {
+        requests.add(request.url.path);
         return switch (request.url.path) {
           '/upload/v1beta/files' => http.Response(
             '',
@@ -55,6 +60,7 @@ void main() {
         audioStoreProvider.overrideWithValue(audio),
         initialSettingsProvider.overrideWithValue(AppSettings(audioPolicy: policy, geminiKey: hasKey ? 'test' : '')),
         geminiProvider.overrideWithValue(hasKey ? client : null),
+        jobsProvider.overrideWith((ref) => Jobs(ref, waitToRetry: (delay) async => retries.add(delay))),
       ],
     );
     addTearDown(container.dispose);
@@ -174,9 +180,68 @@ void main() {
     expect(jobs.busy, isTrue);
     response.complete(http.Response('{"output_text":"   "}', 200));
     await repo.watchRecording('a').firstWhere((r) => r?.refineStatus == 'failed');
+    expect(retries, [const Duration(seconds: 2), const Duration(seconds: 5)]);
     expect((await repo.bestTranscript('a'))!.plainText, 'Original');
     expect(await audio.exists('db:a'), isTrue);
     await expectLater(jobs.refine('a'), throwsA(isA<GeminiException>()));
+    expect(jobs.busy, isFalse);
+  });
+
+  test('refinement stays running and reuses the upload until a retry succeeds', () async {
+    setup(AudioPolicy.afterRefine);
+    await record(text: 'Original', kind: 'refined');
+    var attempts = 0;
+    transcribe = () async {
+      final rec = (await repo.recording('a'))!;
+      expect(rec.refineStatus, 'running');
+      expect(rec.refineError, isEmpty);
+      expect(await audio.exists(rec.audioPath), isTrue);
+      expect((await repo.bestTranscript('a'))!.plainText, 'Original');
+      return switch (++attempts) {
+        1 => http.Response('busy', 429, headers: {'retry-after': '12'}),
+        2 => http.Response('{"output_text":" "}', 200),
+        _ => http.Response('{"output_text":"Recovered"}', 200),
+      };
+    };
+
+    await jobs.refine('a');
+    expect(retries, [const Duration(seconds: 12), const Duration(seconds: 5)]);
+    expect(requests, [
+      '/upload/v1beta/files',
+      '/upload',
+      '/v1beta/interactions',
+      '/v1beta/interactions',
+      '/v1beta/interactions',
+      '/v1beta/files/test',
+    ]);
+    expect((await repo.recording('a'))!.refineStatus, 'done');
+    expect((await repo.bestTranscript('a'))!.plainText, 'Recovered');
+    expect(await audio.exists('db:a'), isFalse);
+  });
+
+  test('a rejected key fails immediately without deleting the local recording', () async {
+    setup(AudioPolicy.afterRefine);
+    await record();
+    transcribe = () async => http.Response('forbidden', 403);
+    await expectLater(jobs.refine('a'), throwsA(isA<GeminiException>()));
+    expect(retries, isEmpty);
+    expect(requests.last, '/v1beta/files/test');
+    final rec = (await repo.recording('a'))!;
+    expect(rec.refineStatus, 'failed');
+    expect(rec.refineError, contains('403'));
+    expect(await audio.exists(rec.audioPath), isTrue);
+  });
+
+  test('deleting the audio during refinement prevents another attempt', () async {
+    setup(AudioPolicy.keep);
+    await record();
+    transcribe = () async {
+      await repo.deleteAudio(await repo.recording('a'));
+      return http.Response('unavailable', 503);
+    };
+    await expectLater(jobs.refine('a'), throwsStateError);
+    expect(requests.where((path) => path == '/v1beta/interactions'), hasLength(1));
+    expect(requests.last, '/v1beta/files/test');
     expect(jobs.busy, isFalse);
   });
 
@@ -187,6 +252,8 @@ void main() {
       final success = transcribe;
       transcribe = () async => http.Response('offline', 503);
       await expectLater(jobs.refine('a'), throwsA(isA<GeminiException>()));
+      expect(requests.where((path) => path == '/v1beta/interactions'), hasLength(3));
+      expect((await repo.recording('a'))!.refineStatus, 'failed');
       expect(await audio.exists('db:a'), isTrue);
       expect(await repo.bestTranscript('a'), isNull);
       expect(jobs.busy, isFalse);

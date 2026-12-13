@@ -6,13 +6,19 @@ import 'package:web_socket_channel/web_socket_channel.dart';
 
 import '../l10n/l10n.dart';
 
+abstract interface class Transcriber {
+  Future<void> start();
+  void addAudio(Uint8List chunk, int chunkMs);
+  Future<void> finish();
+}
+
 /// Streams 16 kHz PCM16 audio to Gemini Transcribe Live.
 ///
 /// A Live session lasts at most 10 minutes, so the transcriber opens a fresh
 /// session every [rotateAfter] (or when the server sends goAway), switches the
 /// audio over once the new one is ready, and lets the old one flush its last
 /// utterance. Audio that arrives while no session is ready is buffered.
-class LiveTranscriber {
+class LiveTranscriber implements Transcriber {
   LiveTranscriber({
     required this.apiKey,
     required this.model,
@@ -47,9 +53,11 @@ class LiveTranscriber {
   int _retries = 0;
   Timer? _rotateTimer;
 
+  @override
   Future<void> start() => _open();
 
   /// Feed one chunk (ideally 100 ms) of PCM16 mono audio.
+  @override
   void addAudio(Uint8List chunk, int chunkMs) {
     _audioMs += chunkMs;
     final s = _active;
@@ -63,6 +71,7 @@ class LiveTranscriber {
   }
 
   /// Flushes the current utterance and closes all sessions.
+  @override
   Future<void> finish() async {
     _closed = true;
     _rotateTimer?.cancel();
