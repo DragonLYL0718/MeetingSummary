@@ -2,7 +2,11 @@ import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meeting_summary/audio/audio_store_io.dart';
+import 'package:meeting_summary/audio/audio_store_web.dart' as web;
+import 'package:meeting_summary/audio/wav.dart';
+import 'package:meeting_summary/core/models.dart';
 import 'package:meeting_summary/data/database.dart';
+import 'package:meeting_summary/data/refine_checkpoint.dart';
 import 'package:meeting_summary/data/repo.dart';
 
 void main() {
@@ -38,6 +42,121 @@ void main() {
   );
 
   Future<void> markSynced() => db.update(db.transcripts).write(const TranscriptsCompanion(dirty: Value(false)));
+
+  final draft = RefineCheckpoint(
+    audioPath: 'db:a',
+    pcmBytes: 2001 * bytesPerMs,
+    chunkMs: 1000,
+    model: 'test',
+    languageCodes: const ['en'],
+    vocabulary: const ['Gemini'],
+    completed: 2,
+    segments: [Segment(startMs: 1100, endMs: 1500, text: 'Second', speaker: 'spk:1', lang: 'en')],
+  );
+
+  Future<void> finish() => repo.finishRefinement(
+    recordingId: 'a',
+    audioPath: draft.audioPath,
+    model: draft.model,
+    segments: [...draft.segments, Segment(startMs: 2000, endMs: 2001, text: 'Third', lang: 'zh')],
+  );
+
+  test('a local draft leaves synced data and earlier text untouched until completion', () async {
+    await addRecording('a', audioPath: draft.audioPath);
+    await save('a', 'live', 'Live');
+    await save('a', 'refined', 'Previous');
+    await markSynced();
+    await db.update(db.recordings).write(const RecordingsCompanion(dirty: Value(false)));
+    await repo.saveRefineCheckpoint('a', draft);
+
+    repo = Repo(db, createAudioStore(db));
+    final saved = (await repo.refineCheckpoint('a'))!;
+    expect(saved.total, 3);
+    expect(saved.durationMs, 2001);
+    expect(saved.completed, 2);
+    expect(saved.segments.single.toJson(), draft.segments.single.toJson());
+    expect((await repo.recording('a'))!.dirty, isFalse);
+    expect((await repo.bestTranscript('a'))!.plainText, 'Previous');
+
+    await finish();
+    expect(await repo.refineCheckpoint('a'), isNull);
+    final rec = (await repo.recording('a'))!;
+    expect(rec.refineStatus, 'done');
+    expect(rec.languages, 'en,zh');
+    expect(rec.dirty, isTrue);
+    expect(rec.updatedAt, greaterThan(1));
+    final transcripts = await repo.watchTranscripts('a').first;
+    expect(transcripts, hasLength(2));
+    expect(transcripts.singleWhere((t) => t.kind == 'live').plainText, 'Live');
+    final refined = transcripts.singleWhere((t) => t.kind == 'refined');
+    expect(refined.id, 'a-refined');
+    expect(refined.plainText, 'Second\nThird');
+    expect(refined.dirty, isTrue);
+    expect(Segment.decodeList(refined.segments).last.startMs, 2000);
+  });
+
+  test('drafts require the same source and transcription settings', () {
+    final saved = RefineCheckpoint.decode(draft.encode())!;
+    bool matches({
+      String path = 'db:a',
+      int ms = 2001,
+      int chunk = 1000,
+      String model = 'test',
+      String language = 'en',
+      String word = 'Gemini',
+    }) => saved.matches(
+      audioPath: path,
+      pcmBytes: ms * bytesPerMs,
+      chunkMs: chunk,
+      model: model,
+      languageCodes: [language],
+      vocabulary: [word],
+    );
+    expect(matches(), isTrue);
+    expect(matches(path: 'db:b'), isFalse);
+    expect(matches(ms: 2002), isFalse);
+    expect(matches(chunk: 500), isFalse);
+    expect(matches(model: 'other'), isFalse);
+    expect(matches(language: 'zh'), isFalse);
+    expect(matches(word: 'Dart'), isFalse);
+    expect(RefineCheckpoint.decode('{'), isNull);
+    expect(RefineCheckpoint.decode('{}'), isNull);
+  });
+
+  test('failed publication keeps the previous transcript and the local draft', () async {
+    await addRecording('a', audioPath: draft.audioPath);
+    await save('a', 'refined', 'Previous');
+    await repo.saveRefineCheckpoint('a', draft);
+    await db.customStatement('''
+      CREATE TRIGGER fail_save BEFORE UPDATE ON recordings
+      BEGIN SELECT RAISE(ABORT, 'simulated write failure'); END
+    ''');
+    await expectLater(finish(), throwsA(predicate((e) => e.toString().contains('simulated write failure'))));
+    expect((await repo.bestTranscript('a'))!.plainText, 'Previous');
+    expect((await repo.refineCheckpoint('a'))!.completed, 2);
+  });
+
+  for (final action in ['delete audio', 'delete recording', 'replace audio']) {
+    test('$action prevents a late refinement from publishing or overwriting the checkpoint', () async {
+      repo = Repo(db, web.createAudioStore(db));
+      await addRecording('a', audioPath: draft.audioPath);
+      await repo.saveRefineCheckpoint('a', draft);
+      switch (action) {
+        case 'delete audio':
+          await repo.deleteAudio(await repo.recording('a'));
+        case 'delete recording':
+          await repo.deleteRecording('a');
+        case 'replace audio':
+          await repo.updateRecording('a', const RecordingsCompanion(audioPath: Value('db:new')));
+          await repo.clearRefineCheckpoint('a');
+      }
+      await repo.saveRefineCheckpoint('a', draft);
+      await finish();
+      expect(await repo.refineCheckpoint('a'), isNull);
+      expect(await repo.bestTranscript('a'), isNull);
+      expect((await repo.recording('a'))!.refineStatus, 'none');
+    });
+  }
 
   test('saving a synced transcript again queues its latest text for upload', () async {
     await addRecording('a');

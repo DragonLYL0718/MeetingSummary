@@ -17,6 +17,7 @@ import '../../settings/settings.dart';
 import '../../state/services.dart';
 import '../common.dart';
 import '../player.dart';
+import '../refine_panel.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'summary.dart';
@@ -52,6 +53,8 @@ class _RecordingDetailPageState extends ConsumerState<RecordingDetailPage> {
     try {
       await ref.read(jobsProvider).refine(widget.recordingId);
       if (mounted) toast(context, tr('Refining finished'));
+    } on RefineStopped {
+      // The stopped panel shows where to resume, including for automatic jobs.
     } catch (e) {
       if (mounted) toast(context, tr('Refining failed: {0}', [e]));
     }
@@ -85,7 +88,10 @@ class _RecordingDetailPageState extends ConsumerState<RecordingDetailPage> {
     final hasAudio = ref.watch(audioExistsProvider(rec.audioPath)).value ?? false;
     final file = hasAudio ? ref.read(audioStoreProvider).filePath(rec.audioPath!) : null;
     final os = kIsWeb ? null : defaultTargetPlatform;
-    final refining = rec.refineStatus == 'running';
+    final refining = ref.watch(refinementsProvider.select((all) => all.containsKey(rec.id)));
+    // A local 'running' row can outlive the process that started the job.
+    final showRefinement = refining || rec.refineStatus == 'failed' || rec.refineStatus == 'stopped' ||
+        (rec.refineStatus == 'running' && rec.audioPath != null);
     final playback = _playbackFor(hasAudio ? rec.audioPath : null);
 
     Widget line(Segment s, bool playing) => Padding(
@@ -152,12 +158,12 @@ class _RecordingDetailPageState extends ConsumerState<RecordingDetailPage> {
             hasAudio ? tr('Audio on this device') : (rec.audioStatus == 'deleted' ? tr('Audio deleted') : tr('Audio not on this device')),
           ].join(' · '),
           actions: [
-            Btn(
-              transcripts.isEmpty ? tr('Transcribe') : (rec.refineStatus == 'done' ? tr('Refine again') : tr('Refine transcript')),
-              icon: Icons.auto_fix_high,
-              busy: refining,
-              onPressed: hasAudio ? _refine : null,
-            ),
+            if (!showRefinement)
+              Btn(
+                transcripts.isEmpty ? tr('Transcribe') : (rec.refineStatus == 'done' ? tr('Refine again') : tr('Refine transcript')),
+                icon: Icons.auto_fix_high,
+                onPressed: hasAudio ? _refine : null,
+              ),
             Btn(tr('Move to…'), icon: Icons.drive_file_move_outline, onPressed: () async {
               final t = await pickProject(context, ref, title: tr('Move to…'), current: rec.projectId);
               if (t != null) await ref.read(repoProvider).moveRecordings([rec.id], t.id);
@@ -208,17 +214,8 @@ class _RecordingDetailPageState extends ConsumerState<RecordingDetailPage> {
             ),
           ],
         ),
-        if (rec.refineStatus == 'failed') ...[
-          Note(
-            rec.refineError.isEmpty
-                ? tr('The last refine failed. Check your network and API key, then tap "Refine transcript" to retry.')
-                : tr('The last refine failed: {0}', [rec.refineError]),
-            tone: Tone.red,
-          ),
-          const SizedBox(height: 16),
-        ],
-        if (refining) ...[
-          Note(tr('Gemini is adding speakers and timestamps. Temporary failures are retried up to twice per audio segment.'), tone: Tone.blue),
+        if (showRefinement) ...[
+          RefinePanel(recording: rec, project: project, onResume: hasAudio ? _refine : null),
           const SizedBox(height: 16),
         ],
         if (!refining && hasAudio && transcripts.isEmpty && ref.watch(jobsProvider).policyFor(project) == AudioPolicy.none) ...[

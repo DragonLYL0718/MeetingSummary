@@ -11,13 +11,20 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:meeting_summary/ai/gemini_client.dart';
+import 'package:meeting_summary/ai/refiner.dart';
 import 'package:meeting_summary/audio/audio_store.dart';
 import 'package:meeting_summary/audio/audio_store_web.dart';
+import 'package:meeting_summary/audio/wav.dart';
+import 'package:meeting_summary/core/models.dart';
 import 'package:meeting_summary/data/database.dart';
+import 'package:meeting_summary/data/refine_checkpoint.dart';
 import 'package:meeting_summary/data/repo.dart';
+import 'package:meeting_summary/l10n/l10n.dart';
+import 'package:meeting_summary/l10n/zh.dart';
 import 'package:meeting_summary/settings/settings.dart';
 import 'package:meeting_summary/state/services.dart';
 import 'package:meeting_summary/ui/pages/live.dart';
+import 'package:meeting_summary/ui/refine_panel.dart';
 import 'package:meeting_summary/ui/theme.dart';
 
 void main() {
@@ -29,7 +36,7 @@ void main() {
   late List<Duration> retries;
   late List<String> requests;
 
-  ProviderContainer setup(AudioPolicy policy, {bool hasKey = true}) {
+  ProviderContainer setup(AudioPolicy policy, {bool hasKey = true, Future<void> Function(Duration)? wait}) {
     final db = AppDatabase(NativeDatabase.memory());
     addTearDown(db.close);
     audio = createAudioStore(db);
@@ -60,7 +67,10 @@ void main() {
         audioStoreProvider.overrideWithValue(audio),
         initialSettingsProvider.overrideWithValue(AppSettings(audioPolicy: policy, geminiKey: hasKey ? 'test' : '')),
         geminiProvider.overrideWithValue(hasKey ? client : null),
-        jobsProvider.overrideWith((ref) => Jobs(ref, waitToRetry: (delay) async => retries.add(delay))),
+        jobsProvider.overrideWith((ref) => Jobs(ref, waitToRetry: (delay) async {
+          retries.add(delay);
+          await wait?.call(delay);
+        })),
       ],
     );
     addTearDown(container.dispose);
@@ -69,16 +79,17 @@ void main() {
     return container;
   }
 
-  Future<void> record({String? text, String kind = 'live'}) async {
+  Future<void> record({String? text, String kind = 'live', int durationMs = 1000}) async {
     final sink = await audio.create('a');
-    await sink.add(Uint8List(32000));
+    await sink.add(Uint8List(durationMs * bytesPerMs));
     await sink.close();
     await repo.insertRecording(
       RecordingsCompanion.insert(
         id: 'a',
         title: 'Test',
         startedAt: 1,
-        endedAt: const Value(1001),
+        endedAt: Value(1 + durationMs),
+        durationMs: Value(durationMs),
         audioPath: Value(sink.ref),
         createdAt: 1,
         updatedAt: 1,
@@ -171,6 +182,47 @@ void main() {
     expect((await repo.bestTranscript('a'))!.plainText, 'Words');
   });
 
+  test('recording defaults prevent a later change from deleting or uploading audio on save', () async {
+    setup(AudioPolicy.none);
+    await record(text: 'Words');
+    final result = await jobs.saveRecording(
+      'a',
+      projectId: null,
+      title: 'Saved',
+      defaults: (audioPolicy: AudioPolicy.keep, autoRefine: false),
+      keepAudioIfEmpty: () async => fail('Unexpected choice'),
+    );
+    expect(result, SaveResult.saved);
+    expect(await audio.exists('db:a'), isTrue);
+    expect(requests, isEmpty);
+  });
+
+  test('refinement keeps its initial default but honors a move to a project with an override', () async {
+    final container = setup(AudioPolicy.keep);
+    final settings = container.read(settingsProvider.notifier);
+    await settings.openAccount(repo);
+    await record();
+    transcribe = () async {
+      await repo.saveSettings({'audio_policy': 'afterRefine'});
+      await settings.refreshFromAccount();
+      return http.Response('{"output_text":"Success"}', 200);
+    };
+    await jobs.refine('a');
+    expect(container.read(settingsProvider).audioPolicy, AudioPolicy.afterRefine);
+    expect(await audio.exists('db:a'), isTrue);
+
+    await repo.saveSettings({'audio_policy': 'keep'});
+    await settings.refreshFromAccount();
+    final projectId = await repo.createProject('Private');
+    await repo.updateProject(projectId, const ProjectsCompanion(audioPolicy: Value('afterRefine')));
+    transcribe = () async {
+      await repo.moveRecordings(['a'], projectId);
+      return http.Response('{"output_text":"Success"}', 200);
+    };
+    await jobs.refine('a');
+    expect(await audio.exists('db:a'), isFalse);
+  });
+
   test('empty refinement preserves an earlier transcript and audio even after a background save', () async {
     setup(AudioPolicy.afterRefine);
     await record(text: 'Original', kind: 'refined');
@@ -245,14 +297,201 @@ void main() {
     expect(jobs.busy, isFalse);
   });
 
+  test('refinement inherits global languages unless the project overrides them', () async {
+    setup(AudioPolicy.keep);
+    final project = (await repo.project(await repo.createProject('Test')))!;
+    const settings = AppSettings(languageCodes: 'en-US|English,fr-FR|Français');
+    expect(refineLanguages(project, settings), ['en-US', 'fr-FR']);
+    expect(refineLanguages(project, const AppSettings()), isEmpty);
+    expect(refineLanguages(project.copyWith(languageCodes: 'de-DE|Deutsch'), settings), ['de-DE']);
+  });
+
+  test('stopping a busy second chunk keeps the first across job restarts and protects the old transcript', () async {
+    final blocked = Completer<void>();
+    final waiting = Completer<void>();
+    final container = setup(AudioPolicy.afterRefine, wait: (delay) async {
+      if (retries.length == 4) {
+        waiting.complete();
+        await blocked.future;
+      }
+    });
+    final offset = Refiner.chunkSize(false).inMilliseconds;
+    await record(text: 'Original', kind: 'refined', durationMs: offset + 1000);
+    var calls = 0;
+    transcribe = () async => ++calls == 1
+        ? http.Response('{"output_text":"First"}', 200)
+        : http.Response('busy', 503);
+    expect(await save(), SaveResult.refining);
+    await waiting.future;
+    final progress = container.read(refinementsProvider)['a']!;
+    expect((progress.completed, progress.total, progress.retries), (1, 2, 3));
+    expect((progress.startMs, progress.endMs), (offset, offset + 1000));
+    expect(progress.reason, contains('503'));
+    expect(progress.retryAt, isNotNull);
+    expect(jobs.busy, isTrue);
+    final active = jobs.refine('a');
+    expect(jobs.refine('a'), same(active));
+    jobs.stopRefinement('a');
+    await expectLater(active, throwsA(isA<RefineStopped>()));
+    blocked.complete();
+    expect(jobs.busy, isFalse);
+    expect(container.read(refinementsProvider), isEmpty);
+    expect((await repo.recording('a'))!.refineStatus, 'stopped');
+    expect((await repo.recording('a'))!.refineError, isEmpty);
+    expect((await repo.bestTranscript('a'))!.plainText, 'Original');
+    expect(await audio.exists('db:a'), isTrue);
+    expect((await repo.refineCheckpoint('a'))!.completed, 1);
+    expect(calls, 5);
+    expect(requests.where((path) => path == '/upload'), hasLength(2));
+
+    // A new Jobs instance can continue even if a previous process left 'running' behind.
+    container.invalidate(jobsProvider);
+    await repo.updateRecording('a', const RecordingsCompanion(refineStatus: Value('running')));
+    transcribe = () async => http.Response('{"output_text":"Last"}', 200);
+    await container.read(jobsProvider).refine('a');
+    expect(requests.where((path) => path == '/upload'), hasLength(3));
+    final result = (await repo.bestTranscript('a'))!;
+    expect(result.plainText, 'First\nLast');
+    expect(Segment.decodeList(result.segments).last.startMs, offset);
+    expect(await repo.refineCheckpoint('a'), isNull);
+    expect(await audio.exists('db:a'), isFalse);
+  });
+
+  test('an explicit error on the last chunk is never mistaken for silence', () async {
+    setup(AudioPolicy.afterRefine);
+    await record(text: 'Original', durationMs: Refiner.chunkSize(false).inMilliseconds + 1000);
+    var calls = 0;
+    transcribe = () async => ++calls == 1
+        ? http.Response('{"output_text":"First"}', 200)
+        : http.Response('{"status":"failed","error":{"code":403,"message":"Denied"}}', 200);
+    await expectLater(jobs.refine('a'), throwsA(isA<GeminiException>()));
+    expect((await repo.refineCheckpoint('a'))!.completed, 1);
+    expect((await repo.recording('a'))!.refineError, contains('403'));
+    expect((await repo.bestTranscript('a'))!.plainText, 'Original');
+    expect(await audio.exists('db:a'), isTrue);
+    expect(calls, 2);
+  });
+
+  test('stopping an in-flight request prevents a late response from publishing or deleting audio', () async {
+    setup(AudioPolicy.afterRefine);
+    await record(text: 'Original');
+    final started = Completer<void>();
+    final lateResult = Completer<http.Response>();
+    transcribe = () {
+      started.complete();
+      return lateResult.future;
+    };
+    final result = jobs.refine('a');
+    await started.future;
+    jobs.stopRefinement('a');
+    await expectLater(result, throwsA(isA<RefineStopped>()));
+    lateResult.complete(http.Response('{"output_text":"Too late"}', 200));
+    expect((await repo.recording('a'))!.refineStatus, 'stopped');
+    expect((await repo.bestTranscript('a'))!.plainText, 'Original');
+    expect(await audio.exists('db:a'), isTrue);
+    expect(jobs.busy, isFalse);
+  });
+
+  testWidgets('a background retry shows segment, countdown and stop controls after navigation', (tester) async {
+    final container = setup(AudioPolicy.keep, wait: (_) => Completer<void>().future);
+    transcribe = () async => http.Response('busy', 503);
+    final rec = (await tester.runAsync(() async {
+      await record();
+      return repo.recording('a');
+    }))!;
+    Widget panel(double width) => UncontrolledProviderScope(
+      container: container,
+      child: MaterialApp(
+        theme: buildTheme(Brightness.light),
+        home: Scaffold(
+          body: SizedBox(
+            width: width,
+            child: RefinePanel(recording: rec, project: null, onResume: () {}),
+          ),
+        ),
+      ),
+    );
+    final saving = save();
+    await tester.pump();
+    await tester.pumpWidget(panel(320));
+    await tester.pumpAndSettle();
+    expect(await saving, SaveResult.refining);
+    expect(find.text('Transcription paused · Segment 1 of 1'), findsOneWidget);
+    expect(find.text('00:00 – 00:01'), findsOneWidget);
+    expect(find.text('Completed 0 of 1 segments'), findsOneWidget);
+    expect(find.text('Retries this segment: 0 · Total: 0'), findsOneWidget);
+    expect(find.text('Gemini is busy (503).'), findsOneWidget);
+    expect(find.textContaining('Retry 1 in'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    expect(jobs.busy, isTrue);
+    await tester.pumpWidget(panel(760));
+    await tester.tap(find.text('Stop refinement'));
+    // The SQLite stream opened in runAsync also needs a real event-loop turn.
+    for (var i = 0; i < 10 && jobs.busy; i++) {
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    await tester.pumpAndSettle();
+    expect(find.text('Refinement stopped'), findsOneWidget);
+    expect(find.text('Retry'), findsOneWidget);
+    expect(jobs.busy, isFalse);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('Chinese recovery panel shows where a failed job can resume', (tester) async {
+    final container = setup(AudioPolicy.keep);
+    L10n.use('zh', '简体中文', zh);
+    addTearDown(() => L10n.use('en', 'English', const {}));
+    final chunk = Refiner.chunkSize(false).inMilliseconds;
+    final rec = (await tester.runAsync(() async {
+      await record();
+      await repo.saveRefineCheckpoint('a', RefineCheckpoint(
+        audioPath: 'db:a',
+        pcmBytes: (chunk + 12000) * bytesPerMs,
+        chunkMs: chunk,
+        model: Models.refine,
+        languageCodes: const [],
+        vocabulary: const [],
+        completed: 1,
+        segments: [Segment(startMs: 0, endMs: 500, text: 'First')],
+      ));
+      return repo.recording('a');
+    }))!;
+    var resumed = false;
+    await tester.pumpWidget(UncontrolledProviderScope(
+      container: container,
+      child: MaterialApp(
+        theme: buildTheme(Brightness.dark),
+        home: Scaffold(
+          body: SizedBox(
+            width: 320,
+            child: RefinePanel(
+              recording: rec.copyWith(refineStatus: 'failed', refineError: '[403] Denied'),
+              project: null,
+              onResume: () => resumed = true,
+            ),
+          ),
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('14:00 – 14:12'), findsOneWidget);
+    expect(find.text('已完成 1/2 段'), findsOneWidget);
+    expect(find.text('停在第 2/2 段'), findsOneWidget);
+    expect(find.text('[403] Denied'), findsOneWidget);
+    expect(find.text('从第 2 段继续，已完成的片段不会重复转录。'), findsOneWidget);
+    await tester.tap(find.text('继续精修'));
+    expect(resumed, isTrue);
+  });
+
   for (final policy in AudioPolicy.values) {
     test('a failed transcription keeps audio and a successful retry respects ${policy.name}', () async {
       setup(policy);
       await record();
       final success = transcribe;
-      transcribe = () async => http.Response('offline', 503);
+      transcribe = () async => http.Response('invalid request', 400);
       await expectLater(jobs.refine('a'), throwsA(isA<GeminiException>()));
-      expect(requests.where((path) => path == '/v1beta/interactions'), hasLength(3));
+      expect(requests.where((path) => path == '/v1beta/interactions'), hasLength(1));
       expect((await repo.recording('a'))!.refineStatus, 'failed');
       expect(await audio.exists('db:a'), isTrue);
       expect(await repo.bestTranscript('a'), isNull);

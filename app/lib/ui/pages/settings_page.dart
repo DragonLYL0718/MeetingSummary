@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../ai/model_catalog.dart';
 import '../../ai/system_live.dart';
@@ -17,6 +18,7 @@ import '../common.dart';
 import '../device_login_dialogs.dart';
 import '../lang_picker.dart';
 import '../model_picker.dart';
+import '../setup_guide.dart';
 import '../theme.dart';
 import '../widgets.dart';
 
@@ -63,6 +65,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     if (!mounted) return;
     final r = ref.read(availableModelsProvider);
     keyStatus = r == null ? null : (r.hasError ? '${r.error}' : 'ok');
+    if (r is AsyncData) unawaited(ref.read(uiLangProvider.notifier).translateMissing());
     if (mounted) setState(() => checking = false);
   }
 
@@ -132,13 +135,22 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     super.dispose();
   }
 
-  Widget _section(String title, List<Widget> children, {String? kicker}) => Padding(
+  Widget _section(String title, List<Widget> children, {String? kicker, SetupGuide? guide}) => Padding(
     padding: const EdgeInsets.only(bottom: 20),
     child: AppCard(
       padding: const EdgeInsets.all(24),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         if (kicker != null) ...[Kicker(kicker), const SizedBox(height: 6)],
-        Text(title, style: TStyle.title(context)),
+        if (guide == null)
+          Text(title, style: TStyle.title(context))
+        else
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 12,
+            runSpacing: 8,
+            children: [Text(title, style: TStyle.title(context)), SetupGuideButton(guide)],
+          ),
         const SizedBox(height: 16),
         ...children,
       ]),
@@ -221,17 +233,17 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             if (live.transcription || live.translation)
               Note(tr('Changes apply to your next recording. Automatic refinement still sends audio to Gemini when enabled with an API key.'), tone: Tone.blue),
           ]),
-        _section(tr('Models and API key'), kicker: 'GEMINI', [
+        _section(tr('Models and API key'), kicker: 'GEMINI', guide: SetupGuide.gemini, [
           FieldRow(
             label: 'Gemini API Key',
-            hint: tr('Stored only in this device\'s keychain and never synced. Get one free under "Get API key" at aistudio.google.com.'),
+            hint: tr('Your key is saved locally. You can transfer it to another device when approving QR sign-in.'),
             child: Row(children: [
               Expanded(
                 child: TextField(
                   controller: key,
                   obscureText: !showKey,
                   decoration: InputDecoration(
-                    hintText: 'AIza…',
+                    hintText: tr('Paste key'),
                     suffixIcon: IconButton(
                       icon: Icon(showKey ? Icons.visibility_off : Icons.visibility, size: 18),
                       onPressed: () => setState(() => showKey = !showKey),
@@ -356,9 +368,14 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             ),
           ),
         ]),
-        _section(tr('Account and sync'), kicker: 'FIREBASE', [
+        _section(tr('Account and sync'), kicker: 'FIREBASE', guide: SetupGuide.firebase, [
           Text(
-            tr('Sync projects, transcripts, summaries and memory across devices with your own Firebase project (the free Spark plan is enough): create a project in the Firebase console, enable Email/Password (and Google, for one-click sign-in) in Authentication, create a Firestore database, and paste the rules from firebase/firestore.rules in the repository. The Web API key and project ID are under Project settings → General.'),
+            tr('When you sign in, projects, transcripts, summaries, memory and to-dos sync automatically. Your model choices, languages, theme, live translation defaults and bilingual display settings sync too.'),
+            style: TStyle.caption(context),
+          ),
+          const SizedBox(height: 10),
+          Text(
+            tr('Changes to automatic refinement and default audio retention affect future recordings across devices. Sync excludes audio files, API keys, Firebase configuration, the audio source, macOS live service choices and cached interface translations.'),
             style: TStyle.caption(context),
           ),
           const SizedBox(height: 10),
@@ -384,6 +401,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               Btn(tr('Sign out'), kind: BtnKind.ghost, onPressed: _signOut),
             ]),
             if (sync.error != null) ...[const SizedBox(height: 10), Note(sync.error!, tone: Tone.red)],
+            const SizedBox(height: 16),
+            const _FirestoreStorage(),
           ] else ...[
             FieldRow(label: tr('Email'), child: TextField(controller: email, keyboardType: TextInputType.emailAddress)),
             FieldRow(label: tr('Password'), child: TextField(controller: password, obscureText: true)),
@@ -416,6 +435,68 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
           ),
         ]),
         Text('MeetingSummary · MIT · github.com/DragonLYL0718/MeetingSummary', style: TStyle.caption(context), textAlign: TextAlign.center),
+      ]),
+    );
+  }
+}
+
+class _FirestoreStorage extends ConsumerWidget {
+  const _FirestoreStorage();
+
+  Future<void> _openUsage(BuildContext context, String projectId) async {
+    final url = Uri.https('console.firebase.google.com', '/project/$projectId/usage');
+    try {
+      if (await launchUrl(url, mode: LaunchMode.externalApplication)) return;
+    } catch (_) {
+      // A platform can report a missing browser by throwing or returning false.
+    }
+    if (context.mounted) toast(context, tr('Could not open the browser'));
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final projectId = ref.watch(sessionAuthProvider)!.projectId;
+    final estimate = ref.watch(firestoreUsageProvider);
+    final usage = estimate.value;
+    final detail = switch (usage) {
+      null when estimate.hasError => tr('Could not estimate storage. Try syncing again.'),
+      null when estimate.isLoading => tr('Estimating storage…'),
+      null => tr('Storage use will appear after sync completes.'),
+      (:final documentBytes, :final indexBytes) => tr('Synced documents {0} · Default indexes {1} · Audio excluded', [
+        storageSize(documentBytes),
+        storageSize(indexBytes),
+      ]),
+    };
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(color: context.c.subtle, borderRadius: BorderRadius.circular(12)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 8,
+          runSpacing: 4,
+          children: [
+            Text(tr('Firestore storage for this account'), style: TStyle.bodyStrong(context)),
+            if (usage != null)
+              Text(
+                tr('About {0}', [storageSize(usage.documentBytes + usage.indexBytes)]),
+                style: TStyle.heading(context).copyWith(color: context.c.brand),
+              ),
+          ],
+        ),
+        const SizedBox(height: 4),
+        Text(detail, style: TStyle.caption(context)),
+        const SizedBox(height: 10),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: Btn(
+            tr('View project usage in Firebase'),
+            icon: Icons.open_in_new,
+            dense: true,
+            onPressed: () => _openUsage(context, projectId),
+          ),
+        ),
       ]),
     );
   }

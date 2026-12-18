@@ -94,14 +94,56 @@ class GeminiClient {
     return out;
   }
 
+  /// Some clients cannot abort a pending connection. Stop waiting even in that case.
+  Future<T> _untilAborted<T>(Future<T> work, Future<void>? abortTrigger) {
+    if (abortTrigger == null) return work;
+    return Future.any([work, abortTrigger.then<T>((_) => throw http.RequestAbortedException())]);
+  }
+
+  Future<http.Response> _send(
+    String method,
+    Uri uri, {
+    required Map<String, String> headers,
+    required Duration timeout,
+    required Future<void>? abortTrigger,
+    String? body,
+    Uint8List? bytes,
+    void Function(http.Response)? onLateResponse,
+  }) async {
+    final abort = Completer<void>();
+    if (abortTrigger != null) {
+      unawaited(abortTrigger.then((_) {
+        if (!abort.isCompleted) abort.complete();
+      }));
+      // Allow a cancellation between upload steps to arrive before sending.
+      await Future<void>.value();
+      if (abort.isCompleted) throw http.RequestAbortedException();
+    }
+    final request = http.AbortableRequest(method, uri, abortTrigger: abort.future)..headers.addAll(headers);
+    if (body != null) request.body = body;
+    if (bytes != null) request.bodyBytes = bytes;
+    final response = _http.send(request).then(http.Response.fromStream);
+    try {
+      return await _untilAborted(response, abort.future).timeout(timeout);
+    } catch (e) {
+      if (e is TimeoutException && !abort.isCompleted) abort.complete();
+      if (abort.isCompleted && onLateResponse != null) response.then(onLateResponse).ignore();
+      rethrow;
+    }
+  }
+
   /// Uploads bytes with the resumable Files API and waits until the file is ACTIVE.
   Future<UploadedFile> uploadFile(
     Uint8List bytes, {
     required String mimeType,
     String displayName = 'audio',
+    Future<void>? abortTrigger,
   }) async {
-    final start = await _http.post(
+    final start = await _send(
+      'POST',
       Uri.parse('$_base/upload/v1beta/files'),
+      timeout: const Duration(seconds: 30),
+      abortTrigger: abortTrigger,
       headers: {
         'x-goog-api-key': apiKey,
         'X-Goog-Upload-Protocol': 'resumable',
@@ -111,32 +153,45 @@ class GeminiClient {
         'Content-Type': 'application/json',
       },
       body: jsonEncode({'file': {'display_name': displayName}}),
-    ).timeout(const Duration(seconds: 30));
+    );
     if (start.statusCode != 200) _fail(start);
     final uploadUrl = start.headers['x-goog-upload-url'];
     if (uploadUrl == null) throw GeminiException(tr('Upload URL missing'));
 
-    final up = await _http
-        .post(
-          Uri.parse(uploadUrl),
-          headers: {
-            'Content-Length': '${bytes.length}',
-            'X-Goog-Upload-Offset': '0',
-            'X-Goog-Upload-Command': 'upload, finalize',
-          },
-          body: bytes,
-        )
-        .timeout(const Duration(minutes: 10));
+    final up = await _send(
+      'POST',
+      Uri.parse(uploadUrl),
+      timeout: const Duration(minutes: 10),
+      abortTrigger: abortTrigger,
+      headers: {
+        'Content-Length': '${bytes.length}',
+        'X-Goog-Upload-Offset': '0',
+        'X-Goog-Upload-Command': 'upload, finalize',
+      },
+      bytes: bytes,
+      // The server may have finished saving a file just as the user stopped.
+      onLateResponse: (r) {
+        if (r.statusCode != 200) return;
+        final name = (jsonDecode(r.body) as Map)['file']?['name'];
+        if (name is String) unawaited(deleteFile(name));
+      },
+    );
     if (up.statusCode != 200) _fail(up);
     var file = (jsonDecode(up.body) as Map<String, dynamic>)['file'] as Map<String, dynamic>;
 
     final name = file['name'] as String;
     try {
       for (var i = 0; i < 60 && file['state'] == 'PROCESSING'; i++) {
-        await Future<void>.delayed(const Duration(seconds: 2));
-        final g = await _http
-            .get(Uri.parse('$_base/v1beta/$name'), headers: _headers)
-            .timeout(const Duration(seconds: 30));
+        final delay = Completer<void>();
+        final timer = Timer(const Duration(seconds: 2), delay.complete);
+        await _untilAborted(delay.future, abortTrigger).whenComplete(timer.cancel);
+        final g = await _send(
+          'GET',
+          Uri.parse('$_base/v1beta/$name'),
+          headers: _headers,
+          timeout: const Duration(seconds: 30),
+          abortTrigger: abortTrigger,
+        );
         if (g.statusCode != 200) _fail(g);
         file = jsonDecode(g.body) as Map<String, dynamic>;
       }
@@ -145,7 +200,7 @@ class GeminiClient {
       }
       return (uri: file['uri'] as String, name: name, mimeType: (file['mimeType'] as String?) ?? mimeType);
     } catch (_) {
-      await deleteFile(name);
+      await _untilAborted(deleteFile(name), abortTrigger);
       rethrow;
     }
   }
@@ -165,6 +220,7 @@ class GeminiClient {
     List<String> languageCodes = const [],
     List<String> vocabulary = const [],
     bool diarize = true,
+    Future<void>? abortTrigger,
   }) async {
     final body = {
       'model': model,
@@ -183,11 +239,26 @@ class GeminiClient {
         },
       },
     };
-    final r = await _http
-        .post(Uri.parse('$_base/v1beta/interactions'), headers: _headers, body: jsonEncode(body))
-        .timeout(const Duration(minutes: 20));
+    final r = await _send(
+      'POST',
+      Uri.parse('$_base/v1beta/interactions'),
+      headers: _headers,
+      timeout: const Duration(minutes: 20),
+      abortTrigger: abortTrigger,
+      body: jsonEncode(body),
+    );
     if (r.statusCode != 200) _fail(r);
-    return jsonDecode(utf8.decode(r.bodyBytes)) as Map<String, dynamic>;
+    final result = jsonDecode(utf8.decode(r.bodyBytes)) as Map<String, dynamic>;
+    // A failed interaction can arrive in a successful HTTP response. Treating
+    // it as silence could publish an incomplete transcript and delete audio.
+    final error = result['error'];
+    final status = result['status']?.toString().toLowerCase();
+    if (error != null || const {'failed', 'cancelled', 'canceled', 'incomplete', 'in_progress'}.contains(status)) {
+      final message = error is Map ? error['message'] : error;
+      final code = error is Map ? int.tryParse('${error['code']}') : null;
+      throw GeminiException(message?.toString() ?? tr('Gemini did not finish transcribing this segment.'), code);
+    }
+    return result;
   }
 
   void close() => _http.close();

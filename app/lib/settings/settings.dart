@@ -7,6 +7,7 @@ import '../audio/mic.dart';
 import '../audio/system_audio.dart';
 import '../core/lang.dart';
 import '../data/database.dart';
+import '../data/repo.dart';
 import '../l10n/l10n.dart';
 
 /// Defaults per pipeline stage. Users can type any model id in Settings.
@@ -77,6 +78,50 @@ class AppSettings {
   List<Lang> get languages => decodeLangs(languageCodes);
   Lang get translateLang => Lang.decode(translateTo) ?? const Lang('en', 'English');
 
+  // Explicit allowlist. Credentials, capture hardware and on-device services
+  // must never be read from or written to Firestore.
+  Map<String, String> get _portable => {
+    'live_model': liveModel,
+    'refine_model': refineModel,
+    'translate_model': translateModel,
+    'summary_model': summaryModel,
+    'auto_refine': autoRefine.toString(),
+    'audio_policy': audioPolicy.name,
+    'language_codes': languageCodes,
+    'translate_to': translateTo,
+    'live_translate': liveTranslate.toString(),
+    'bilingual': bilingual.toString(),
+    'ui_language': uiLanguage,
+    'theme_mode': themeMode.name,
+  };
+
+  Map<String, String> _changesSince(AppSettings previous) {
+    final old = previous._portable;
+    return _portable..removeWhere((key, value) => old[key] == value);
+  }
+
+  AppSettings _withPreferences(Map<String, String> values) {
+    String? nonempty(String key) {
+      final value = values[key];
+      return value == null || value.trim().isEmpty ? null : value;
+    }
+
+    return copyWith(
+      liveModel: nonempty('live_model'),
+      refineModel: nonempty('refine_model'),
+      translateModel: nonempty('translate_model'),
+      summaryModel: nonempty('summary_model'),
+      autoRefine: bool.tryParse(values['auto_refine'] ?? ''),
+      audioPolicy: AudioPolicy.values.asNameMap()[values['audio_policy']],
+      languageCodes: values['language_codes'],
+      translateTo: nonempty('translate_to'),
+      liveTranslate: bool.tryParse(values['live_translate'] ?? ''),
+      bilingual: bool.tryParse(values['bilingual'] ?? ''),
+      uiLanguage: values['ui_language'],
+      themeMode: ThemeMode.values.asNameMap()[values['theme_mode']],
+    );
+  }
+
   AppSettings copyWith({
     String? geminiKey,
     String? liveModel,
@@ -118,7 +163,7 @@ class AppSettings {
   );
 }
 
-/// Secrets live in the OS keychain/keystore; everything else in shared preferences.
+/// Device settings, the signed-out library and preferences from older versions.
 class SettingsStore {
   SettingsStore(this._prefs, [this._library = AppDatabase.originalName]);
   final SharedPreferences _prefs;
@@ -128,6 +173,16 @@ class SettingsStore {
 
   String _key(String field) => _library == AppDatabase.originalName ? field : '${_library}_$field';
 
+  // Leave the old global keys unchanged for other libraries awaiting upgrade.
+  // New accounts start with their own appearance, even on a shared device.
+  String _appearance(String field) {
+    final saved = _prefs.getString('${_library}_$field');
+    if (saved != null) return saved;
+    if (_library != AppDatabase.originalName && !_prefs.containsKey(_key('live_model'))) return '';
+    return _prefs.getString(field) ?? '';
+  }
+
+  String get uiLanguage => _appearance('ui_language');
   String get firebaseApiKey => _prefs.getString('firebase_api_key')?.trim() ?? '';
   String get firebaseProjectId => _prefs.getString('firebase_project_id')?.trim() ?? '';
 
@@ -169,35 +224,44 @@ class SettingsStore {
       audioSource: SystemAudio.supported
           ? AudioSource.values.asNameMap()[_prefs.getString(_key('audio_source'))] ?? AudioSource.mic
           : AudioSource.mic,
-      uiLanguage: _prefs.getString('ui_language') ?? '',
-      themeMode: ThemeMode.values.firstWhere(
-        (m) => m.name == _prefs.getString('theme_mode'),
-        orElse: () => ThemeMode.system,
-      ),
+      uiLanguage: uiLanguage,
+      themeMode: ThemeMode.values.asNameMap()[_appearance('theme_mode')] ?? ThemeMode.system,
       firebaseApiKey: firebaseApiKey,
       firebaseProjectId: firebaseProjectId,
     );
   }
 
   Future<void> save(AppSettings a) async {
-    await secure.write(key: _key('gemini_key'), value: a.geminiKey.trim());
+    await _saveDevice(a);
     await _prefs.setString(_key('live_model'), a.liveModel);
     await _prefs.setString(_key('refine_model'), a.refineModel);
     await _prefs.setString(_key('translate_model'), a.translateModel);
     await _prefs.setString(_key('summary_model'), a.summaryModel);
-    await _prefs.setBool(_key('system_transcription'), a.systemTranscription);
-    await _prefs.setBool(_key('system_translation'), a.systemTranslation);
     await _prefs.setBool(_key('auto_refine'), a.autoRefine);
     await _prefs.setString(_key('audio_policy'), a.audioPolicy.name);
     await _prefs.setString(_key('language_codes'), a.languageCodes);
     await _prefs.setString(_key('translate_to'), a.translateTo);
     await _prefs.setBool(_key('live_translate'), a.liveTranslate);
     await _prefs.setBool(_key('bilingual'), a.bilingual);
-    await _prefs.setString(_key('audio_source'), a.audioSource.name);
-    await _prefs.setString('ui_language', a.uiLanguage);
-    await _prefs.setString('theme_mode', a.themeMode.name);
-    await _prefs.setString('firebase_api_key', a.firebaseApiKey.trim());
-    await _prefs.setString('firebase_project_id', a.firebaseProjectId.trim());
+    await _prefs.setString('${_library}_ui_language', a.uiLanguage);
+    await _prefs.setString('${_library}_theme_mode', a.themeMode.name);
+  }
+
+  Future<void> _saveDevice(AppSettings a, [AppSettings? previous]) async {
+    if (a.geminiKey != previous?.geminiKey) {
+      await secure.write(key: _key('gemini_key'), value: a.geminiKey.trim());
+    }
+    if (a.systemTranscription != previous?.systemTranscription) {
+      await _prefs.setBool(_key('system_transcription'), a.systemTranscription);
+    }
+    if (a.systemTranslation != previous?.systemTranslation) {
+      await _prefs.setBool(_key('system_translation'), a.systemTranslation);
+    }
+    if (a.audioSource != previous?.audioSource) await _prefs.setString(_key('audio_source'), a.audioSource.name);
+    if (a.firebaseApiKey != previous?.firebaseApiKey) await _prefs.setString('firebase_api_key', a.firebaseApiKey.trim());
+    if (a.firebaseProjectId != previous?.firebaseProjectId) {
+      await _prefs.setString('firebase_project_id', a.firebaseProjectId.trim());
+    }
   }
 }
 
@@ -205,12 +269,42 @@ final settingsStoreProvider = Provider<SettingsStore>((ref) => throw Unimplement
 final initialSettingsProvider = Provider<AppSettings>((ref) => throw UnimplementedError());
 
 class SettingsNotifier extends Notifier<AppSettings> {
+  Repo? _account;
+
   @override
   AppSettings build() => ref.read(initialSettingsProvider);
 
+  /// Once signed in, the account database is the source of truth, even offline.
+  Future<void> openAccount(Repo repo) async {
+    _account = repo;
+    await repo.saveSettings(state._changesSince(const AppSettings()), seed: true);
+    await refreshFromAccount();
+  }
+
+  Future<void> refreshFromAccount() async {
+    final repo = _account;
+    if (repo == null) return;
+    while (ref.mounted) {
+      final before = state;
+      final values = await repo.settings();
+      if (!ref.mounted) return;
+      // An edit while reading may have queued its write behind this query.
+      if (!identical(before, state)) continue;
+      final next = before._withPreferences(values);
+      if (next._changesSince(before).isNotEmpty) state = next;
+      return;
+    }
+  }
+
   Future<void> update(AppSettings Function(AppSettings) f) async {
-    state = f(state);
-    await ref.read(settingsStoreProvider).save(state);
+    final before = state;
+    final next = f(before);
+    state = next;
+    final store = ref.read(settingsStoreProvider);
+    final repo = _account;
+    if (repo == null) return store.save(next);
+    await repo.saveSettings(next._changesSince(before));
+    await store._saveDevice(next, before);
   }
 }
 

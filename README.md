@@ -35,7 +35,8 @@ On a supported Mac running macOS 26 or later, open **Settings → Live services*
 ## Working with projects
 
 - **Review a transcript.** The live transcript can show the original text alongside a translation. After saving, refinement adds speaker labels and timestamps. Long recordings are processed in 14-minute chunks on native apps and 5-minute chunks on the web. Speaker numbers can change between chunks.
-- **Retry refinement.** For a temporary failure or an empty response, the app retries only the affected chunk, with up to three attempts in total. It waits 2 and 5 seconds by default and can wait longer when Gemini asks it to. Invalid credentials and requests fail immediately.
+- **Retry refinement.** Open the recording to see the current time range, completed chunks, retry counts, and countdown. While the app is running, temporary service and network errors retry the current chunk until it succeeds or you choose **Stop refinement**. Delays grow from 2 seconds to 1 minute, or longer if Gemini requests it. Invalid credentials and requests fail immediately. An empty response gets two retries because a chunk may be silent.
+- **Resume refinement.** Completed chunks stay on this device. After stopping or reopening the app, choose **Resume refinement** to continue from the unfinished chunk. Changing the model, transcription languages, or vocabulary starts a new pass. The previous transcript stays available until the full pass succeeds. Deleting the audio also clears saved progress.
 - **Combine recordings.** Select the parts of an interrupted meeting and summarize them together. Choose a template for a meeting, interview, or lecture, or supply your own instructions.
 - **Keep project context.** Set the project's languages, custom terms, speakers, and summary instructions. Review suggested changes to project memory, accept or dismiss each change, and restore earlier versions.
 - **Choose a language.** English and Simplified Chinese are built in. Gemini can translate the interface into other languages and the app caches the result. You can enter speech and translation languages by name.
@@ -46,7 +47,7 @@ MeetingSummary stores your library locally. Native apps save audio as WAV files.
 
 - **Gemini** receives audio for transcription and the relevant text for translation and summaries. Summary requests can include project memory, instructions, and transcripts. Review your provider's data settings before processing sensitive meetings.
 - **Audio retention** can be set globally or per project. Keep audio, delete it after successful refinement, or keep only text. In text-only mode, saving a nonempty live transcript removes the audio. If there is no text, choose **Keep audio for retry** or **Discard**. Imports and retries keep the audio if transcription fails or returns no text. A successful retry applies the current project’s retention setting.
-- **Firebase sync** is optional. It copies projects, recording metadata, transcripts, summaries, project memory, and to-dos. Audio files and the Gemini key are excluded from routine sync. Device sign-in can transfer the key separately.
+- **Firebase sync** is optional. It copies projects, recording metadata, transcripts, summaries, project memory, to-dos, and account settings. Routine sync excludes audio files, the Gemini API key, Firebase configuration, the audio source, macOS live service choices, and cached interface translations. Device sign-in can transfer the Gemini key separately.
 
 ## Optional sync across devices
 
@@ -54,6 +55,18 @@ MeetingSummary stores your library locally. Native apps save audio as WAV files.
 2. Create the default Firestore database and publish [the Firestore rules](firebase/firestore.rules).
 3. Copy the **Web API Key** and **Project ID** from your project's general settings into **Settings → Account and sync**. Create an account or sign in.
 4. On another device, use the same account or choose **Sign in with QR code**. On the signed-in device, choose **Add a device**, verify the request, and approve it. You can paste the code if a camera is unavailable. **Also send the Gemini API key** is selected by default when a key is available.
+
+### Settings across devices
+
+Once you sign in, settings sync automatically with your meetings. **Sync now** also includes settings. Devices on the same account share all four model choices, your languages for the interface, transcription, and translation, your theme, and your preferences for live translation and bilingual display.
+
+**Automatic refinement and default audio retention also sync.** Changing these on one device can affect whether other devices send future recordings to Gemini for refinement or delete the audio after saving or refining. Projects can override the default retention policy.
+
+On the first sync after upgrading, existing cloud settings take priority. This device fills in missing settings only where its saved preferences differ from the defaults. After that, sync compares edit times for each setting separately, so changing the theme on one device and the summary model on another keeps both edits.
+
+### Firestore storage
+
+After sync, **Settings → Account and sync** estimates the space used by this account's documents and [default indexes](https://firebase.google.com/docs/firestore/query-data/index-overview). It applies the [Firestore storage rules](https://firebase.google.com/docs/firestore/storage-size) to the synced local copy without extra Firestore reads. The estimate includes soft-deleted records and excludes audio. Custom indexes and other accounts can change the project total. If you have console access, choose **View project usage in Firebase** to check the whole project.
 
 ### Local and signed-in libraries
 

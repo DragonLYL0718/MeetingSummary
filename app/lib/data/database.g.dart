@@ -4311,6 +4311,313 @@ class ActionItemsCompanion extends UpdateCompanion<ActionItem> {
   }
 }
 
+class $SyncedSettingsTable extends SyncedSettings
+    with TableInfo<$SyncedSettingsTable, SyncedSetting> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $SyncedSettingsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _valueMeta = const VerificationMeta('value');
+  @override
+  late final GeneratedColumn<String> value = GeneratedColumn<String>(
+    'value',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<int> updatedAt = GeneratedColumn<int>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _dirtyMeta = const VerificationMeta('dirty');
+  @override
+  late final GeneratedColumn<bool> dirty = GeneratedColumn<bool>(
+    'dirty',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("dirty" IN (0, 1))',
+    ),
+    defaultValue: const Constant(true),
+  );
+  @override
+  List<GeneratedColumn> get $columns => [id, value, updatedAt, dirty];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'synced_settings';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<SyncedSetting> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('value')) {
+      context.handle(
+        _valueMeta,
+        value.isAcceptableOrUnknown(data['value']!, _valueMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_valueMeta);
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_updatedAtMeta);
+    }
+    if (data.containsKey('dirty')) {
+      context.handle(
+        _dirtyMeta,
+        dirty.isAcceptableOrUnknown(data['dirty']!, _dirtyMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  SyncedSetting map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return SyncedSetting(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      value: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}value'],
+      )!,
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}updated_at'],
+      )!,
+      dirty: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}dirty'],
+      )!,
+    );
+  }
+
+  @override
+  $SyncedSettingsTable createAlias(String alias) {
+    return $SyncedSettingsTable(attachedDatabase, alias);
+  }
+}
+
+class SyncedSetting extends DataClass implements Insertable<SyncedSetting> {
+  final String id;
+  final String value;
+  final int updatedAt;
+  final bool dirty;
+  const SyncedSetting({
+    required this.id,
+    required this.value,
+    required this.updatedAt,
+    required this.dirty,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['value'] = Variable<String>(value);
+    map['updated_at'] = Variable<int>(updatedAt);
+    map['dirty'] = Variable<bool>(dirty);
+    return map;
+  }
+
+  SyncedSettingsCompanion toCompanion(bool nullToAbsent) {
+    return SyncedSettingsCompanion(
+      id: Value(id),
+      value: Value(value),
+      updatedAt: Value(updatedAt),
+      dirty: Value(dirty),
+    );
+  }
+
+  factory SyncedSetting.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return SyncedSetting(
+      id: serializer.fromJson<String>(json['id']),
+      value: serializer.fromJson<String>(json['value']),
+      updatedAt: serializer.fromJson<int>(json['updatedAt']),
+      dirty: serializer.fromJson<bool>(json['dirty']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'value': serializer.toJson<String>(value),
+      'updatedAt': serializer.toJson<int>(updatedAt),
+      'dirty': serializer.toJson<bool>(dirty),
+    };
+  }
+
+  SyncedSetting copyWith({
+    String? id,
+    String? value,
+    int? updatedAt,
+    bool? dirty,
+  }) => SyncedSetting(
+    id: id ?? this.id,
+    value: value ?? this.value,
+    updatedAt: updatedAt ?? this.updatedAt,
+    dirty: dirty ?? this.dirty,
+  );
+  SyncedSetting copyWithCompanion(SyncedSettingsCompanion data) {
+    return SyncedSetting(
+      id: data.id.present ? data.id.value : this.id,
+      value: data.value.present ? data.value.value : this.value,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+      dirty: data.dirty.present ? data.dirty.value : this.dirty,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SyncedSetting(')
+          ..write('id: $id, ')
+          ..write('value: $value, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('dirty: $dirty')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(id, value, updatedAt, dirty);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is SyncedSetting &&
+          other.id == this.id &&
+          other.value == this.value &&
+          other.updatedAt == this.updatedAt &&
+          other.dirty == this.dirty);
+}
+
+class SyncedSettingsCompanion extends UpdateCompanion<SyncedSetting> {
+  final Value<String> id;
+  final Value<String> value;
+  final Value<int> updatedAt;
+  final Value<bool> dirty;
+  final Value<int> rowid;
+  const SyncedSettingsCompanion({
+    this.id = const Value.absent(),
+    this.value = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.dirty = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  SyncedSettingsCompanion.insert({
+    required String id,
+    required String value,
+    required int updatedAt,
+    this.dirty = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       value = Value(value),
+       updatedAt = Value(updatedAt);
+  static Insertable<SyncedSetting> custom({
+    Expression<String>? id,
+    Expression<String>? value,
+    Expression<int>? updatedAt,
+    Expression<bool>? dirty,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (value != null) 'value': value,
+      if (updatedAt != null) 'updated_at': updatedAt,
+      if (dirty != null) 'dirty': dirty,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  SyncedSettingsCompanion copyWith({
+    Value<String>? id,
+    Value<String>? value,
+    Value<int>? updatedAt,
+    Value<bool>? dirty,
+    Value<int>? rowid,
+  }) {
+    return SyncedSettingsCompanion(
+      id: id ?? this.id,
+      value: value ?? this.value,
+      updatedAt: updatedAt ?? this.updatedAt,
+      dirty: dirty ?? this.dirty,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (value.present) {
+      map['value'] = Variable<String>(value.value);
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<int>(updatedAt.value);
+    }
+    if (dirty.present) {
+      map['dirty'] = Variable<bool>(dirty.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SyncedSettingsCompanion(')
+          ..write('id: $id, ')
+          ..write('value: $value, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('dirty: $dirty, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 class $LocalKvTable extends LocalKv with TableInfo<$LocalKvTable, LocalKvData> {
   @override
   final GeneratedDatabase attachedDatabase;
@@ -4797,6 +5104,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $TranscriptsTable transcripts = $TranscriptsTable(this);
   late final $SummariesTable summaries = $SummariesTable(this);
   late final $ActionItemsTable actionItems = $ActionItemsTable(this);
+  late final $SyncedSettingsTable syncedSettings = $SyncedSettingsTable(this);
   late final $LocalKvTable localKv = $LocalKvTable(this);
   late final $AudioChunksTable audioChunks = $AudioChunksTable(this);
   @override
@@ -4810,6 +5118,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     transcripts,
     summaries,
     actionItems,
+    syncedSettings,
     localKv,
     audioChunks,
   ];
@@ -6916,6 +7225,198 @@ typedef $$ActionItemsTableProcessedTableManager =
       ActionItem,
       PrefetchHooks Function()
     >;
+typedef $$SyncedSettingsTableCreateCompanionBuilder =
+    SyncedSettingsCompanion Function({
+      required String id,
+      required String value,
+      required int updatedAt,
+      Value<bool> dirty,
+      Value<int> rowid,
+    });
+typedef $$SyncedSettingsTableUpdateCompanionBuilder =
+    SyncedSettingsCompanion Function({
+      Value<String> id,
+      Value<String> value,
+      Value<int> updatedAt,
+      Value<bool> dirty,
+      Value<int> rowid,
+    });
+
+class $$SyncedSettingsTableFilterComposer
+    extends Composer<_$AppDatabase, $SyncedSettingsTable> {
+  $$SyncedSettingsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get value => $composableBuilder(
+    column: $table.value,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get dirty => $composableBuilder(
+    column: $table.dirty,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$SyncedSettingsTableOrderingComposer
+    extends Composer<_$AppDatabase, $SyncedSettingsTable> {
+  $$SyncedSettingsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get value => $composableBuilder(
+    column: $table.value,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get dirty => $composableBuilder(
+    column: $table.dirty,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$SyncedSettingsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $SyncedSettingsTable> {
+  $$SyncedSettingsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get value =>
+      $composableBuilder(column: $table.value, builder: (column) => column);
+
+  GeneratedColumn<int> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+
+  GeneratedColumn<bool> get dirty =>
+      $composableBuilder(column: $table.dirty, builder: (column) => column);
+}
+
+class $$SyncedSettingsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $SyncedSettingsTable,
+          SyncedSetting,
+          $$SyncedSettingsTableFilterComposer,
+          $$SyncedSettingsTableOrderingComposer,
+          $$SyncedSettingsTableAnnotationComposer,
+          $$SyncedSettingsTableCreateCompanionBuilder,
+          $$SyncedSettingsTableUpdateCompanionBuilder,
+          (
+            SyncedSetting,
+            BaseReferences<_$AppDatabase, $SyncedSettingsTable, SyncedSetting>,
+          ),
+          SyncedSetting,
+          PrefetchHooks Function()
+        > {
+  $$SyncedSettingsTableTableManager(
+    _$AppDatabase db,
+    $SyncedSettingsTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$SyncedSettingsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$SyncedSettingsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$SyncedSettingsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> value = const Value.absent(),
+                Value<int> updatedAt = const Value.absent(),
+                Value<bool> dirty = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => SyncedSettingsCompanion(
+                id: id,
+                value: value,
+                updatedAt: updatedAt,
+                dirty: dirty,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String value,
+                required int updatedAt,
+                Value<bool> dirty = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => SyncedSettingsCompanion.insert(
+                id: id,
+                value: value,
+                updatedAt: updatedAt,
+                dirty: dirty,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$SyncedSettingsTable, SyncedSetting>(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $SyncedSettingsTable,
+                    SyncedSetting
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$SyncedSettingsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $SyncedSettingsTable,
+      SyncedSetting,
+      $$SyncedSettingsTableFilterComposer,
+      $$SyncedSettingsTableOrderingComposer,
+      $$SyncedSettingsTableAnnotationComposer,
+      $$SyncedSettingsTableCreateCompanionBuilder,
+      $$SyncedSettingsTableUpdateCompanionBuilder,
+      (
+        SyncedSetting,
+        BaseReferences<_$AppDatabase, $SyncedSettingsTable, SyncedSetting>,
+      ),
+      SyncedSetting,
+      PrefetchHooks Function()
+    >;
 typedef $$LocalKvTableCreateCompanionBuilder = LocalKvCompanion Function({
   required String key,
   required String value,
@@ -7242,6 +7743,8 @@ class $AppDatabaseManager {
       $$SummariesTableTableManager(_db, _db.summaries);
   $$ActionItemsTableTableManager get actionItems =>
       $$ActionItemsTableTableManager(_db, _db.actionItems);
+  $$SyncedSettingsTableTableManager get syncedSettings =>
+      $$SyncedSettingsTableTableManager(_db, _db.syncedSettings);
   $$LocalKvTableTableManager get localKv =>
       $$LocalKvTableTableManager(_db, _db.localKv);
   $$AudioChunksTableTableManager get audioChunks =>

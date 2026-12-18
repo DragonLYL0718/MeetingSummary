@@ -26,6 +26,7 @@ class RecState {
     this.status = RecStatus.idle,
     this.recordingId,
     this.projectId,
+    this.defaults,
     this.startedAt = 0,
     this.elapsedMs = 0,
     this.levels = const [],
@@ -44,6 +45,7 @@ class RecState {
   final RecStatus status;
   final String? recordingId;
   final String? projectId;
+  final RecordingDefaults? defaults;
   final int startedAt;
   final int elapsedMs;
   final List<double> levels;
@@ -80,6 +82,7 @@ class RecState {
     status: status ?? this.status,
     recordingId: recordingId ?? this.recordingId,
     projectId: projectId ?? this.projectId,
+    defaults: defaults,
     startedAt: startedAt ?? this.startedAt,
     elapsedMs: elapsedMs ?? this.elapsedMs,
     levels: levels ?? this.levels,
@@ -117,6 +120,7 @@ class RecordingController extends Notifier<RecState> {
     state = RecState(
       status: RecStatus.starting,
       projectId: projectId,
+      defaults: (audioPolicy: settings.audioPolicy, autoRefine: settings.autoRefine),
       liveModel: settings.systemTranscription ? SystemTranscriber.model : settings.liveModel,
       systemTranslation: settings.systemTranslation,
       translate: settings.liveTranslate,
@@ -145,8 +149,7 @@ class RecordingController extends Notifier<RecState> {
       _wav = sink;
       _mic = mic;
 
-      final projectLanguages = decodeLangs(project?.languageCodes ?? '');
-      final languages = projectLanguages.isEmpty ? settings.languages : projectLanguages;
+      final languages = transcriptionLanguages(project, settings);
       final vocabulary = vocabularyOf(project);
       void interim(String text) => state = state.copyWith(interim: text);
       void status(String? problem) => state = state.copyWith(problem: () => problem);

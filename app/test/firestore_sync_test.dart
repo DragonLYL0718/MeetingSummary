@@ -6,7 +6,11 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:meeting_summary/audio/audio_store_web.dart';
+import 'package:meeting_summary/core/models.dart';
 import 'package:meeting_summary/data/database.dart';
+import 'package:meeting_summary/data/refine_checkpoint.dart';
+import 'package:meeting_summary/data/repo.dart';
 import 'package:meeting_summary/sync/firebase_auth.dart';
 import 'package:meeting_summary/sync/firestore_sync.dart';
 
@@ -168,6 +172,37 @@ void main() {
     expect(row.title, 'remote');
     expect(row.audioPath, '/test.wav');
     expect(row.dirty, isFalse);
+  });
+
+  test('sync never uploads partial text and only an accepted deletion clears it', () async {
+    final repo = Repo(db, createAudioStore(db));
+    for (final id in ['a', 'b']) {
+      await addLocal(id);
+      await repo.saveRefineCheckpoint(id, RefineCheckpoint(
+        audioPath: '/test.wav',
+        pcmBytes: 64000,
+        chunkMs: 1000,
+        model: 'test',
+        languageCodes: const [],
+        vocabulary: const [],
+        completed: 1,
+        segments: [Segment(startMs: 0, endMs: 1000, text: 'private draft')],
+      ));
+    }
+    final a = _doc('a', 6)..['fields']['deleted']['booleanValue'] = true;
+    final b = _doc('b', 4)..['fields']['deleted']['booleanValue'] = true;
+    await sync((action, body) {
+      expect(jsonEncode(body), isNot(contains('private draft')));
+      return switch (action) {
+        'batchGet' => _reply([{'missing': '$_collection/a'}, {'missing': '$_collection/b'}]),
+        'commit' => _reply({}),
+        _ => _page([a, b]),
+      };
+    }).syncOnce();
+    expect((await repo.recording('a'))!.deleted, isTrue);
+    expect(await repo.refineCheckpoint('a'), isNull);
+    expect((await repo.recording('b'))!.deleted, isFalse);
+    expect((await repo.refineCheckpoint('b'))!.segments.single.text, 'private draft');
   });
 
   test('closing a session rejects a late download before applying it', () async {

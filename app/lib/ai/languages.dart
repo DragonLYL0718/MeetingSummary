@@ -38,11 +38,13 @@ Future<Map<String, String>> translateStrings(
   List<String> sources, {
   required String model,
   required Lang target,
+  bool Function()? isCurrent,
   void Function(int done)? onProgress,
 }) async {
   final out = <String, String>{};
   const batch = 60;
   for (var i = 0; i < sources.length; i += batch) {
+    if (isCurrent != null && !isCurrent()) break;
     final part = sources.sublist(i, (i + batch).clamp(0, sources.length));
     final raw = await client.generate(
       model: model,

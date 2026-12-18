@@ -3,8 +3,8 @@ import 'package:drift_flutter/drift_flutter.dart';
 
 part 'database.g.dart';
 
-// Every synced table carries updatedAt (ms since epoch, last-writer-wins),
-// a soft-delete flag and a local dirty flag that the sync engine clears.
+// Synced rows carry updatedAt (ms since epoch, last-writer-wins) and a local
+// dirty flag that the sync engine clears. Deletable records use soft deletes.
 
 class Projects extends Table {
   TextColumn get id => text()();
@@ -56,7 +56,7 @@ class Recordings extends Table {
   TextColumn get audioStatus => text().withDefault(const Constant('local'))();
   TextColumn get languages => text().withDefault(const Constant(''))();
   TextColumn get marks => text().withDefault(const Constant('[]'))();
-  // none | running | done | failed
+  // none | running | stopped | done | failed
   TextColumn get refineStatus => text().withDefault(const Constant('none'))();
   // Why the last refine failed, shown on the recording page.
   TextColumn get refineError => text().withDefault(const Constant(''))();
@@ -124,6 +124,17 @@ class ActionItems extends Table {
   Set<Column> get primaryKey => {id};
 }
 
+// One row per portable setting. Resetting a preference writes its default value.
+class SyncedSettings extends Table {
+  TextColumn get id => text()();
+  TextColumn get value => text()();
+  IntColumn get updatedAt => integer()();
+  BoolColumn get dirty => boolean().withDefault(const Constant(true))();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
 // Device-local key/value store (sync cursors, preferences). Never synced.
 class LocalKv extends Table {
   TextColumn get key => text()();
@@ -151,6 +162,7 @@ class AudioChunks extends Table {
     Transcripts,
     Summaries,
     ActionItems,
+    SyncedSettings,
     LocalKv,
     AudioChunks,
   ],
@@ -167,13 +179,14 @@ class AppDatabase extends _$AppDatabase {
           ));
 
   @override
-  int get schemaVersion => 3;
+  int get schemaVersion => 4;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
     onUpgrade: (m, from, to) async {
       if (from < 2) await m.createTable(audioChunks);
       if (from < 3) await m.addColumn(recordings, recordings.refineError);
+      if (from < 4) await m.createTable(syncedSettings);
     },
   );
 }

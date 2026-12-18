@@ -3,7 +3,9 @@ import 'package:uuid/uuid.dart';
 
 import '../audio/audio_store.dart';
 import '../core/memory.dart';
+import '../core/models.dart';
 import 'database.dart';
+import 'refine_checkpoint.dart';
 
 const _uuid = Uuid();
 String newId() => _uuid.v4();
@@ -138,20 +140,73 @@ class Repo {
     ));
   });
 
-  Future<void> deleteAudio(Recording? rec) async {
-    if (rec?.audioPath == null) return;
-    await audio.delete(rec!.audioPath!);
-    await updateRecording(rec.id, const RecordingsCompanion(
-      audioPath: Value(null),
-      audioStatus: Value('deleted'),
-    ));
-  }
+  Future<void> deleteAudio(Recording? rec) => db.transaction(() async {
+    if (rec == null) return;
+    if (rec.audioPath != null) {
+      await audio.delete(rec.audioPath!);
+      await updateRecording(rec.id, const RecordingsCompanion(
+        audioPath: Value(null),
+        audioStatus: Value('deleted'),
+      ));
+    }
+    await clearRefineCheckpoint(rec.id);
+  });
 
   /// Only this device has an audio path for a recording it started.
   Future<List<Recording>> unfinishedRecordings() =>
       (db.select(db.recordings)
             ..where((r) => r.endedAt.isNull() & r.audioPath.isNotNull() & r.deleted.equals(false)))
           .get();
+
+  // ---------- local refinement progress ----------
+
+  static String _checkpointKey(String id) => 'refine:$id';
+
+  Future<RefineCheckpoint?> refineCheckpoint(String id) async =>
+      RefineCheckpoint.decode(await kv(_checkpointKey(id)));
+
+  Future<void> saveRefineCheckpoint(String id, RefineCheckpoint checkpoint) => db.transaction(() async {
+    final rec = await recording(id);
+    if (rec == null || rec.deleted || rec.audioPath != checkpoint.audioPath || !checkpoint.valid) return;
+    await setKv(_checkpointKey(id), checkpoint.encode());
+  });
+
+  Future<void> clearRefineCheckpoint(String id) => deleteLocalCheckpoint(db, id);
+
+  /// Also called when sync accepts a recording tombstone from another device.
+  static Future<void> deleteLocalCheckpoint(AppDatabase db, String id) =>
+      (db.delete(db.localKv)..where((k) => k.key.equals(_checkpointKey(id)))).go();
+
+  /// Publish a complete transcript and retire its local draft atomically.
+  Future<void> finishRefinement({
+    required String recordingId,
+    required String audioPath,
+    required String model,
+    required List<Segment> segments,
+  }) => db.transaction(() async {
+    final rec = await recording(recordingId);
+    if (rec == null || rec.deleted || rec.audioPath != audioPath) return;
+    final existing = await (db.select(db.transcripts)
+          ..where((t) => t.recordingId.equals(recordingId) & t.kind.equals('refined') & t.deleted.equals(false))
+          ..orderBy([(t) => OrderingTerm.desc(t.createdAt)])
+          ..limit(1))
+        .getSingleOrNull();
+    await saveTranscript(
+      id: existing?.id ?? newId(),
+      recordingId: recordingId,
+      kind: 'refined',
+      model: model,
+      segments: Segment.encodeList(segments),
+      plainText: segments.map((s) => s.text).join('\n'),
+    );
+    final langs = segments.map((s) => s.lang).where((l) => l.isNotEmpty).toSet().join(',');
+    await updateRecording(recordingId, RecordingsCompanion(
+      refineStatus: const Value('done'),
+      refineError: const Value(''),
+      languages: langs.isEmpty ? const Value.absent() : Value(langs),
+    ));
+    await clearRefineCheckpoint(recordingId);
+  });
 
   // ---------- transcripts ----------
 
@@ -240,6 +295,34 @@ class Repo {
   Future<void> updateActionItem(String id, ActionItemsCompanion c) =>
       (db.update(db.actionItems)..where((a) => a.id.equals(id)))
           .write(c.copyWith(updatedAt: Value(nowMs()), dirty: const Value(true)));
+
+  // ---------- account settings ----------
+
+  Future<Map<String, String>> settings() async => {
+    for (final row in await db.select(db.syncedSettings).get()) row.id: row.value,
+  };
+
+  /// Legacy preferences have no edit time. They can fill gaps but must never
+  /// replace an existing value, either here or on another device.
+  Future<void> saveSettings(Map<String, String> changes, {bool seed = false}) async {
+    if (changes.isEmpty) return;
+    final edited = seed ? 0 : nowMs();
+    await db.transaction(() async {
+      for (final entry in changes.entries) {
+        final row = SyncedSettingsCompanion.insert(
+          id: entry.key,
+          value: entry.value,
+          updatedAt: edited,
+          dirty: const Value(true),
+        );
+        if (seed) {
+          await db.into(db.syncedSettings).insert(row, mode: InsertMode.insertOrIgnore);
+        } else {
+          await db.into(db.syncedSettings).insertOnConflictUpdate(row);
+        }
+      }
+    });
+  }
 
   // ---------- local key/value ----------
 

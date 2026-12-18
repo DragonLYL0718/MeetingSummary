@@ -51,7 +51,7 @@ class _LibraryHostState extends State<LibraryHost> {
     final store = widget.store;
     FirebaseAuthRest? auth;
     try {
-      applyLang(store, Lang.decode(store.prefs.getString('ui_language') ?? '') ?? systemLang());
+      applyLang(store, Lang.decode(store.uiLanguage) ?? systemLang());
       if (store.firebaseApiKey.isNotEmpty && store.firebaseProjectId.isNotEmpty) {
         auth = FirebaseAuthRest(store.firebaseApiKey, projectId: store.firebaseProjectId);
         if (await auth.restore() == null) {
@@ -142,14 +142,16 @@ class _LibraryHostState extends State<LibraryHost> {
         db = null;
       }
       db ??= _openDistinct(name, old);
-      final settings = await store.load(receivedKey: receivedKey);
+      final initial = await store.load(receivedKey: receivedKey);
       next = ProviderContainer(overrides: [
         dbProvider.overrideWithValue(db),
         settingsStoreProvider.overrideWithValue(store),
-        initialSettingsProvider.overrideWithValue(settings),
+        initialSettingsProvider.overrideWithValue(initial),
         sessionAuthProvider.overrideWithValue(auth),
         switchLibraryProvider.overrideWithValue(_open),
       ]);
+      if (auth != null) await next.read(settingsProvider.notifier).openAccount(next.read(repoProvider));
+      final settings = next.read(settingsProvider);
       await next.read(jobsProvider).recoverUnfinished();
       if (!mounted) throw StateError('Library host closed');
       if (old != null) {

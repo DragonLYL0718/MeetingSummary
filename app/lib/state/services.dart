@@ -17,6 +17,7 @@ import '../core/lang.dart';
 import '../core/memory.dart';
 import '../core/models.dart';
 import '../data/database.dart';
+import '../data/refine_checkpoint.dart';
 import '../data/repo.dart';
 import '../l10n/l10n.dart';
 import '../settings/settings.dart';
@@ -47,13 +48,45 @@ List<String> vocabularyOf(Project? project) => (project?.vocabulary ?? '')
     .where((s) => s.isNotEmpty)
     .toList();
 
+List<Lang> transcriptionLanguages(Project? project, AppSettings settings) {
+  final languages = decodeLangs(project?.languageCodes ?? '');
+  return languages.isEmpty ? settings.languages : languages;
+}
+
+List<String> refineLanguages(Project? project, AppSettings settings) =>
+    transcriptionLanguages(project, settings).map((l) => l.code).toList();
+
+/// Live details stay in this library, independent of the currently open page.
+class Refinements extends Notifier<Map<String, RefineProgress>> {
+  @override
+  Map<String, RefineProgress> build() => const {};
+
+  void set(String id, RefineProgress? progress) {
+    state = progress == null ? ({...state}..remove(id)) : {...state, id: progress};
+  }
+}
+
+final refinementsProvider = NotifierProvider<Refinements, Map<String, RefineProgress>>(Refinements.new);
+final refineCheckpointProvider = FutureProvider.autoDispose.family<RefineCheckpoint?, String>(
+  (ref, id) => ref.watch(repoProvider).refineCheckpoint(id),
+);
+
 enum SaveResult { saved, refining, discarded }
+
+/// Keep the defaults from recording start through saving and automatic refinement.
+typedef RecordingDefaults = ({AudioPolicy audioPolicy, bool autoRefine});
 
 /// Long-running jobs that outlive a page: refinement, audio policy, summaries, memory.
 class Jobs {
-  Jobs(this.ref, {this.waitToRetry = Future<void>.delayed});
+  Jobs(this.ref, {this.waitToRetry}) {
+    ref.onDispose(() {
+      for (final job in _runs.values) {
+        job.control.stop();
+      }
+    });
+  }
   final Ref ref;
-  final Future<void> Function(Duration) waitToRetry;
+  final Future<void> Function(Duration)? waitToRetry;
   int _running = 0;
 
   bool get busy => _running > 0;
@@ -76,8 +109,8 @@ class Jobs {
     return c;
   }
 
-  AudioPolicy policyFor(Project? project) =>
-      project?.audioPolicy == null ? _settings.audioPolicy : parsePolicy(project!.audioPolicy);
+  AudioPolicy policyFor(Project? project, {AudioPolicy? fallback}) =>
+      project?.audioPolicy == null ? fallback ?? _settings.audioPolicy : parsePolicy(project!.audioPolicy);
 
   /// A text-only save without words needs an explicit decision about the only copy.
   Future<SaveResult?> saveRecording(
@@ -85,9 +118,12 @@ class Jobs {
     required String? projectId,
     required String title,
     required Future<bool?> Function() keepAudioIfEmpty,
+    RecordingDefaults? defaults,
   }) => _track(() async {
+    final defaultPolicy = defaults?.audioPolicy ?? _settings.audioPolicy;
+    final autoRefine = defaults?.autoRefine ?? _settings.autoRefine;
     final project = projectId == null ? null : await _repo.project(projectId);
-    final policy = policyFor(project);
+    final policy = policyFor(project, fallback: defaultPolicy);
     final rec = await _repo.recording(id);
     if (rec == null || rec.deleted) return null;
     var deleteAudio = false;
@@ -104,8 +140,8 @@ class Jobs {
     }
     await _repo.updateRecording(id, RecordingsCompanion(projectId: Value(projectId), title: Value(title)));
     if (deleteAudio) await _repo.deleteAudio(rec);
-    if (policy != AudioPolicy.none && _settings.autoRefine && _settings.hasGemini) {
-      unawaited(refine(id).catchError((_) {}));
+    if (policy != AudioPolicy.none && autoRefine && _settings.hasGemini) {
+      unawaited(refine(id, defaultPolicy: defaultPolicy).catchError((_) {}));
       return SaveResult.refining;
     }
     return SaveResult.saved;
@@ -114,6 +150,7 @@ class Jobs {
   /// Converts an audio or video file into a recording of [projectId] (null: unfiled) and transcribes it.
   /// The user's file is left untouched; the app keeps its own 16 kHz copy for refining.
   Future<String> importAudio(XFile file, {String? projectId}) => _track(() async {
+    final defaultPolicy = _settings.audioPolicy;
     final audio = ref.read(audioStoreProvider);
     final id = newId();
     final sink = await audio.create(id);
@@ -147,65 +184,134 @@ class Jobs {
       updatedAt: now,
     ));
     // Imports have no live transcript. Keep the copy until transcription succeeds.
-    if (_settings.hasGemini) unawaited(refine(id).catchError((_) {}));
+    if (_settings.hasGemini) unawaited(refine(id, defaultPolicy: defaultPolicy).catchError((_) {}));
     return id;
   });
 
-  Future<void> refine(String recordingId) => _track(() async {
-    final audio = ref.read(audioStoreProvider);
-    Future<Recording> requireAudio() async {
-      final rec = await _repo.recording(recordingId);
-      if (rec == null || rec.deleted || !await audio.exists(rec.audioPath)) {
-        throw StateError(tr('The audio for this recording is no longer on this device, so it cannot be refined'));
-      }
-      return rec;
-    }
+  final _runs = <String, ({RefineControl control, Future<void> done})>{};
 
-    final rec = await requireAudio();
-    final project = rec.projectId == null ? null : await _repo.project(rec.projectId!);
-    await _repo.updateRecording(recordingId, const RecordingsCompanion(refineStatus: Value('running'), refineError: Value('')));
+  void stopRefinement(String id) {
+    if (ref.read(refinementsProvider)[id]?.stage != RefineStage.saving) {
+      _runs[id]?.control.stop();
+    }
+  }
+
+  Future<void> refine(String recordingId, {AudioPolicy? defaultPolicy}) {
+    final current = _runs[recordingId];
+    if (current != null) return current.done;
+    final control = RefineControl();
+    final progress = ref.read(refinementsProvider.notifier);
+    final done = _track(() async {
+      try {
+        await _refine(recordingId, defaultPolicy ?? _settings.audioPolicy, control, progress);
+      } finally {
+        _runs.remove(recordingId);
+        if (ref.mounted) {
+          ref.invalidate(refineCheckpointProvider(recordingId));
+          progress.set(recordingId, null);
+        }
+      }
+    });
+    _runs[recordingId] = (control: control, done: done);
+    progress.set(recordingId, const RefineProgress());
+    return done;
+  }
+
+  Future<void> _refine(String recordingId, AudioPolicy fallback, RefineControl control, Refinements progress) async {
+    final repo = _repo;
+    final audio = ref.read(audioStoreProvider);
+    final rec = await repo.recording(recordingId);
+    StateError missingAudio() => StateError(tr('The audio for this recording is no longer on this device, so it cannot be refined'));
+    if (rec == null || rec.deleted || !await audio.exists(rec.audioPath)) throw missingAudio();
+    final path = rec.audioPath!;
+    var removed = false;
+    final subscription = repo.watchRecording(recordingId).listen((updated) {
+      if (updated == null || updated.deleted || updated.audioPath != path) {
+        removed = true;
+        control.stop();
+      }
+    });
     try {
+      await repo.updateRecording(recordingId, const RecordingsCompanion(refineStatus: Value('running'), refineError: Value('')));
+      control.check();
+      final project = rec.projectId == null ? null : await repo.project(rec.projectId!);
+      final client = _client();
       final model = _settings.refineModel;
-      final refiner = Refiner(_client(), model: model, waitToRetry: (delay) async {
-        await waitToRetry(delay);
-        // The user can delete the audio while we wait.
-        await requireAudio();
-      });
+      final languages = refineLanguages(project, _settings);
+      final vocabulary = vocabularyOf(project);
+      final chunkMs = Refiner.chunkSize(kIsWeb).inMilliseconds;
+      final pcm = await audio.readPcm(path);
+      control.check();
+      final saved = await repo.refineCheckpoint(recordingId);
+      final resume = saved != null && saved.matches(
+        audioPath: path,
+        pcmBytes: pcm.length,
+        chunkMs: chunkMs,
+        model: model,
+        languageCodes: languages,
+        vocabulary: vocabulary,
+      );
+      Future<void> checkpoint(int done, List<Segment> segments) => repo.saveRefineCheckpoint(
+        recordingId,
+        RefineCheckpoint(
+          audioPath: path,
+          pcmBytes: pcm.length,
+          chunkMs: chunkMs,
+          model: model,
+          languageCodes: languages,
+          vocabulary: vocabulary,
+          completed: done,
+          segments: segments,
+        ),
+      );
+
+      control.check();
+      if (!resume) await checkpoint(0, const []);
+      final refiner = Refiner(client, model: model, waitToRetry: waitToRetry);
       final segs = await refiner.refine(
-        await audio.readPcm(rec.audioPath!),
+        pcm,
         inline: kIsWeb,
-        languageCodes: decodeLangs(project?.languageCodes ?? (_settings.languageCodes)).map((l) => l.code).toList(),
-        vocabulary: vocabularyOf(project),
+        languageCodes: languages,
+        vocabulary: vocabulary,
+        completed: resume ? saved.completed : 0,
+        previous: resume ? saved.segments : const [],
+        onCheckpoint: checkpoint,
+        onProgress: (value) => progress.set(recordingId, value),
+        beforeAttempt: () async {
+          // Never retry against a closed client or send deleted audio from memory.
+          if (client != _client()) throw StateError(tr('The API key changed. Please resume refinement.'));
+          if (!await audio.exists(path)) throw missingAudio();
+        },
+        control: control,
       );
       if (!segs.any((s) => s.text.trim().isNotEmpty)) {
+        await repo.clearRefineCheckpoint(recordingId);
         throw GeminiException(tr('Transcription returned no text. The audio was kept so you can retry.'));
       }
-      final existing = (await _repo.watchTranscripts(recordingId).first)
-          .where((t) => t.kind == 'refined')
-          .firstOrNull;
-      await _repo.saveTranscript(
-        id: existing?.id ?? newId(),
-        recordingId: recordingId,
-        kind: 'refined',
-        model: model,
-        segments: Segment.encodeList(segs),
-        plainText: segs.map((s) => s.text).join('\n'),
-      );
-      final langs = segs.map((s) => s.lang).where((l) => l.isNotEmpty).toSet().join(',');
-      await _repo.updateRecording(recordingId, RecordingsCompanion(
-        refineStatus: const Value('done'),
-        languages: langs.isEmpty ? const Value.absent() : Value(langs),
-      ));
+      await repo.finishRefinement(recordingId: recordingId, audioPath: path, model: model, segments: segs);
     } catch (e) {
-      await _repo.updateRecording(recordingId, RecordingsCompanion(refineStatus: const Value('failed'), refineError: Value('$e')));
+      if (!ref.mounted) rethrow;
+      final stopped = control.stopped && !removed;
+      final error = removed ? missingAudio() : e;
+      final latest = await repo.recording(recordingId);
+      if (latest != null && !latest.deleted) {
+        await repo.updateRecording(recordingId, RecordingsCompanion(
+          refineStatus: Value(stopped ? 'stopped' : 'failed'),
+          refineError: Value(stopped ? '' : '$error'),
+        ));
+      }
+      if (stopped) throw const RefineStopped();
+      if (removed) throw error;
       rethrow;
+    } finally {
+      await subscription.cancel();
     }
     // A recording can move between projects while the transcription runs.
-    final saved = await _repo.recording(recordingId);
-    if (saved == null || saved.deleted || saved.audioPath != rec.audioPath) return;
-    final target = saved.projectId == null ? null : await _repo.project(saved.projectId!);
-    if (policyFor(target) != AudioPolicy.keep) await _repo.deleteAudio(saved);
-  });
+    final saved = await repo.recording(recordingId);
+    if (saved == null || saved.deleted || saved.audioPath != path) return;
+    final target = saved.projectId == null ? null : await repo.project(saved.projectId!);
+    if (policyFor(target, fallback: fallback) != AudioPolicy.keep) await repo.deleteAudio(saved);
+  }
 
   Future<String> buildSummaryPrompt({
     required String? projectId,
@@ -247,7 +353,8 @@ class Jobs {
       templateId: templateId,
       extra: extra,
     );
-    final result = await summarize(_client(), model: _settings.summaryModel, prompt: prompt, language: L10n.name);
+    final model = _settings.summaryModel;
+    final result = await summarize(_client(), model: model, prompt: prompt, language: L10n.name);
     final id = newId();
     final t = nowMs();
     final c = result.content;
@@ -257,7 +364,7 @@ class Jobs {
       recordingIds: Value(jsonEncode(recordingIds)),
       title: c.title.isEmpty ? tr('Summary') : c.title,
       content: Value(jsonEncode(c.toJson())),
-      model: Value(_settings.summaryModel),
+      model: Value(model),
       prompt: Value(prompt),
       suggestions: Value(MemorySuggestion.encodeList(projectId == null ? [] : result.suggestions)),
       createdAt: t,

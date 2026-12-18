@@ -120,7 +120,12 @@ class SyncController extends Notifier<SyncState> {
     _running = true;
     state = SyncState(email: state.email, syncing: true, lastSync: state.lastSync);
     try {
-      await sync.syncOnce();
+      try {
+        await sync.syncOnce();
+      } finally {
+        // A conflict may have changed local settings before a later request failed.
+        if (ref.mounted) await ref.read(settingsProvider.notifier).refreshFromAccount();
+      }
       if (ref.mounted) state = SyncState(email: state.email, lastSync: DateTime.now());
     } catch (e) {
       if (ref.mounted) state = SyncState(email: state.email, lastSync: state.lastSync, error: '$e');
@@ -133,3 +138,9 @@ class SyncController extends Notifier<SyncState> {
 }
 
 final syncProvider = NotifierProvider<SyncController, SyncState>(SyncController.new);
+
+// Only calculate while Settings is visible, once per successful sync.
+final firestoreUsageProvider = FutureProvider.autoDispose<FirestoreUsage?>((ref) async {
+  if (ref.watch(syncProvider.select((s) => s.lastSync)) == null) return null;
+  return ref.read(syncProvider.notifier)._sync?.estimateStorage();
+});

@@ -48,10 +48,25 @@ class RecordingRow extends ConsumerWidget {
       duration(rec.durationMs),
       if (rec.languages.isNotEmpty) _langs(rec.languages),
     ].join(' · ');
+    final progress = ref.watch(refinementsProvider.select((all) => all[rec.id]));
     final tags = [
-      if (rec.refineStatus == 'running') Tag(tr('Refining'), tone: Tone.amber),
-      if (rec.refineStatus == 'done') Tag(tr('Refined'), tone: Tone.green),
-      if (rec.refineStatus == 'failed') Tag(tr('Refine failed'), tone: Tone.red),
+      if (progress != null)
+        Tag(
+          progress.retryAt != null
+              ? tr('Retry {0} · {1}/{2}', [progress.retries + 1, progress.completed + 1, progress.total])
+              : progress.completed < progress.total
+                  ? tr('Refining {0}/{1}', [progress.completed + 1, progress.total])
+                  : tr('Refining'),
+          tone: Tone.amber,
+        )
+      else if (rec.refineStatus == 'running' && rec.audioPath == null)
+        Tag(tr('Refining'), tone: Tone.amber)
+      else if (rec.refineStatus == 'stopped' || rec.refineStatus == 'running')
+        Tag(tr('Refinement stopped'))
+      else if (rec.refineStatus == 'done')
+        Tag(tr('Refined'), tone: Tone.green)
+      else if (rec.refineStatus == 'failed')
+        Tag(tr('Refine failed'), tone: Tone.red),
       if (summarized) Tag(tr('Summarized'), tone: Tone.blue),
     ];
     final r = BorderRadius.circular(14);

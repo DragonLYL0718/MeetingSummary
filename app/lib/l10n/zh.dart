@@ -217,10 +217,36 @@ const zh = <String, String>{
   'Copied': '已复制',
   'Delete this audio?': '删除这段音频？',
   'The transcript stays, but you will not be able to play or refine it again.': '转录会保留，但之后无法回放或重新精修。',
-  'The last refine failed. Check your network and API key, then tap "Refine transcript" to retry.':
-      '上次精修没有成功。可以检查网络和 API Key 后点「精修转录」重试。',
-  'Gemini is adding speakers and timestamps. Temporary failures are retried up to twice per audio segment.':
-      'Gemini 正在补充说话人和时间戳。遇到临时故障时，每段音频最多自动重试两次。',
+  'Gemini returned no speech.': 'Gemini 未识别到语音。',
+  'Gemini did not finish transcribing this segment.': 'Gemini 未完成本段转录。',
+  'Gemini is busy (503).': 'Gemini 服务繁忙（503）。',
+  'Gemini rate limit reached (429).': 'Gemini 已限制请求频率（429）。',
+  'The request timed out.': '请求超时。',
+  'Could not reach Gemini.': '无法连接 Gemini。',
+  'Could not read the response from Gemini.': '无法解析 Gemini 返回的内容。',
+  'The API key changed. Please resume refinement.': 'API Key 已更改，请继续精修。',
+  'Preparing audio…': '正在准备音频…',
+  'Saving transcript…': '正在保存转录…',
+  'Uploading segment {0} of {1}': '正在上传第 {0}/{1} 段',
+  'Transcribing segment {0} of {1}': '正在转录第 {0}/{1} 段',
+  'Upload paused · Segment {0} of {1}': '等待重试上传 · 第 {0}/{1} 段',
+  'Transcription paused · Segment {0} of {1}': '等待重试转录 · 第 {0}/{1} 段',
+  'Stop refinement': '停止精修',
+  'Refinement stopped': '精修已停止',
+  'Restart refinement': '从头精修',
+  'Resume refinement': '继续精修',
+  'Completed {0} of {1} segments': '已完成 {0}/{1} 段',
+  'Retries this segment: {0} · Total: {1}': '本段已重试 {0} 次 · 本次累计 {1} 次',
+  'Stopped at segment {0} of {1}': '停在第 {0}/{1} 段',
+  'Retry {0} in {1} s': '{1} 秒后进行第 {0} 次重试',
+  'Retry {0} · {1}/{2}': '第 {0} 次重试 · 第 {1}/{2} 段',
+  'Refining {0}/{1}': '精修中 · 第 {0}/{1} 段',
+  'Check your connection and Gemini API key, then try again.': '请检查网络连接和 Gemini API Key 后重试。',
+  'Transcription settings changed. Restarting will process all segments again.': '转录设置已更改，重新精修会从第一段开始。',
+  'Temporary errors retry automatically until you stop. Completed segments are saved on this device.':
+      '遇到临时故障会持续自动重试，直到你停止。已完成的片段会保存在本机。',
+  'Resume from segment {0}. Completed segments will be skipped.': '从第 {0} 段继续，已完成的片段不会重复转录。',
+  'No segments were saved. Retrying will start from the beginning.': '没有已保存的片段，重试会从头开始。',
   'Refined version': '精修版',
   'Live version': '实时版',
   'No transcript': '没有转录',
@@ -230,8 +256,9 @@ const zh = <String, String>{
   'Tap a speaker name to rename it; the project remembers.': '点说话人名字可以改名，项目会记住。',
   'Settings': '设置',
   'Models and API key': '模型与 API Key',
-  'Stored only in this device\'s keychain and never synced. Get one free under "Get API key" at aistudio.google.com.':
-      '只保存在这台设备的钥匙串里，不会同步。到 aistudio.google.com 的「Get API key」免费申请。',
+  'Paste key': '粘贴密钥',
+  'Your key is saved locally. You can transfer it to another device when approving QR sign-in.':
+      '密钥保存在本机。确认扫码登录时，你可以选择将密钥传给另一台设备。',
   'Save and verify': '保存并验证',
   'Verified': '已验证',
   'Verification failed: {0}': '验证失败：{0}',
@@ -304,11 +331,21 @@ const zh = <String, String>{
   'Finish signing in with Google in the browser page that just opened, then come back here.': '请在刚打开的浏览器页面中完成 Google 登录，然后回到这里。',
   'Or sign in without a password': '也可以免密码登录',
   'Sign in with Google': '用 Google 登录',
-  'Sync projects, transcripts, summaries and memory across devices with your own Firebase project (the free Spark plan is enough): create a project in the Firebase console, enable Email/Password (and Google, for one-click sign-in) in Authentication, create a Firestore database, and paste the rules from firebase/firestore.rules in the repository. The Web API key and project ID are under Project settings → General.': '多台设备之间同步项目、转录、总结和记忆。需要你自己的 Firebase 项目（免费的 Spark 方案即可）：在 Firebase 控制台新建项目，启用 Authentication 的「电子邮件/密码」（想一键登录再启用「Google」），创建 Firestore 数据库，再把仓库里 firebase/firestore.rules 的规则粘贴进去。Web API Key 和项目 ID 在「项目设置 → 常规」里。',
+  'When you sign in, projects, transcripts, summaries, memory and to-dos sync automatically. Your model choices, languages, theme, live translation defaults and bilingual display settings sync too.':
+      '登录后，项目、转录、总结、记忆和待办会自动同步。模型选择、语言、主题、实时翻译默认开关和双语显示设置也会一起同步。',
+  'Changes to automatic refinement and default audio retention affect future recordings across devices. Sync excludes audio files, API keys, Firebase configuration, the audio source, macOS live service choices and cached interface translations.':
+      '更改自动精修和默认音频保留设置会影响各台设备今后的录音。音频文件、API 密钥、Firebase 配置、录音源、macOS 实时服务选择和界面翻译缓存不会同步。',
   'Project ID': '项目 ID',
   ' · last synced {0}': ' · 上次同步 {0}',
   'Signed in as {0}{1}': '已登录 {0}{1}',
   'Sync now': '立即同步',
+  'Firestore storage for this account': '本账号的 Firestore 存储用量',
+  'About {0}': '约 {0}',
+  'Synced documents {0} · Default indexes {1} · Audio excluded': '已同步文档 {0} · 默认索引 {1} · 不含音频',
+  'Storage use will appear after sync completes.': '同步完成后将显示存储用量。',
+  'Estimating storage…': '正在估算存储用量…',
+  'Could not estimate storage. Try syncing again.': '无法估算存储用量，请重新同步。',
+  'View project usage in Firebase': '在 Firebase 中查看项目用量',
   'Sign out': '退出',
   'Email': '邮箱',
   'Password': '密码',
@@ -428,6 +465,7 @@ const zh = <String, String>{
   'Transcription disconnected: {0}': '转录连接已断开：{0}',
   'Translating the interface into {0}: {1}/{2}': '正在把界面翻译成 {0}：{1}/{2}',
   'Translation failed: {0}': '翻译失败：{0}',
+  'Some translations are missing. Try again.': '部分内容尚未翻译，请重试。',
   'Translation only': '只看译文',
   'Type a language, written in any language, e.g. "日本語", "Spanish", "西班牙语".':
       '输入一种语言，用什么语言写都可以，例如「日本語」「Spanish」「西班牙语」。',
@@ -471,7 +509,6 @@ const zh = <String, String>{
   'Custom model ID': '自定义模型 ID',
   'Custom model ID…': '自定义模型 ID…',
   'Recommended': '推荐',
-  'The last refine failed: {0}': '上次精修失败：{0}',
   'Play': '播放',
   'Playback speed': '播放速度',
   'Click a line to play from there.': '点击某一句，从那里开始播放。',
@@ -482,4 +519,61 @@ const zh = <String, String>{
   'Refresh the model list': '刷新模型列表',
   'Free-tier limits are per Google Cloud project, and the daily count resets at midnight Pacific time. Google does not publish the figures marked "approx."; they come from AI Studio readings in November 2026. Your project\'s actual limits are at aistudio.google.com/rate-limit.':
       '免费额度按 Google Cloud 项目计算，每日次数在太平洋时间 0 点重置。标「约」的数字 Google 没有公布，来自 2026 年 11 月 AI Studio 的公开读数。你项目的实际额度见 aistudio.google.com/rate-limit。',
+
+  // Setup guides
+  'How to get an API key': '如何获取 API Key',
+  'One Gemini API key can be used for transcription, translation and summaries. You can record audio without a key or a Firebase account.':
+      '转录、翻译和总结可以共用一个 Gemini API Key。只录音无需密钥，也无需 Firebase 账号。',
+  'Sign in to Google AI Studio': '登录 Google AI Studio',
+  'Open the API Keys page. Sign in with Google or choose Create account if needed. Review the terms. If a default project and key are already listed, skip to step 3.':
+      '打开 API 密钥页面，用 Google 账号登录。还没有账号时，先点「创建账号」。阅读并确认相关条款。如果已有默认项目和密钥，直接看第 3 步。',
+  'Open Google AI Studio': '打开 Google AI Studio',
+  'Create a key for your project': '为项目创建密钥',
+  'Choose Create API key, name your key, select or create a project and confirm. If an existing Google Cloud project is missing, open Dashboard → Projects → Import projects, then return to API Keys.':
+      '点「创建 API 密钥」，给密钥命名，选择或新建项目后确认创建。如果找不到已有的 Google Cloud 项目，先到「控制台 → 项目 → 导入项目」中导入，再返回 API 密钥页面。',
+  'Copy and verify the key': '复制并验证密钥',
+  'Copy the full key in AI Studio. Back in MeetingSummary, paste it into Gemini API Key and choose Save and verify. Look for Verified and the model count. Keep the key private.':
+      '在 AI Studio 中复制完整密钥，回到 MeetingSummary，粘贴到「Gemini API Key」，点「保存并验证」。成功后会看到「已验证」和模型数量。请妥善保管密钥。',
+  'Choose a model for each task': '为各个环节选择模型',
+  'Start with the recommended models. Choose Transcribe Live for live captions and Transcribe for speaker labels after recording. Translation and summaries use text models. Select a model name to change it.':
+      '可以先用标有「推荐」的模型。实时转录选 Transcribe Live，录音后精修和区分说话人选 Transcribe。翻译和总结使用文本模型。点模型名称即可更换。',
+  'Troubleshoot verification and quotas': '排查验证和额度问题',
+  'If verification fails, check your connection and copy the Gemini key again. The Firebase Web API Key belongs in Account and sync. If a model hits its quota, check the project limits in AI Studio.':
+      '如果验证失败，请检查网络并重新复制 Gemini 密钥。Firebase 的 Web API Key 请填在「账号与同步」里。如果某个模型的额度用完了，可以到 AI Studio 查看项目限额。',
+  'View rate limits': '查看用量限额',
+  'Read the guides in your language': '用所选语言阅读指引',
+  'Choose Interface language under Settings → Language. If you already chose a language, translation starts after verification. If it fails, go back to Language and choose Retry.':
+      '在「设置 → 语言」中选择「界面语言」。如果之前已选好其他语言，密钥验证通过后会自动开始翻译。翻译失败时，回到「语言」点「重试」。',
+  'How to set up sync': '如何设置同步',
+  'Firebase sync is optional and works without a Gemini key. If you already signed in on another device, skip to the last step.':
+      'Firebase 同步可按需开启，无需 Gemini 密钥。如果已有一台设备登录，直接看最后一步。',
+  'Create a Firebase project': '创建 Firebase 项目',
+  'Sign in to the Firebase console with Google. Choose Create a project and give it a name. Use a separate project for MeetingSummary. You can start on the free Spark plan and skip Google Analytics.':
+      '用 Google 账号登录 Firebase 控制台，点「创建项目」，为 MeetingSummary 单独建一个项目并命名。可以先用免费的 Spark 方案，跳过 Google Analytics。',
+  'Open Firebase console': '打开 Firebase 控制台',
+  'Enable sign-in': '启用登录方式',
+  'Open Authentication → Get started → Sign-in method. Select Email/Password, enable it and save. For Google sign-in, enable Google, select a support email and save.':
+      '打开「Authentication → 开始使用 → 登录方法」，选择「电子邮件/密码」，启用并保存。如需用 Google 登录，再启用 Google，选择支持邮箱并保存。',
+  'Authorize Google sign-in (optional)': '为 Google 登录授权（可选）',
+  'In Authentication → Settings → Authorized domains, add the hostname of your web app (for example, {0}) or {1} for the installed app. Allow browser pop-ups when signing in.':
+      '在「Authentication → 设置 → 已获授权的网域」中添加网页版的域名（例如 {0}）。使用安装版时添加 {1}。登录时请允许浏览器弹出窗口。',
+  'Create the Firestore database': '创建 Firestore 数据库',
+  'Open Firestore Database → Create database. Choose Standard edition, keep the database ID as {0}, select a location and start in production mode.':
+      '打开「Firestore Database → 创建数据库」。选择标准版，数据库 ID 保留为 {0}，选择数据存放位置，再选生产模式并创建。',
+  'Publish the access rules': '发布访问规则',
+  'Copy the entire rules file below. In Firestore Database → Rules, replace the starter rules in your new project and choose Publish. If you share a project with other apps, preserve their rules.':
+      '打开下方的规则文件，复制全部内容。在「Firestore Database → 规则」中替换新项目的初始规则，点「发布」。如果与其他应用共用项目，请保留它们已有的规则。',
+  'Open Firestore rules': '打开 Firestore 规则文件',
+  'Find the Web API Key and Project ID': '获取 Web API Key 和项目 ID',
+  'Open the gear menu → Project settings → General. Copy the Web API Key and Project ID from the same project. The project ID is different from the project number.':
+      '点齿轮图标，进入「项目设置 → 常规」。复制同一项目的 Web API Key 和项目 ID。请核对项目 ID，避免误填项目编号。',
+  'If the key is missing': '如果找不到密钥',
+  'Under Your apps, select the Web icon (</>), enter a nickname and register the app. In the web configuration, copy {0} for Web API Key and {1} for Project ID. You can skip the SDK installation.':
+      '在「您的应用」下选择 Web 图标（</>），输入昵称并注册应用。Web 配置中的 {0} 对应 Web API Key，{1} 对应项目 ID。可以跳过安装 SDK 的步骤。',
+  'Sign in and check sync': '登录并检查同步',
+  'In Account and sync, paste both values. Enter your email and a new password, then choose Create account. You can also choose Sign in for an existing account or Sign in with Google. Choose Sync now and check the last sync time. If access is denied, check the project ID and published rules.':
+      '回到「账号与同步」，分别粘贴这两项。填写邮箱和新密码，点「注册新账号」。已有账号可点「登录」，也可以选「用 Google 登录」。登录后点「立即同步」，查看上次同步时间。如果提示权限不足，检查项目 ID 和已发布的规则。',
+  'Connect another device': '连接另一台设备',
+  'Choose Add a device on the signed-in device. On the new device, choose Sign in with QR code and scan or paste the code. Check that the digits match before approving. Uncheck “Also send the Gemini API key” to keep the key on this device.':
+      '在已登录的设备上点「添加设备」。新设备点「扫码登录」，扫描二维码或粘贴登录码。确认两边数字一致后再点「允许」。如需将密钥留在本机，取消勾选「同时发送 Gemini API Key」。',
 };

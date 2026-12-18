@@ -218,6 +218,9 @@ void main() {
     final repo = a.read(repoProvider);
     expect(await projects(), isEmpty);
     await repo.createProject('Private A');
+    await a.read(settingsProvider.notifier).update(
+      (s) => s.copyWith(themeMode: ThemeMode.dark, uiLanguage: 'zh-Hans|简体中文'),
+    );
     await repo.setKv('cursor:a:projects', '123');
     final sink = await web.createAudioStore(aDb).create('same-id');
     await sink.add(Uint8List.fromList([1, 2]));
@@ -231,6 +234,8 @@ void main() {
     expect((await projects()).single.name, 'Local only');
     expect(find.text('Private A'), findsNothing);
     expect(current().read(settingsProvider).geminiKey, isEmpty);
+    expect(current().read(settingsProvider).themeMode, ThemeMode.system);
+    expect(current().read(settingsProvider).uiLanguage, isEmpty);
     expect(await SettingsStore.secure.read(key: 'firebase_session'), isNull);
 
     await switchTo('b');
@@ -238,6 +243,8 @@ void main() {
     expect(await current().read(repoProvider).kv('cursor:a:projects'), isNull);
     expect(await web.createAudioStore(current().read(dbProvider)).exists(sink.ref), isFalse);
     expect(current().read(settingsProvider).geminiKey, isEmpty);
+    expect(current().read(settingsProvider).themeMode, ThemeMode.system);
+    expect(current().read(settingsProvider).uiLanguage, isEmpty);
     expect(current().read(sectionProvider).kind, SectionKind.home);
     await current().read(repoProvider).createProject('Private B');
     await switchTo(null);
@@ -249,6 +256,8 @@ void main() {
     expect(await restored.kv('cursor:a:projects'), '123');
     expect(await web.createAudioStore(current().read(dbProvider)).readPcm(sink.ref), [1, 2]);
     expect(current().read(settingsProvider).geminiKey, 'key-a');
+    expect(current().read(settingsProvider).themeMode, ThemeMode.dark);
+    expect(current().read(settingsProvider).uiLanguage, 'zh-Hans|简体中文');
     final session = jsonDecode((await SettingsStore.secure.read(key: 'firebase_session'))!);
     expect(session['uid'], 'a');
     await tester.pumpWidget(const SizedBox());

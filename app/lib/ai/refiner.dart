@@ -9,34 +9,79 @@ import '../core/models.dart';
 import '../l10n/l10n.dart';
 import 'gemini_client.dart';
 
+enum RefineStage { preparing, uploading, transcribing, saving }
+
+/// Counts retries that have actually started, excluding the first attempt.
+class RefineProgress {
+  const RefineProgress({
+    this.stage = RefineStage.preparing,
+    this.completed = 0,
+    this.total = 0,
+    this.startMs = 0,
+    this.endMs = 0,
+    this.retries = 0,
+    this.totalRetries = 0,
+    this.retryAt,
+    this.reason,
+  });
+
+  final RefineStage stage;
+  final int completed, total, startMs, endMs, retries, totalRetries;
+  final DateTime? retryAt;
+  final String? reason;
+}
+
+class RefineStopped implements Exception {
+  const RefineStopped();
+}
+
+/// Each recording owns a separate stop signal. Rotate it on every attempt so
+/// long outages do not keep old HTTP requests and their audio buffers alive.
+class RefineControl {
+  var _abort = Completer<void>();
+
+  bool get stopped => _abort.isCompleted;
+
+  void stop() {
+    if (!stopped) _abort.complete();
+  }
+
+  void check() {
+    if (stopped) throw const RefineStopped();
+  }
+
+  Future<void> _beginAttempt() {
+    check();
+    _abort = Completer<void>();
+    return _abort.future;
+  }
+
+  Future<void> _wait(Duration delay, Future<void> Function(Duration)? waitToRetry) async {
+    check();
+    final elapsed = Completer<void>();
+    final timer = waitToRetry == null ? Timer(delay, elapsed.complete) : null;
+    try {
+      await Future.any([waitToRetry?.call(delay) ?? elapsed.future, _abort.future]);
+      check();
+    } finally {
+      timer?.cancel();
+    }
+  }
+}
+
 /// Second pass over the saved audio with Gemini Transcribe 1: speakers and word timestamps.
 ///
 /// Diarization works on at most 15 minutes, so longer audio is sent in 14-minute
 /// chunks. Speaker labels are per chunk; the app lets users rename them.
 class Refiner {
-  Refiner(this.client, {required this.model, this.waitToRetry = Future<void>.delayed});
+  Refiner(this.client, {required this.model, this.waitToRetry});
   final GeminiClient client;
   final String model;
-  final Future<void> Function(Duration) waitToRetry;
+  final Future<void> Function(Duration)? waitToRetry;
 
-  Future<List<Segment>> _retryChunk(Future<List<Segment>> Function() run) async {
-    for (final seconds in const [2, 5]) {
-      var wait = seconds;
-      try {
-        final segments = await run();
-        if (segments.any((s) => s.text.trim().isNotEmpty)) return segments;
-      } on GeminiException catch (e) {
-        final status = e.status;
-        if (status != null && status < 500 && status != 408 && status != 429) rethrow;
-        wait = (e.retryAfterSeconds ?? seconds).clamp(seconds, 120);
-      } catch (e) {
-        if (e is! TimeoutException && e is! http.ClientException && e is! FormatException) rethrow;
-      }
-      await waitToRetry(Duration(seconds: wait));
-    }
-    // A single chunk can be silent. Jobs checks the whole recording for usable text.
-    return run();
-  }
+  // Inline requests are capped at 20 MB, so they carry 5 minutes (about 13 MB as base64).
+  static Duration chunkSize(bool inline) => Duration(minutes: inline ? 5 : 14);
+  static const _delays = [2, 5, 10, 20, 40, 60];
 
   /// [inline] sends audio inside the request instead of through the Files API, which browsers cannot use.
   Future<List<Segment>> refine(
@@ -44,35 +89,115 @@ class Refiner {
     bool inline = false,
     List<String> languageCodes = const [],
     List<String> vocabulary = const [],
-    void Function(int done, int total)? onProgress,
+    RefineControl? control,
+    int completed = 0,
+    List<Segment> previous = const [],
+    Future<void> Function()? beforeAttempt,
+    Future<void> Function(int done, List<Segment> segments)? onCheckpoint,
+    void Function(RefineProgress progress)? onProgress,
   }) async {
-    // Inline requests are capped at 20 MB, so they carry 5 minutes (about 13 MB as base64).
-    final chunks = splitPcm(pcm, Duration(minutes: inline ? 5 : 14));
-    final out = <Segment>[];
-    for (var i = 0; i < chunks.length; i++) {
-      onProgress?.call(i, chunks.length);
+    final job = control ?? RefineControl();
+    job.check();
+    final chunks = splitPcm(pcm, chunkSize(inline));
+    final out = [...previous];
+    var totalRetries = 0;
+    for (var i = completed; i < chunks.length; i++) {
       final c = chunks[i];
       UploadedFile? file;
+      var retries = 0;
+      var emptyResults = 0;
+      var invalidResults = 0;
+      var stage = RefineStage.transcribing;
+      void report({Duration? delay, String? reason}) => onProgress?.call(RefineProgress(
+        stage: stage,
+        completed: i,
+        total: chunks.length,
+        startMs: c.offsetMs,
+        endMs: c.offsetMs + (c.bytes.length - wavHeaderSize) ~/ bytesPerMs,
+        retries: retries,
+        totalRetries: totalRetries,
+        retryAt: delay == null ? null : DateTime.now().add(delay),
+        reason: reason,
+      ));
+
       try {
-        final segments = await _retryChunk(() async {
-          if (!inline) file ??= await client.uploadFile(c.bytes, mimeType: 'audio/wav', displayName: 'meeting-$i');
-          final res = await client.transcribe(
-            model: model,
-            fileUri: file?.uri,
-            data: inline ? c.bytes : null,
-            mimeType: file?.mimeType ?? 'audio/wav',
-            languageCodes: languageCodes,
-            vocabulary: vocabulary,
-          );
-          return parseInteraction(res, offsetMs: c.offsetMs);
-        });
-        out.addAll(segments);
+        while (true) {
+          job.check();
+          await beforeAttempt?.call();
+          final abort = job._beginAttempt();
+          var seconds = _delays[retries.clamp(0, _delays.length - 1)];
+          String reason;
+          try {
+            if (!inline && file == null) {
+              stage = RefineStage.uploading;
+              report();
+              file = await client.uploadFile(
+                c.bytes, mimeType: 'audio/wav', displayName: 'meeting-$i', abortTrigger: abort,
+              );
+            }
+            job.check();
+            stage = RefineStage.transcribing;
+            report();
+            final res = await client.transcribe(
+              model: model,
+              fileUri: file?.uri,
+              data: inline ? c.bytes : null,
+              mimeType: file?.mimeType ?? 'audio/wav',
+              languageCodes: languageCodes,
+              vocabulary: vocabulary,
+              abortTrigger: abort,
+            );
+            job.check();
+            final segments = parseInteraction(res, offsetMs: c.offsetMs);
+            // Real silence is possible. Only temporary service/network failures
+            // warrant unlimited retries. Jobs checks for an entirely empty result.
+            if (segments.any((s) => s.text.trim().isNotEmpty) || ++emptyResults >= 3) {
+              out.addAll(segments);
+              break;
+            }
+            reason = tr('Gemini returned no speech.');
+          } on GeminiException catch (e) {
+            final status = e.status;
+            if (status == null) {
+              if (++invalidResults >= 3) rethrow;
+            } else if (status < 500 && status != 408 && status != 429) {
+              rethrow;
+            }
+            if ((e.retryAfterSeconds ?? 0) > seconds) seconds = e.retryAfterSeconds!;
+            reason = switch (status) {
+              503 => tr('Gemini is busy (503).'),
+              429 => tr('Gemini rate limit reached (429).'),
+              _ => e.toString(),
+            };
+          } on TimeoutException {
+            reason = tr('The request timed out.');
+          } on http.ClientException {
+            job.check();
+            reason = tr('Could not reach Gemini.');
+          } on FormatException {
+            if (++invalidResults >= 3) rethrow;
+            reason = tr('Could not read the response from Gemini.');
+          }
+          job.check();
+          final delay = Duration(seconds: seconds);
+          report(delay: delay, reason: reason);
+          await job._wait(delay, waitToRetry);
+          retries++;
+          totalRetries++;
+        }
+        if (i + 1 < chunks.length) await onCheckpoint?.call(i + 1, out);
       } finally {
-        final name = file?.name;
-        if (name != null) await client.deleteFile(name);
+        // A slow cleanup must not hold a successful transcript or block stopping.
+        if (file != null) unawaited(client.deleteFile(file.name));
       }
     }
-    onProgress?.call(chunks.length, chunks.length);
+    job.check();
+    onProgress?.call(RefineProgress(
+      stage: RefineStage.saving,
+      completed: chunks.length,
+      total: chunks.length,
+      totalRetries: totalRetries,
+    ));
     return out;
   }
 }

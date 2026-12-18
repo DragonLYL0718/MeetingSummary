@@ -20,11 +20,14 @@ class L10n {
 
   /// Every UI string in English: the source for machine translation.
   static Iterable<String> get sources => zh.keys;
+
+  static bool hasTranslation(String en) => _table[en]?.trim().isNotEmpty ?? false;
 }
 
-/// Translates [en] into the active UI language and fills `{0}`, `{1}`… with [args].
-String tr(String en, [List<Object?> args = const []]) {
-  var s = L10n._table[en] ?? en;
+/// Translates [en] and fills `{0}`, `{1}`… with [args]. A local [table] overrides
+/// the active UI language for this string only.
+String tr(String en, [List<Object?> args = const [], Map<String, String>? table]) {
+  var s = (table ?? L10n._table)[en] ?? en;
   for (var i = 0; i < args.length; i++) {
     s = s.replaceAll('{$i}', '${args[i]}');
   }

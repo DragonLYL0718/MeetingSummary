@@ -5,10 +5,12 @@ import 'package:drift/drift.dart';
 import 'package:http/http.dart' as http;
 
 import '../data/database.dart';
+import '../data/repo.dart' show Repo;
 import '../l10n/l10n.dart';
 import 'firebase_auth.dart';
 
 typedef _Json = Map<String, dynamic>;
+typedef FirestoreUsage = ({int documentBytes, int indexBytes});
 
 /// Local edits win only if newer than the stored copy. Firestore's updateTime
 /// protects that decision from other writers until the commit completes.
@@ -38,6 +40,7 @@ class FirestoreSync {
     db.transcripts,
     db.summaries,
     db.actionItems,
+    db.syncedSettings,
   ];
 
   String get _root => 'projects/$projectId/databases/(default)/documents';
@@ -81,6 +84,52 @@ class FirestoreSync {
       pulled += await _pull(t, uid);
     }
     return (pushed: pushed, pulled: pulled);
+  }
+
+  /// Estimate this account's synced documents and default single-field indexes.
+  /// A pending edit can hide the previous cloud version. Wait for a clean sync
+  /// instead of counting the edit or omitting the document.
+  Future<FirestoreUsage?> estimateStorage() async {
+    final uid = auth.user?.uid;
+    if (uid == null || _closed) return null;
+    final parent = _stringBytes('users') + _stringBytes(uid) + 16;
+    // One SQLite snapshot, including soft deletes. Only totals leave SQLite.
+    final query = _tables.map((t) => _storageQuery(t, parent)).join(' UNION ALL ');
+    final rows = await db.customSelect(query).get();
+    _checkUser(uid);
+    var documents = 0, indexes = 0;
+    for (final row in rows) {
+      if (row.readNullable<int>('pending') == 1) return null;
+      documents += row.readNullable<int>('documents') ?? 0;
+      indexes += row.readNullable<int>('indexes') ?? 0;
+    }
+    return (documentBytes: documents, indexBytes: indexes);
+  }
+
+  static int _stringBytes(String s) => utf8.encode(s).length + 1;
+
+  // https://firebase.google.com/docs/firestore/storage-size
+  static String _storageQuery(TableInfo t, int parent) {
+    final name = '(${parent + _stringBytes(t.actualTableName)} + octet_length(id) + 1)';
+    final fields = {
+      for (final c in t.$columns)
+        if (!_localOnly.contains(c.name))
+          c.name: switch (c.type) {
+            DriftSqlType.bool => '1',
+            DriftSqlType.int => 'CASE WHEN "${c.name}" IS NULL THEN 1 ELSE 8 END',
+            // Both a null and an empty string take one byte.
+            _ => '(coalesce(octet_length("${c.name}"), 0) + 1)',
+          },
+      'synced_at': '8',
+    };
+    final names = fields.keys.fold(0, (sum, key) => sum + _stringBytes(key));
+    final values = fields.values.join(' + ');
+    // Each scalar has ascending and descending entries, capped per value.
+    final indexed = fields.values.map((v) => 'min($v, 1500)').join(' + ');
+    return 'SELECT max(dirty) AS pending, '
+        'sum($name + 32 + $names + $values) AS documents, '
+        'sum(2 * (${fields.length} * ($name + $parent + 32) + $names + $indexed)) AS indexes '
+        'FROM ${t.actualTableName}';
   }
 
   // ---------- push ----------
@@ -278,13 +327,16 @@ class FirestoreSync {
     final sets = fields.map((c) => '$c = excluded.$c').join(', ');
     // On a tie, converge on the cloud copy without rewriting identical rows in overlapping pages.
     final changed = fields.map((c) => '$name.$c IS NOT excluded.$c').join(' OR ');
-    await db.customUpdate(
+    final applied = await db.customUpdate(
       'INSERT INTO $name (${cols.join(', ')}, dirty) VALUES (${List.filled(cols.length, '?').join(', ')}, 0) '
       'ON CONFLICT(id) DO UPDATE SET $sets, dirty = 0 '
       'WHERE $name.dirty = 0 AND excluded.updated_at >= $name.updated_at AND ($changed)',
       variables: [for (final c in cols) Variable(row[c])],
       updates: {t},
     );
+    if (applied > 0 && t == db.recordings && row['deleted'] == 1) {
+      await Repo.deleteLocalCheckpoint(db, row['id'] as String);
+    }
   }
 
   Future<String?> _kv(String key) async =>

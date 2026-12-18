@@ -43,10 +43,11 @@ class _LivePageState extends ConsumerState<LivePage> {
     if (stopping) return;
     setState(() => stopping = true);
     final ctl = ref.read(recordingControllerProvider.notifier);
-    final projectId = ref.read(recordingControllerProvider).projectId;
+    final recording = ref.read(recordingControllerProvider);
     final id = await ctl.stop();
     if (!mounted || id == null) return;
-    await showSaveSheet(context, ref, recordingId: id, defaultProjectId: projectId);
+    await showSaveSheet(context, ref,
+        recordingId: id, defaultProjectId: recording.projectId, defaults: recording.defaults);
     if (mounted) Navigator.of(context).maybePop();
   }
 
@@ -250,10 +251,14 @@ class _Control extends StatelessWidget {
 }
 
 /// Asks where to save a stopped recording. Returns true if saved, false if discarded.
-Future<bool?> showSaveSheet(BuildContext context, WidgetRef ref, {required String recordingId, String? defaultProjectId}) {
+Future<bool?> showSaveSheet(BuildContext context, WidgetRef ref, {
+  required String recordingId,
+  String? defaultProjectId,
+  RecordingDefaults? defaults,
+}) {
   final body = PopScope(
     canPop: false,
-    child: _SaveSheet(recordingId: recordingId, defaultProjectId: defaultProjectId),
+    child: _SaveSheet(recordingId: recordingId, defaultProjectId: defaultProjectId, defaults: defaults),
   );
   if (context.isDesktop) {
     return showAppDialog<bool>(
@@ -281,9 +286,10 @@ Future<bool?> showSaveSheet(BuildContext context, WidgetRef ref, {required Strin
 }
 
 class _SaveSheet extends ConsumerStatefulWidget {
-  const _SaveSheet({required this.recordingId, this.defaultProjectId});
+  const _SaveSheet({required this.recordingId, this.defaultProjectId, this.defaults});
   final String recordingId;
   final String? defaultProjectId;
+  final RecordingDefaults? defaults;
 
   @override
   ConsumerState<_SaveSheet> createState() => _SaveSheetState();
@@ -335,6 +341,7 @@ class _SaveSheetState extends ConsumerState<_SaveSheet> {
       final result = await ref.read(jobsProvider).saveRecording(
         widget.recordingId,
         projectId: projectId,
+        defaults: widget.defaults,
         title: title.text.trim().isEmpty ? tr('Untitled recording') : title.text.trim(),
         keepAudioIfEmpty: _keepAudioIfEmpty,
       );

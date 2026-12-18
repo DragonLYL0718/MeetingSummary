@@ -7,6 +7,18 @@ const _monthsEn = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP'
 
 String two(int n) => n.toString().padLeft(2, '0');
 
+String storageSize(int bytes) {
+  const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB'];
+  var amount = bytes.toDouble();
+  var unit = 0;
+  while (amount >= 1024 && unit < units.length - 1) {
+    amount /= 1024;
+    unit++;
+  }
+  final locale = Intl.verifiedLocale(L10n.code.replaceAll('-', '_'), NumberFormat.localeExists, onFailure: (_) => 'en');
+  return '${NumberFormat('#,##0.##', locale).format(amount)} ${units[unit]}';
+}
+
 DateTime fromMs(int ms) => DateTime.fromMillisecondsSinceEpoch(ms);
 
 String get _locale => Intl.verifiedLocale(L10n.code.replaceAll('-', '_'), DateFormat.localeExists, onFailure: (_) => 'en')!;

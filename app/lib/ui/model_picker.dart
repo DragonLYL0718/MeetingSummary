@@ -88,7 +88,7 @@ class ModelRow extends ConsumerWidget {
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
             child: Row(mainAxisSize: MainAxisSize.min, children: [
-              Text(current.name, style: TextStyle(fontSize: 13, color: c.text1)),
+              Flexible(child: Text(current.name, style: TextStyle(fontSize: 13, color: c.text1))),
               const SizedBox(width: 4),
               Icon(Icons.expand_more, size: 16, color: c.text3),
             ]),
