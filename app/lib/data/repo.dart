@@ -67,17 +67,20 @@ class Repo {
         ..orderBy([(m) => OrderingTerm.desc(m.createdAt)]))
       .watch();
 
-  Future<String> currentMemory(String projectId) async {
-    final row = await (db.select(db.memoryRevisions)
+  Future<MemoryRevision?> _latestMemory(String projectId) =>
+      (db.select(db.memoryRevisions)
           ..where((m) => m.projectId.equals(projectId) & m.deleted.equals(false))
           ..orderBy([(m) => OrderingTerm.desc(m.createdAt)])
           ..limit(1))
         .getSingleOrNull();
-    return row?.content ?? defaultMemory();
-  }
 
-  Future<void> addMemoryRevision(String projectId, String content, String source) async {
-    final t = nowMs();
+  Future<String> currentMemory(String projectId) async =>
+      (await _latestMemory(projectId))?.content ?? defaultMemory();
+
+  Future<void> addMemoryRevision(String projectId, String content, String source, {int afterCreatedAt = 0}) async {
+    // Keep successive acceptances ordered even within the same millisecond.
+    final now = nowMs();
+    final t = now > afterCreatedAt ? now : afterCreatedAt + 1;
     await db.into(db.memoryRevisions).insert(MemoryRevisionsCompanion.insert(
       id: newId(),
       projectId: projectId,
@@ -276,6 +279,46 @@ class Repo {
       (db.update(db.summaries)..where((s) => s.id.equals(id)))
           .write(c.copyWith(updatedAt: Value(nowMs()), dirty: const Value(true)));
 
+  Future<bool> acceptSuggestions(String summaryId, List<int> indexes, {String? editedText}) =>
+      _reviewSuggestions(summaryId, indexes, accept: true, editedText: editedText);
+
+  Future<bool> dismissSuggestion(String summaryId, int index) =>
+      _reviewSuggestions(summaryId, [index], accept: false);
+
+  /// Re-read the summary after editing and commit the decisions and memory together.
+  Future<bool> _reviewSuggestions(String summaryId, List<int> indexes, {required bool accept, String? editedText}) =>
+      db.transaction(() async {
+        final edit = editedText?.trim();
+        if (edit != null && (indexes.length != 1 || edit.isEmpty)) return false;
+        final summary = await (db.select(db.summaries)
+              ..where((s) => s.id.equals(summaryId) & s.deleted.equals(false)))
+            .getSingleOrNull();
+        final projectId = summary?.projectId;
+        if (summary == null || projectId == null) return false;
+        final list = MemorySuggestion.decodeList(summary.suggestions);
+        final reviewed = <MemorySuggestion>[];
+        for (final i in indexes) {
+          if (i < 0 || i >= list.length || list[i].status != 'pending') continue;
+          final original = list[i];
+          list[i] = MemorySuggestion(
+            kind: original.kind,
+            section: original.section,
+            replaces: original.replaces,
+            text: edit ?? original.text,
+            status: accept ? 'accepted' : 'dismissed',
+          );
+          reviewed.add(list[i]);
+        }
+        if (reviewed.isEmpty) return false;
+        if (accept) {
+          final latest = await _latestMemory(projectId);
+          final memory = reviewed.fold(latest?.content ?? defaultMemory(), applySuggestion);
+          await addMemoryRevision(projectId, memory, 'summary:$summaryId', afterCreatedAt: latest?.createdAt ?? 0);
+        }
+        await updateSummary(summaryId, SummariesCompanion(suggestions: Value(MemorySuggestion.encodeList(list))));
+        return true;
+      });
+
   // ---------- action items ----------
 
   Stream<List<ActionItem>> watchActionItems({String? projectId, String? summaryId, bool openOnly = false}) =>
@@ -295,6 +338,9 @@ class Repo {
   Future<void> updateActionItem(String id, ActionItemsCompanion c) =>
       (db.update(db.actionItems)..where((a) => a.id.equals(id)))
           .write(c.copyWith(updatedAt: Value(nowMs()), dirty: const Value(true)));
+
+  Future<void> deleteActionItem(String id) =>
+      updateActionItem(id, const ActionItemsCompanion(deleted: Value(true)));
 
   // ---------- account settings ----------
 

@@ -223,7 +223,7 @@ Future<bool> confirm(BuildContext context, String title, String body, {String? o
     context,
     (ctx) => AlertDialog(
       title: Text(title, style: TStyle.title(ctx)),
-      content: Text(body, style: TStyle.body(ctx)),
+      content: SingleChildScrollView(child: Text(body, style: TStyle.body(ctx))),
       actions: [
         Btn(tr('Cancel'), kind: BtnKind.ghost, onPressed: () => Navigator.pop(ctx, false)),
         Btn(ok ?? tr('Delete'), kind: BtnKind.record, onPressed: () => Navigator.pop(ctx, true)),
@@ -332,7 +332,7 @@ class PageFrame extends StatelessWidget {
         );
 }
 
-/// Open action items in a compact list with a done checkbox.
+/// A to-do can be checked off or removed from all lists.
 class TodoTile extends ConsumerWidget {
   const TodoTile(this.item, {super.key, this.showProject = true});
   final ActionItem item;
@@ -365,6 +365,16 @@ class TodoTile extends ConsumerWidget {
               if (meta.isNotEmpty) Text(meta, style: TStyle.caption(context)),
             ]),
           ),
+        ),
+        IconButton(
+          tooltip: tr('Remove to-do'),
+          icon: Icon(Icons.delete_outline, size: 19, color: c.text3),
+          onPressed: () async {
+            final repo = ref.read(repoProvider);
+            final navigator = Navigator.of(context, rootNavigator: true);
+            final remove = await confirm(context, tr('Remove this to-do?'), item.body, ok: tr('Remove'));
+            if (remove && navigator.mounted) await repo.deleteActionItem(item.id);
+          },
         ),
       ]),
     );

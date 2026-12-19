@@ -135,7 +135,7 @@ class SummaryContent {
   static SummaryContent decode(String raw) =>
       SummaryContent.fromJson(jsonDecode(raw.isEmpty ? '{}' : raw) as Map<String, dynamic>);
 
-  String toMarkdown() {
+  String toMarkdown({Iterable<SummaryAction>? currentActions}) {
     final b = StringBuffer('# $title\n\n');
     if (tldr.isNotEmpty) b.writeln('> $tldr\n');
     void section(String h, Iterable<String> lines) {
@@ -150,7 +150,8 @@ class SummaryContent {
     String pt(SummaryPoint p) => p.ref.isEmpty ? p.text : '${p.text} (${p.ref})';
     section(tr('Key points'), points.map(pt));
     section(tr('Decisions'), decisions.map(pt));
-    section(tr('To-dos'), actions.map((a) => [a.text, if (a.owner.isNotEmpty) '@${a.owner}', if (a.due.isNotEmpty) a.due].join(' ')));
+    section(tr('To-dos'), (currentActions ?? actions).map((a) =>
+        [a.text, if (a.owner.isNotEmpty) '@${a.owner}', if (a.due.isNotEmpty) a.due].join(' ')));
     section(tr('Open questions'), openQuestions);
     return b.toString();
   }
@@ -170,7 +171,7 @@ class MemorySuggestion {
   final String section;
   final String text;
   final String replaces;
-  String status; // pending | accepted | dismissed
+  final String status; // pending | accepted | dismissed
 
   Map<String, dynamic> toJson() => {
     'kind': kind,

@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:drift/drift.dart' show Value;
+import 'package:drift/drift.dart' show Value, driftRuntimeOptions;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -172,6 +172,87 @@ void main() {
     expect(row.title, 'remote');
     expect(row.audioPath, '/test.wav');
     expect(row.dirty, isFalse);
+  });
+
+  test('edited memory and a removed to-do reach a second device with the original summary', () async {
+    // Each simulated device has its own SQLite connection.
+    final previous = driftRuntimeOptions.dontWarnAboutMultipleDatabases;
+    driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+    addTearDown(() => driftRuntimeOptions.dontWarnAboutMultipleDatabases = previous);
+    final other = AppDatabase(NativeDatabase.memory());
+    addTearDown(other.close);
+    final cloud = <String, Json>{};
+    final client = MockClient((request) async {
+      final body = jsonDecode(request.body) as Json;
+      switch (request.url.path.split(':').last) {
+        case 'batchGet':
+          return _reply([
+            for (final String name in body['documents'])
+              if (cloud[name] case final doc?) {'found': doc} else {'missing': name},
+          ]);
+        case 'commit':
+          for (final write in body['writes']) {
+            final doc = write['update'] as Json;
+            cloud[doc['name'] as String] = {...doc, 'updateTime': _time};
+          }
+          return _reply({});
+        case 'runQuery':
+          final collection = body['structuredQuery']['from'].single['collectionId'];
+          return _page([for (final e in cloud.entries) if (e.key.contains('/$collection/')) e.value]);
+        default:
+          fail('Unexpected request ${request.url.path}');
+      }
+    });
+    addTearDown(client.close);
+    final auth = _Auth();
+    addTearDown(auth.close);
+    final sender = FirestoreSync(db: db, auth: auth, projectId: 'test', client: client);
+    final receiver = FirestoreSync(db: other, auth: auth, projectId: 'test', client: client);
+    final repo = Repo(db, createAudioStore(db));
+    final remote = Repo(other, createAudioStore(other));
+    final project = await repo.createProject('Test project');
+    await repo.insertSummary(SummariesCompanion.insert(
+      id: 's',
+      projectId: Value(project),
+      title: 'Test summary',
+      suggestions: Value(MemorySuggestion.encodeList([
+        MemorySuggestion(kind: 'add', section: 'People', text: 'Sam leads design'),
+      ])),
+      createdAt: 1,
+      updatedAt: 1,
+    ));
+    for (final id in ['remove', 'keep']) {
+      await repo.insertActionItem(ActionItemsCompanion.insert(
+        id: id,
+        projectId: Value(project),
+        summaryId: const Value('s'),
+        body: id,
+        createdAt: 1,
+        updatedAt: 1,
+      ));
+    }
+    await sender.syncOnce();
+    await receiver.syncOnce();
+    final original = (await remote.watchSummary('s').first)!;
+    expect(MemorySuggestion.decodeList(original.suggestions).single.status, 'pending');
+    expect(await remote.watchActionItems(summaryId: 's').first, hasLength(2));
+
+    await repo.acceptSuggestions('s', [0], editedText: 'Sam leads research');
+    await repo.deleteActionItem('remove');
+    await sender.syncOnce();
+    await receiver.syncOnce();
+    final summary = (await remote.watchSummary('s').first)!;
+    final suggestion = MemorySuggestion.decodeList(summary.suggestions).single;
+    expect(suggestion.status, 'accepted');
+    expect(suggestion.text, 'Sam leads research');
+    final memory = await remote.currentMemory(project);
+    expect(memory, contains('Sam leads research'));
+    expect(memory, isNot(contains('Sam leads design')));
+    final remaining = await remote.watchActionItems(summaryId: 's').first;
+    expect(remaining.single.id, 'keep');
+    expect(remaining.single.done, isFalse);
+    expect((await remote.watchActionItems(projectId: project).first).single.id, 'keep');
+    expect((await remote.watchActionItems(openOnly: true).first).single.id, 'keep');
   });
 
   test('sync never uploads partial text and only an accepted deletion clears it', () async {

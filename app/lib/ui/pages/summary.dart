@@ -214,7 +214,7 @@ class SummaryDetailPage extends ConsumerWidget {
     final s = ref.watch(summaryProvider(summaryId)).value;
     if (s == null) return const PageFrame(child: SizedBox());
     final content = SummaryContent.decode(s.content);
-    final todos = ref.watch(summaryTodosProvider(summaryId)).value ?? const [];
+    final todos = ref.watch(summaryTodosProvider(summaryId)).value;
     final project = s.projectId == null ? null : ref.watch(projectProvider(s.projectId!)).value;
     final recIds = (jsonDecode(s.recordingIds) as List).cast<String>();
     final c = context.c;
@@ -262,7 +262,7 @@ class SummaryDetailPage extends ConsumerWidget {
           ),
         points(tr('Key points'), content.points),
         points(tr('Decisions'), content.decisions),
-        if (todos.isNotEmpty) ...[
+        if (todos != null && todos.isNotEmpty) ...[
           const SizedBox(height: 18),
           Text(tr('To-dos'), style: TStyle.heading(context)),
           const SizedBox(height: 4),
@@ -307,7 +307,7 @@ class SummaryDetailPage extends ConsumerWidget {
             child: Row(children: [
               Icon(Icons.description_outlined, size: 16, color: c.brand),
               const SizedBox(width: 6),
-              Text(tr('View the prompt and context used'), style: TStyle.body(context).copyWith(color: c.brand)),
+              Flexible(child: Text(tr('View the prompt and context used'), style: TStyle.body(context).copyWith(color: c.brand))),
             ]),
           ),
         ]),
@@ -328,8 +328,9 @@ class SummaryDetailPage extends ConsumerWidget {
                 await Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => SummaryDetailPage(summaryId: id)));
               }
             }),
-            Btn(tr('Copy Markdown'), icon: Icons.copy_rounded, onPressed: () async {
-              await Clipboard.setData(ClipboardData(text: content.toMarkdown()));
+            Btn(tr('Copy Markdown'), icon: Icons.copy_rounded, onPressed: todos == null ? null : () async {
+              final actions = todos.map((t) => SummaryAction(t.body, owner: t.owner, due: t.due));
+              await Clipboard.setData(ClipboardData(text: content.toMarkdown(currentActions: actions)));
               if (context.mounted) toast(context, tr('Markdown copied'));
             }),
             Btn(tr('Delete'), icon: Icons.delete_outline, kind: BtnKind.ghost, onPressed: () async {
@@ -357,12 +358,44 @@ class _MemorySuggestions extends ConsumerWidget {
   const _MemorySuggestions({required this.summary});
   final Summary summary;
 
+  Future<String?> _edit(BuildContext context, MemorySuggestion suggestion) {
+    var text = suggestion.text;
+    return showAppDialog<String>(
+      context,
+      (ctx) => StatefulBuilder(builder: (ctx, setState) => AlertDialog(
+        scrollable: true,
+        title: Text(tr('Edit memory suggestion'), style: TStyle.title(ctx)),
+        content: SizedBox(
+          width: 440,
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(suggestion.section, style: TStyle.bodyStrong(ctx)),
+            if (suggestion.replaces.isNotEmpty)
+              Text(suggestion.replaces, style: TStyle.caption(ctx).copyWith(decoration: TextDecoration.lineThrough)),
+            const SizedBox(height: 8),
+            TextFormField(
+              initialValue: suggestion.text,
+              autofocus: true,
+              minLines: 3,
+              maxLines: 8,
+              onChanged: (value) => setState(() => text = value),
+            ),
+          ]),
+        ),
+        actions: [
+          Btn(tr('Cancel'), kind: BtnKind.ghost, onPressed: () => Navigator.pop(ctx)),
+          Btn(tr('Save and accept'), kind: BtnKind.primary,
+              onPressed: text.trim().isEmpty ? null : () => Navigator.pop(ctx, text)),
+        ],
+      )),
+    );
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final c = context.c;
     final list = MemorySuggestion.decodeList(summary.suggestions);
     final pending = [for (var i = 0; i < list.length; i++) if (list[i].status == 'pending') i];
-    final jobs = ref.read(jobsProvider);
+    final repo = ref.read(repoProvider);
     return AppCard(
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(children: [
@@ -400,10 +433,17 @@ class _MemorySuggestions extends ConsumerWidget {
                     Text(tr('Accepted'), style: TStyle.caption(context).copyWith(color: c.green)),
                   ]),
                 'dismissed' => Text(tr('Dismissed'), style: TStyle.caption(context)),
-                _ => Row(children: [
-                    Btn(tr('Accept'), icon: Icons.check, dense: true, onPressed: () => jobs.acceptSuggestions(summary, [i])),
-                    const SizedBox(width: 8),
-                    Btn(tr('Dismiss'), kind: BtnKind.ghost, dense: true, onPressed: () => jobs.dismissSuggestion(summary, i)),
+                _ => Wrap(spacing: 6, runSpacing: 6, children: [
+                    Btn(tr('Accept'), icon: Icons.check, dense: true, onPressed: () => repo.acceptSuggestions(summary.id, [i])),
+                    Btn(tr('Edit'), icon: Icons.edit_outlined, dense: true, onPressed: () async {
+                      // Resizing can replace this card while the dialog remains open.
+                      final navigator = Navigator.of(context, rootNavigator: true);
+                      final text = await _edit(context, list[i]);
+                      if (text == null || !navigator.mounted) return;
+                      final accepted = await repo.acceptSuggestions(summary.id, [i], editedText: text);
+                      if (!accepted && navigator.mounted) toast(navigator.context, tr('This suggestion is no longer pending.'));
+                    }),
+                    Btn(tr('Dismiss'), kind: BtnKind.ghost, dense: true, onPressed: () => repo.dismissSuggestion(summary.id, i)),
                   ]),
               },
             ]),
@@ -411,7 +451,7 @@ class _MemorySuggestions extends ConsumerWidget {
         if (pending.isNotEmpty)
           Row(children: [
             Expanded(child: Text(tr('Accepting writes a new memory version you can restore from'), style: TStyle.caption(context))),
-            Btn(tr('Accept all'), kind: BtnKind.primary, dense: true, onPressed: () => jobs.acceptSuggestions(summary, pending)),
+            Btn(tr('Accept all'), kind: BtnKind.primary, dense: true, onPressed: () => repo.acceptSuggestions(summary.id, pending)),
           ]),
       ]),
     );

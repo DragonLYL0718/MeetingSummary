@@ -43,6 +43,58 @@ void main() {
 
   Future<void> markSynced() => db.update(db.transcripts).write(const TranscriptsCompanion(dirty: Value(false)));
 
+  test('reviewing suggestions preserves prior decisions and commits edited replacements atomically', () async {
+    const memory = '## Progress\n\n- Draft due Monday\n';
+    await db.into(db.memoryRevisions).insert(MemoryRevisionsCompanion.insert(
+      id: 'initial', projectId: 'p', content: memory, createdAt: 1, updatedAt: 1,
+    ));
+    await repo.insertSummary(SummariesCompanion.insert(
+      id: 'summary',
+      projectId: const Value('p'),
+      title: 'Test summary',
+      suggestions: Value(MemorySuggestion.encodeList([
+        MemorySuggestion(kind: 'update', section: 'Progress', replaces: 'Draft due Monday', text: 'Draft due Tuesday'),
+        MemorySuggestion(kind: 'add', section: 'Progress', text: 'Skip this'),
+        MemorySuggestion(kind: 'add', section: 'Progress', text: 'Ready for review'),
+      ])),
+      createdAt: 1,
+      updatedAt: 1,
+      dirty: const Value(false),
+    ));
+    Future<List<MemorySuggestion>> suggestions() async =>
+        MemorySuggestion.decodeList((await repo.watchSummary('summary').first)!.suggestions);
+
+    expect(await repo.acceptSuggestions('summary', [0], editedText: '  '), isFalse);
+    await db.customStatement('''
+      CREATE TRIGGER fail_review BEFORE UPDATE ON summaries
+      BEGIN SELECT RAISE(ABORT, 'simulated write failure'); END
+    ''');
+    await expectLater(
+      repo.acceptSuggestions('summary', [0], editedText: 'Lost'),
+      throwsA(predicate((e) => e.toString().contains('simulated write failure'))),
+    );
+    expect(await repo.watchMemory('p').first, hasLength(1));
+    expect((await suggestions()).first.status, 'pending');
+    await db.customStatement('DROP TRIGGER fail_review');
+
+    await repo.dismissSuggestion('summary', 1);
+    await repo.acceptSuggestions('summary', [0], editedText: ' Draft due Friday ');
+    expect(await repo.currentMemory('p'), '## Progress\n\n- Draft due Friday\n');
+    expect(await repo.acceptSuggestions('summary', [0], editedText: 'Stale edit'), isFalse);
+    expect(await repo.dismissSuggestion('summary', 0), isFalse);
+    await repo.acceptSuggestions('summary', [0, 1, 2]);
+    final saved = await suggestions();
+    expect(saved.map((s) => s.status), ['accepted', 'dismissed', 'accepted']);
+    expect(saved.first.text, 'Draft due Friday');
+    expect(saved.first.replaces, 'Draft due Monday');
+    final versions = await repo.watchMemory('p').first;
+    expect(versions, hasLength(3));
+    expect(versions.first.createdAt, greaterThan(versions[1].createdAt));
+    expect(versions.first.content, '## Progress\n\n- Draft due Friday\n- Ready for review\n');
+    expect(versions.first.source, 'summary:summary');
+    expect(versions.last.content, memory);
+  });
+
   final draft = RefineCheckpoint(
     audioPath: 'db:a',
     pcmBytes: 2001 * bytesPerMs,

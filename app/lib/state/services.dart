@@ -14,7 +14,6 @@ import '../audio/audio_import.dart';
 import '../audio/audio_store.dart';
 import '../audio/wav.dart';
 import '../core/lang.dart';
-import '../core/memory.dart';
 import '../core/models.dart';
 import '../data/database.dart';
 import '../data/refine_checkpoint.dart';
@@ -76,7 +75,7 @@ enum SaveResult { saved, refining, discarded }
 /// Keep the defaults from recording start through saving and automatic refinement.
 typedef RecordingDefaults = ({AudioPolicy audioPolicy, bool autoRefine});
 
-/// Long-running jobs that outlive a page: refinement, audio policy, summaries, memory.
+/// Long-running jobs that outlive a page: refinement, audio policy, summaries.
 class Jobs {
   Jobs(this.ref, {this.waitToRetry}) {
     ref.onDispose(() {
@@ -384,26 +383,6 @@ class Jobs {
     }
     return id;
   });
-
-  /// Accepts the given suggestions of a summary into a new memory revision.
-  Future<void> acceptSuggestions(Summary s, List<int> indexes) async {
-    if (s.projectId == null || indexes.isEmpty) return;
-    final list = MemorySuggestion.decodeList(s.suggestions);
-    var memory = await _repo.currentMemory(s.projectId!);
-    for (final i in indexes) {
-      if (list[i].status != 'pending') continue;
-      memory = applySuggestion(memory, list[i]);
-      list[i].status = 'accepted';
-    }
-    await _repo.addMemoryRevision(s.projectId!, memory, 'summary:${s.id}');
-    await _repo.updateSummary(s.id, SummariesCompanion(suggestions: Value(MemorySuggestion.encodeList(list))));
-  }
-
-  Future<void> dismissSuggestion(Summary s, int index) async {
-    final list = MemorySuggestion.decodeList(s.suggestions);
-    list[index].status = 'dismissed';
-    await _repo.updateSummary(s.id, SummariesCompanion(suggestions: Value(MemorySuggestion.encodeList(list))));
-  }
 
   /// Closes recordings that were still open when the app last quit.
   Future<void> recoverUnfinished() async {

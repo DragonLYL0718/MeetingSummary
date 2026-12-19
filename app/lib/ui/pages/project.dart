@@ -83,10 +83,12 @@ class _ProjectPageState extends ConsumerState<ProjectPage> {
             for (final s in summaries) SummaryCard(summary: s),
           ],
           if (tab == 'todo') ...[
-            if (todos.isEmpty) EmptyHint(tr('To-dos taken from summaries show up here.'), icon: Icons.checklist_rounded),
-            AppCard(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8), child: Column(children: [
-              for (final t in todos) TodoTile(t, showProject: false),
-            ])),
+            if (todos.isEmpty)
+              EmptyHint(tr('To-dos taken from summaries show up here.'), icon: Icons.checklist_rounded)
+            else
+              AppCard(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8), child: Column(children: [
+                for (final t in todos) TodoTile(t, showProject: false),
+              ])),
           ],
           if (tab == 'rec' && recs.isEmpty && context.isDesktop) ...[
             const SizedBox(height: 12),
