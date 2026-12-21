@@ -135,6 +135,33 @@ class SyncedSettings extends Table {
   Set<Column> get primaryKey => {id};
 }
 
+// A named person is independent of any recording's temporary speaker labels.
+// Merged IDs still resolve for samples left on another device.
+class VoiceProfiles extends Table {
+  TextColumn get id => text()();
+  TextColumn get profile => text()();
+  TextColumn get mergedInto => text().withDefault(const Constant(''))();
+  IntColumn get updatedAt => integer()();
+  BoolColumn get deleted => boolean().withDefault(const Constant(false))();
+  BoolColumn get dirty => boolean().withDefault(const Constant(true))();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+// Opt-in sync only. Each sealed sample has its own permanent deletion marker.
+// Unsynced samples live in LocalKv and never enter the replication queue.
+class EncryptedVoices extends Table {
+  TextColumn get id => text()();
+  TextColumn get payload => text()();
+  IntColumn get updatedAt => integer()();
+  BoolColumn get deleted => boolean().withDefault(const Constant(false))();
+  BoolColumn get dirty => boolean().withDefault(const Constant(true))();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
 // Device-local key/value store (sync cursors, preferences). Never synced.
 class LocalKv extends Table {
   TextColumn get key => text()();
@@ -163,6 +190,8 @@ class AudioChunks extends Table {
     Summaries,
     ActionItems,
     SyncedSettings,
+    VoiceProfiles,
+    EncryptedVoices,
     LocalKv,
     AudioChunks,
   ],
@@ -179,7 +208,7 @@ class AppDatabase extends _$AppDatabase {
           ));
 
   @override
-  int get schemaVersion => 4;
+  int get schemaVersion => 5;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -187,6 +216,10 @@ class AppDatabase extends _$AppDatabase {
       if (from < 2) await m.createTable(audioChunks);
       if (from < 3) await m.addColumn(recordings, recordings.refineError);
       if (from < 4) await m.createTable(syncedSettings);
+      if (from < 5) {
+        await m.createTable(voiceProfiles);
+        await m.createTable(encryptedVoices);
+      }
     },
   );
 }

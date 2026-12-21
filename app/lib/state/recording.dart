@@ -18,6 +18,7 @@ import '../data/repo.dart';
 import '../l10n/l10n.dart';
 import '../settings/settings.dart';
 import 'services.dart';
+import 'voices.dart';
 
 enum RecStatus { idle, starting, recording, paused, stopping }
 
@@ -211,6 +212,7 @@ class RecordingController extends Notifier<RecState> {
     final wav = _wav;
     if (wav != null) _writes = _writes.then((_) => wav.add(frame));
     _stt?.addAudio(frame, 100);
+    ref.read(liveVoiceProvider.notifier).add(frame, state.projectId);
     state = state.copyWith(elapsedMs: state.elapsedMs + 100);
   }
 
@@ -266,6 +268,7 @@ class RecordingController extends Notifier<RecState> {
     if (state.status != RecStatus.recording) return;
     await _mic?.pause();
     state = state.copyWith(status: RecStatus.paused);
+    ref.read(liveVoiceProvider.notifier).reset();
   }
 
   Future<void> resume() async {
@@ -279,6 +282,7 @@ class RecordingController extends Notifier<RecState> {
     final id = state.recordingId;
     if (id == null) return null;
     state = state.copyWith(status: RecStatus.stopping);
+    ref.read(liveVoiceProvider.notifier).reset();
     await _mic?.stop();
     await _writes;
     final durationMs = state.elapsedMs;
@@ -308,6 +312,7 @@ class RecordingController extends Notifier<RecState> {
   }
 
   Future<void> _teardown() async {
+    ref.read(liveVoiceProvider.notifier).reset();
     await _finishCaptions();
     _saveTimer?.cancel();
     await _mic?.dispose();

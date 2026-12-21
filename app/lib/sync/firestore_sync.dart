@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 
 import '../data/database.dart';
 import '../data/repo.dart' show Repo;
+import '../data/voice_store.dart' show VoiceStore;
 import '../l10n/l10n.dart';
 import 'firebase_auth.dart';
 
@@ -15,14 +16,16 @@ typedef FirestoreUsage = ({int documentBytes, int indexBytes});
 /// Local edits win only if newer than the stored copy. Firestore's updateTime
 /// protects that decision from other writers until the commit completes.
 class FirestoreSync {
-  FirestoreSync({required this.db, required this.auth, required this.projectId, http.Client? client})
+  FirestoreSync({required this.db, required this.auth, required this.projectId, this.reconcileVoices, http.Client? client})
     : _http = client ?? http.Client();
 
+  final Future<bool> Function()? reconcileVoices;
   final AppDatabase db;
   final FirebaseAuthRest auth;
   final String projectId;
   final http.Client _http;
   bool _closed = false;
+  bool _repairedAssignments = false;
 
   void close() {
     _closed = true;
@@ -41,7 +44,13 @@ class FirestoreSync {
     db.summaries,
     db.actionItems,
     db.syncedSettings,
+    db.voiceProfiles,
+    db.encryptedVoices,
   ];
+
+  // Voice IDs are never reused. A stale device with a fast clock must not
+  // restore a deleted sample or a retired person.
+  bool _permanentDeletes(TableInfo t) => t == db.voiceProfiles || t == db.encryptedVoices;
 
   String get _root => 'projects/$projectId/databases/(default)/documents';
   String get _api => 'https://firestore.googleapis.com/v1';
@@ -82,6 +91,14 @@ class FirestoreSync {
     }
     for (final t in _tables) {
       pulled += await _pull(t, uid);
+    }
+    _checkUser(uid);
+    if (_repairedAssignments) {
+      _repairedAssignments = false;
+      pushed += await _push(db.transcripts, uid);
+    }
+    if (await reconcileVoices?.call() == true) {
+      pushed += await _push(db.encryptedVoices, uid);
     }
     return (pushed: pushed, pulled: pulled);
   }
@@ -162,7 +179,9 @@ class FirestoreSync {
         final doc = remote[name];
         if (doc != null) {
           final data = _decode(t, doc['fields'] as _Json);
-          if ((data['updated_at'] as int) >= (row['updated_at'] as int)) {
+          final newer = (data['updated_at'] as int) >= (row['updated_at'] as int);
+          final differentDeletion = _permanentDeletes(t) && data['deleted'] != row['deleted'];
+          if (differentDeletion ? data['deleted'] == 1 : newer) {
             winners[name] = data;
             continue;
           }
@@ -327,15 +346,26 @@ class FirestoreSync {
     final sets = fields.map((c) => '$c = excluded.$c').join(', ');
     // On a tie, converge on the cloud copy without rewriting identical rows in overlapping pages.
     final changed = fields.map((c) => '$name.$c IS NOT excluded.$c').join(' OR ');
+    final newer = 'excluded.updated_at >= $name.updated_at';
+    final wins = _permanentDeletes(t)
+        ? '(excluded.deleted > $name.deleted OR (excluded.deleted = $name.deleted AND $newer))'
+        : newer;
     final applied = await db.customUpdate(
       'INSERT INTO $name (${cols.join(', ')}, dirty) VALUES (${List.filled(cols.length, '?').join(', ')}, 0) '
       'ON CONFLICT(id) DO UPDATE SET $sets, dirty = 0 '
-      'WHERE $name.dirty = 0 AND excluded.updated_at >= $name.updated_at AND ($changed)',
+      'WHERE $name.dirty = 0 AND $wins AND ($changed)',
       variables: [for (final c in cols) Variable(row[c])],
       updates: {t},
     );
     if (applied > 0 && t == db.recordings && row['deleted'] == 1) {
       await Repo.deleteLocalCheckpoint(db, row['id'] as String);
+      await Repo.clearVoiceHints(db, row['id'] as String);
+    }
+    final retired = t == db.voiceProfiles && row['deleted'] == 1;
+    final assigned = t == db.transcripts && row['deleted'] == 0 && (row['segments'] as String).contains('"pid"');
+    if (applied > 0 && (retired || assigned)) {
+      final repaired = await VoiceStore.removeRetiredReferences(db, transcriptId: assigned ? row['id'] as String : null);
+      if (repaired) _repairedAssignments = true;
     }
   }
 

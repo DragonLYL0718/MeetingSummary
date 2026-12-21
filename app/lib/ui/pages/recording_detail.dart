@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:drift/drift.dart' show Value;
@@ -11,14 +10,18 @@ import '../../ai/refiner.dart';
 import '../../audio/audio_store.dart';
 import '../../core/format.dart';
 import '../../core/models.dart';
+import '../../core/voice.dart';
 import '../../data/database.dart';
 import '../../l10n/l10n.dart';
 import '../../settings/settings.dart';
 import '../../state/services.dart';
+import '../../state/voices.dart';
 import '../common.dart';
 import '../player.dart';
 import '../refine_panel.dart';
+import '../speaker_dialog.dart';
 import '../theme.dart';
+import '../voice_settings.dart';
 import '../widgets.dart';
 import 'summary.dart';
 
@@ -33,6 +36,10 @@ class RecordingDetailPage extends ConsumerStatefulWidget {
 class _RecordingDetailPageState extends ConsumerState<RecordingDetailPage> {
   String? version; // transcript id
   Playback? _playback;
+  bool _matching = false;
+  bool _learning = false;
+  bool _cancelLearning = false;
+  bool get _voiceBusy => _matching || _learning;
 
   /// One player per audio file; dropped when the audio is gone.
   Playback? _playbackFor(String? audioRef) {
@@ -60,12 +67,42 @@ class _RecordingDetailPageState extends ConsumerState<RecordingDetailPage> {
     }
   }
 
-  Future<void> _renameSpeaker(Project project, String raw, String current) async {
-    final name = await promptText(context, title: tr('Rename speaker'), initial: current, hint: tr('e.g. Prof. Wang'));
-    if (name == null) return;
-    final map = speakerNames(project).map((k, v) => MapEntry(k, v));
-    name.trim().isEmpty ? map.remove(raw) : map[raw] = name.trim();
-    await ref.read(repoProvider).updateProject(project.id, ProjectsCompanion(speakers: Value(jsonEncode(map))));
+  Future<void> _matchRemaining(Recording recording, Transcript transcript) async {
+    setState(() => _matching = true);
+    try {
+      final matched = await ref.read(voiceServiceProvider).matchRemaining(recording, transcript, stopped: () => !mounted);
+      if (mounted) toast(context, matched ? tr('Speaker matches updated.') : tr('No new speaker matches.'));
+    } catch (e) {
+      if (mounted) toast(context, e is StateError ? e.message : tr('Could not match speakers.'));
+    } finally {
+      if (mounted) setState(() => _matching = false);
+    }
+  }
+
+  Future<void> _learn(Recording recording, Transcript transcript) async {
+    if (!await confirmVoiceLearning(context, once: true) || !mounted) return;
+    if (_voiceBusy || ref.read(refinementsProvider).containsKey(recording.id)) return;
+    setState(() {
+      _learning = true;
+      _cancelLearning = false;
+    });
+    try {
+      final result = await ref.read(voiceServiceProvider).learnRecording(
+        recording,
+        transcript,
+        stopped: () => !mounted || _cancelLearning || widget.recordingId != recording.id,
+      );
+      if (!mounted || widget.recordingId != recording.id) return;
+      if (result.samples > 0) {
+        toast(context, tr('New voiceprints ({0}) · New profiles ({1})', [result.samples, result.people]));
+      } else if (!_cancelLearning) {
+        toast(context, tr('No suitable new voiceprints found.'));
+      }
+    } catch (e) {
+      if (mounted && !_cancelLearning) toast(context, e is StateError ? e.message : tr('Could not learn voiceprints.'));
+    } finally {
+      if (mounted) setState(() => _learning = false);
+    }
   }
 
   @override
@@ -83,6 +120,19 @@ class _RecordingDetailPageState extends ConsumerState<RecordingDetailPage> {
         transcripts.where((t) => t.kind == 'refined').firstOrNull ??
         transcripts.firstOrNull;
     final segs = current == null ? const <Segment>[] : Segment.decodeList(current.segments);
+    final voices = ref.watch(voiceLibraryProvider).value ?? const VoiceLibrary();
+    final options = ref.watch(voiceOptionsProvider).value;
+    final people = voices.names;
+    final hints = ref.watch(voiceHintsProvider(rec.id)).value;
+    final showHints = options?.enabled == true && current != null && hints?.applies(current, rec) == true;
+    final suggestions = <int, VoicePerson>{};
+    if (showHints) {
+      final samples = {for (final sample in voices.samples) sample.id: sample.personId};
+      for (final e in hints!.samples.entries) {
+        final p = voices.person(samples[e.value]);
+        if (p != null && (p.global || p.projects.contains(rec.projectId))) suggestions[e.key] = p;
+      }
+    }
     final marks = Mark.decodeList(rec.marks);
     final start = fromMs(rec.startedAt);
     final hasAudio = ref.watch(audioExistsProvider(rec.audioPath)).value ?? false;
@@ -94,7 +144,36 @@ class _RecordingDetailPageState extends ConsumerState<RecordingDetailPage> {
         (rec.refineStatus == 'running' && rec.audioPath != null);
     final playback = _playbackFor(hasAudio ? rec.audioPath : null);
 
-    Widget line(Segment s, bool playing) => Padding(
+    Widget speaker(int index, Segment s) {
+      final suggestion = suggestions[s.speakerGroup];
+      final person = voices.person(s.personId);
+      final label = segmentSpeaker(s, names, people);
+      return InkWell(
+        onTap: () async {
+          if (playback?.playing == true) await playback!.toggle();
+          if (!context.mounted) return;
+          final profileId = await showAppDialog<String>(context, (_) => SpeakerDialog(
+            recording: rec, transcript: current!, index: index, hasAudio: hasAudio,
+            initial: person ?? suggestion, suggestion: suggestion != null,
+            legacyName: s.speakerGroup == null ? names[s.speaker] : null,
+          ), dismissible: false);
+          if (context.mounted && profileId != null) await openPage(context, VoicePersonPage(profileId));
+        },
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Text(
+            suggestion != null
+                ? tr('Possibly {0}', [suggestion.name])
+                : s.automatic && person != null
+                    ? tr('{0} · automatic', [label])
+                    : label.isEmpty ? tr('Identify speaker') : label,
+            style: TStyle.caption(context).copyWith(color: suggestion == null ? c.brand : c.amber, fontWeight: FontWeight.w600),
+          ),
+        ),
+      );
+    }
+
+    Widget line(int index, Segment s, bool playing) => Padding(
       padding: const EdgeInsets.only(bottom: 6),
       child: Material(
         color: playing ? c.selected : Colors.transparent,
@@ -114,14 +193,8 @@ class _RecordingDetailPageState extends ConsumerState<RecordingDetailPage> {
               ),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  if (s.speaker.isNotEmpty)
-                    InkWell(
-                      onTap: project == null ? null : () => _renameSpeaker(project, s.speaker, names[s.speaker] ?? ''),
-                      child: Text(
-                        speakerLabel(s.speaker, names),
-                        style: TStyle.caption(context).copyWith(color: c.brand, fontWeight: FontWeight.w600),
-                      ),
-                    ),
+                  if (s.speaker.isNotEmpty || s.speakerGroup != null || (options?.enabled == true && s.endMs > s.startMs))
+                    speaker(index, s),
                   if (bilingual || (s.translation ?? '').isEmpty) Text(s.text, style: TStyle.transcript(context)),
                   if ((s.translation ?? '').isNotEmpty)
                     Text(s.translation!, style: bilingual ? TStyle.body(context).copyWith(color: c.text2) : TStyle.transcript(context)),
@@ -134,7 +207,7 @@ class _RecordingDetailPageState extends ConsumerState<RecordingDetailPage> {
     );
 
     Widget lines(int current) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      for (final (i, s) in segs.indexed) line(s, i == current),
+      for (final (i, s) in segs.indexed) line(i, s, i == current),
     ]);
 
     // The line being played: the last one that starts at or before the playhead.
@@ -162,7 +235,7 @@ class _RecordingDetailPageState extends ConsumerState<RecordingDetailPage> {
               Btn(
                 transcripts.isEmpty ? tr('Transcribe') : (rec.refineStatus == 'done' ? tr('Refine again') : tr('Refine transcript')),
                 icon: Icons.auto_fix_high,
-                onPressed: hasAudio ? _refine : null,
+                onPressed: hasAudio && !_voiceBusy ? _refine : null,
               ),
             Btn(tr('Move to…'), icon: Icons.drive_file_move_outline, onPressed: () async {
               final t = await pickProject(context, ref, title: tr('Move to…'), current: rec.projectId);
@@ -192,7 +265,7 @@ class _RecordingDetailPageState extends ConsumerState<RecordingDetailPage> {
                     }
                   case 'copy':
                     await Clipboard.setData(ClipboardData(
-                      text: segs.map((s) => '[${clock(s.startMs)}] ${speakerLabel(s.speaker, names)} ${s.text}'.trim()).join('\n'),
+                      text: segs.map((s) => '[${clock(s.startMs)}] ${segmentSpeaker(s, names, people)} ${s.text}'.trim()).join('\n'),
                     ));
                     if (context.mounted) toast(context, tr('Copied'));
                   case 'reveal':
@@ -215,7 +288,7 @@ class _RecordingDetailPageState extends ConsumerState<RecordingDetailPage> {
           ],
         ),
         if (showRefinement) ...[
-          RefinePanel(recording: rec, project: project, onResume: hasAudio ? _refine : null),
+          RefinePanel(recording: rec, project: project, onResume: hasAudio && !_voiceBusy ? _refine : null),
           const SizedBox(height: 16),
         ],
         if (!refining && hasAudio && transcripts.isEmpty && ref.watch(jobsProvider).policyFor(project) == AudioPolicy.none) ...[
@@ -245,6 +318,27 @@ class _RecordingDetailPageState extends ConsumerState<RecordingDetailPage> {
           ]),
           const SizedBox(height: 12),
         ],
+        if (_learning || segs.any((s) => s.speaker.isNotEmpty || s.speakerGroup != null)) ...[
+          Wrap(spacing: 10, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+            Text(tr('Tap a speaker to confirm, correct or save their voice.'), style: TStyle.caption(context)),
+            if (current?.kind == 'refined' && hasAudio && options?.enabled == true && voices.samples.isNotEmpty)
+              Btn(tr('Match unnamed speakers'), dense: true, icon: Icons.person_search_outlined, busy: _matching,
+                  onPressed: refining || _voiceBusy ? null : () => _matchRemaining(rec, current!)),
+            if (_learning) ...[
+              Btn(tr('Learning voiceprints…'), dense: true, busy: true),
+              Btn(tr('Cancel'), dense: true, onPressed: _cancelLearning ? null : () => setState(() => _cancelLearning = true)),
+            ] else if (current?.kind == 'refined' && hasAudio)
+              Btn(tr('Extract and learn voiceprints'), dense: true, icon: Icons.auto_awesome_outlined,
+                  onPressed: refining || _voiceBusy || voices.hasLockedVault ? null : () => _learn(rec, current!)),
+            Btn(tr('Manage voiceprints'), dense: true, icon: Icons.record_voice_over_outlined,
+                onPressed: () => openPage(context, const VoiceSettingsPage())),
+          ]),
+          if (current?.kind == 'refined' && hasAudio && voices.hasLockedVault)
+            Note(tr('Unlock all voiceprints in People and voiceprints to resume learning.'), icon: Icons.lock_outline),
+          const SizedBox(height: 10),
+        ],
+        if (showHints && hints!.failed)
+          Note(tr('Speaker recognition failed. The transcript was saved.'), tone: Tone.amber),
         AppCard(
           padding: const EdgeInsets.fromLTRB(10, 14, 10, 8),
           child: segs.isEmpty
@@ -256,10 +350,6 @@ class _RecordingDetailPageState extends ConsumerState<RecordingDetailPage> {
         if (playback != null && segs.isNotEmpty) ...[
           const SizedBox(height: 10),
           Text(tr('Click a line to play from there.'), style: TStyle.caption(context)),
-        ],
-        if (project != null && segs.any((s) => s.speaker.isNotEmpty)) ...[
-          const SizedBox(height: 4),
-          Text(tr('Tap a speaker name to rename it; the project remembers.'), style: TStyle.caption(context)),
         ],
       ]),
     );

@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:material_ui/material_ui.dart';
@@ -30,6 +32,21 @@ Map<AudioPolicy, String> get audioPolicyLabels => {
   AudioPolicy.none: tr('Do not keep (text only)'),
 };
 
+enum ProjectSort { manual, updated, newest, oldest }
+
+List<String> _decodeProjectOrder(Object? encoded) {
+  if (encoded is! String) return const [];
+  try {
+    final ids = jsonDecode(encoded);
+    if (ids is List) {
+      return List.unmodifiable(ids.whereType<String>().where((id) => id.isNotEmpty).toSet());
+    }
+  } on FormatException {
+    // Ignore a malformed preference without blocking the rest of the library.
+  }
+  return const [];
+}
+
 @immutable
 class AppSettings {
   const AppSettings({
@@ -49,6 +66,8 @@ class AppSettings {
     this.audioSource = AudioSource.mic,
     this.uiLanguage = '',
     this.themeMode = ThemeMode.system,
+    this.projectSort = ProjectSort.manual,
+    this.projectOrder = const [],
     this.firebaseApiKey = '',
     this.firebaseProjectId = '',
   });
@@ -69,6 +88,8 @@ class AppSettings {
   final AudioSource audioSource;
   final String uiLanguage; // encoded Lang; empty = follow the system
   final ThemeMode themeMode;
+  final ProjectSort projectSort;
+  final List<String> projectOrder;
   final String firebaseApiKey;
   final String firebaseProjectId;
 
@@ -93,6 +114,8 @@ class AppSettings {
     'bilingual': bilingual.toString(),
     'ui_language': uiLanguage,
     'theme_mode': themeMode.name,
+    'project_sort': projectSort.name,
+    'project_order': jsonEncode(projectOrder),
   };
 
   Map<String, String> _changesSince(AppSettings previous) {
@@ -119,6 +142,8 @@ class AppSettings {
       bilingual: bool.tryParse(values['bilingual'] ?? ''),
       uiLanguage: values['ui_language'],
       themeMode: ThemeMode.values.asNameMap()[values['theme_mode']],
+      projectSort: ProjectSort.values.asNameMap()[values['project_sort']],
+      projectOrder: values.containsKey('project_order') ? _decodeProjectOrder(values['project_order']) : null,
     );
   }
 
@@ -139,6 +164,8 @@ class AppSettings {
     AudioSource? audioSource,
     String? uiLanguage,
     ThemeMode? themeMode,
+    ProjectSort? projectSort,
+    List<String>? projectOrder,
     String? firebaseApiKey,
     String? firebaseProjectId,
   }) => AppSettings(
@@ -158,6 +185,8 @@ class AppSettings {
     audioSource: audioSource ?? this.audioSource,
     uiLanguage: uiLanguage ?? this.uiLanguage,
     themeMode: themeMode ?? this.themeMode,
+    projectSort: projectSort ?? this.projectSort,
+    projectOrder: projectOrder == null ? this.projectOrder : List.unmodifiable(projectOrder),
     firebaseApiKey: firebaseApiKey ?? this.firebaseApiKey,
     firebaseProjectId: firebaseProjectId ?? this.firebaseProjectId,
   );
@@ -226,13 +255,19 @@ class SettingsStore {
           : AudioSource.mic,
       uiLanguage: uiLanguage,
       themeMode: ThemeMode.values.asNameMap()[_appearance('theme_mode')] ?? ThemeMode.system,
+      projectSort: ProjectSort.values.asNameMap()[_prefs.get(_key('project_sort'))] ?? ProjectSort.manual,
+      projectOrder: _decodeProjectOrder(_prefs.get(_key('project_order'))),
       firebaseApiKey: firebaseApiKey,
       firebaseProjectId: firebaseProjectId,
     );
   }
 
-  Future<void> save(AppSettings a) async {
-    await _saveDevice(a);
+  Future<void> save(AppSettings a, {AppSettings? previous}) async {
+    await _saveDevice(a, previous);
+    if (a.projectSort != previous?.projectSort) await _prefs.setString(_key('project_sort'), a.projectSort.name);
+    if (a.projectOrder != previous?.projectOrder) {
+      await _prefs.setString(_key('project_order'), jsonEncode(a.projectOrder));
+    }
     await _prefs.setString(_key('live_model'), a.liveModel);
     await _prefs.setString(_key('refine_model'), a.refineModel);
     await _prefs.setString(_key('translate_model'), a.translateModel);
@@ -302,7 +337,7 @@ class SettingsNotifier extends Notifier<AppSettings> {
     state = next;
     final store = ref.read(settingsStoreProvider);
     final repo = _account;
-    if (repo == null) return store.save(next);
+    if (repo == null) return store.save(next, previous: before);
     await repo.saveSettings(next._changesSince(before));
     await store._saveDevice(next, before);
   }

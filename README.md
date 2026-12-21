@@ -34,12 +34,33 @@ On a supported Mac running macOS 26 or later, open **Settings → Live services*
 
 ## Working with projects
 
+- **Sort projects.** Use the sort menu next to **Projects** to show recently updated projects first or sort by creation date in either direction. Recent activity includes saved recordings, transcripts, summaries, to-dos, and project memory. Press and hold a project, then drag it to switch to **Manual order**. Switching to a date sort keeps your manual order for later. Both preferences sync with your account.
+- **Manage a project.** Right-click a project or use its **…** menu to check activity and recording totals, rename it, open its settings, or archive it. Archiving keeps the project's data. Open **Archived projects** beside the sort menu to view or restore it.
 - **Review a transcript.** The live transcript can show the original text alongside a translation. After saving, refinement adds speaker labels and timestamps. Long recordings are processed in 14-minute chunks on native apps and 5-minute chunks on the web. Speaker numbers can change between chunks.
 - **Retry refinement.** Open the recording to see the current time range, completed chunks, retry counts, and countdown. While the app is running, temporary service and network errors retry the current chunk until it succeeds or you choose **Stop refinement**. Delays grow from 2 seconds to 1 minute, or longer if Gemini requests it. Invalid credentials and requests fail immediately. An empty response gets two retries because a chunk may be silent.
 - **Resume refinement.** Completed chunks stay on this device. After stopping or reopening the app, choose **Resume refinement** to continue from the unfinished chunk. Changing the model, transcription languages, or vocabulary starts a new pass. The previous transcript stays available until the full pass succeeds. Deleting the audio also clears saved progress.
 - **Combine recordings.** Select the parts of an interrupted meeting and summarize them together. Choose a template for a meeting, interview, or lecture, or supply your own instructions.
 - **Keep project context.** Set the project's languages, custom terms, speakers, and summary instructions. Review suggested changes to project memory, accept or dismiss each change, and restore earlier versions.
 - **Choose a language.** English and Simplified Chinese are built in. Gemini can translate the interface into other languages and the app caches the result. You can enter speech and translation languages by name.
+
+## Recognize speakers across meetings
+
+Get permission from everyone whose voiceprints you plan to save. Recognition and automatic learning both start off on each device.
+
+1. **Try one recording.** Open a refined transcript with speaker labels and audio on this device. Select **Extract and learn voiceprints → Learn once**. This works with an empty library, runs locally without another transcription request and leaves your settings unchanged.
+2. **Name a speaker.** Open **Manage voiceprints** and select the pencil next to a profile marked **Needs a name**. You can also tap a speaker in the transcript and choose **Name or merge this person**. Listen to the samples before merging profiles. A changed name applies to all turns linked to that profile.
+3. **Learn from future meetings.** Open **Settings → People and voiceprints → Manage voiceprints**. Turn on **Recognize speakers on this device** and **Automatically learn voiceprints after refinement**. Learning runs before the audio retention policy removes a recording. Unlock all encrypted voiceprints to resume learning after a restart. Turning learning off keeps saved samples.
+4. **Review results.** Live names are provisional. Tap a name to confirm a suggestion, correct the speaker or mark them unknown. Correcting an assignment removes available samples learned automatically from those turns. **Match unnamed speakers** checks existing voiceprints without adding samples.
+
+Learning looks for clear 5–10 second excerpts, skips likely noise and overlapping voices, and avoids near duplicates. It creates unnamed profiles for new voices and adds samples to existing profiles only when the evidence agrees. Automatic learning adds up to three samples per person from one recording and stops at ten per person. Short, noisy or ambiguous speech can produce no new samples. A speaker may have more than one profile if the match is uncertain.
+
+New profiles belong to the recording's project. Matching checks project members first, then people who allow recognition across projects in the same library. A profile created in an unfiled recording stays limited to that recording until you add it to a project or allow cross-project recognition.
+
+For manual enrollment, tap a speaker, choose a name, preview a clear excerpt and select **Save this voiceprint**. You can also add a person in settings and record 10–30 seconds of solo speech. The app keeps the voiceprint and discards this standalone recording.
+
+Open a person in settings to select and delete individual voiceprints. This keeps the person, recordings and existing transcript names. Deleting a recording removes access to its preview. Delete its voiceprints separately if you want to stop using them.
+
+Names, project memberships and assigned speakers sync with your account. Voiceprints stay local unless you set up **Encrypted voiceprint sync**, which encrypts existing samples and syncs them on the same account. Unlock them with your passphrase each session. Unlocking also adds any new local samples to encrypted sync. Keep the passphrase safe as it cannot be recovered. Deleting a synced voiceprint also removes it on other devices when they sync.
 
 ## Data and privacy
 

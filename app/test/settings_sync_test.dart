@@ -67,6 +67,35 @@ void main() {
     expect((await db.select(db.localKv).getSingle()).value, 'local');
   });
 
+  test('local sorting keeps the manual order in its own library without writing credentials', () async {
+    final store = await SettingsStore.open();
+    final local = ProviderContainer(overrides: [
+      initialSettingsProvider.overrideWithValue(await store.load()),
+      settingsStoreProvider.overrideWithValue(store),
+    ]);
+    addTearDown(local.dispose);
+    final edit = local.read(settingsProvider.notifier);
+    await edit.update((s) => s.copyWith(projectOrder: ['b', 'c', 'a']));
+    await edit.update((s) => s.copyWith(projectSort: ProjectSort.newest));
+    final restored = await store.load();
+    expect(restored.projectSort, ProjectSort.newest);
+    expect(restored.projectOrder, ['b', 'c', 'a']);
+    expect(await SettingsStore.secure.read(key: 'gemini_key'), isNull);
+    final other = await store.forLibrary('other').load();
+    expect(other.projectSort, ProjectSort.manual);
+    expect(other.projectOrder, isEmpty);
+  });
+
+  test('invalid project preferences do not prevent opening a library', () async {
+    SharedPreferences.setMockInitialValues({'project_sort': 'unknown', 'project_order': 'broken'});
+    final store = await SettingsStore.open();
+    final settings = await store.load();
+    expect(settings.projectSort, ProjectSort.manual);
+    expect(settings.projectOrder, isEmpty);
+    await store.prefs.setString('project_order', '["b",null,"a","b",""]');
+    expect((await store.load()).projectOrder, ['b', 'a']);
+  });
+
   test('only portable preferences enter the queue and resetting one survives an offline reopen', () async {
     final store = (await SettingsStore.open()).forLibrary('account');
     final db = AppDatabase(NativeDatabase.memory());
@@ -110,6 +139,8 @@ void main() {
         audioPolicy: AudioPolicy.afterRefine,
         uiLanguage: 'zh-Hans|简体中文',
         themeMode: ThemeMode.dark,
+        projectSort: ProjectSort.oldest,
+        projectOrder: ['b', 'a'],
       ),
     );
     final rows = await db.select(db.syncedSettings).get();
@@ -129,6 +160,8 @@ void main() {
         'audio_policy': 'afterRefine',
         'ui_language': 'zh-Hans|简体中文',
         'theme_mode': 'dark',
+        'project_sort': 'oldest',
+        'project_order': '["b","a"]',
       },
     );
     await edit.update((s) => s.copyWith(bilingual: true, languageCodes: ''));
@@ -141,6 +174,8 @@ void main() {
     expect(restored.languageCodes, isEmpty);
     expect(restored.summaryModel, 'summary');
     expect(restored.themeMode, ThemeMode.dark);
+    expect(restored.projectSort, ProjectSort.oldest);
+    expect(restored.projectOrder, ['b', 'a']);
     expect(restored.audioPolicy, AudioPolicy.afterRefine);
     expect(restored.geminiKey, 'test-secret');
     expect(restored.systemTranscription, isTrue);
@@ -199,6 +234,8 @@ void main() {
       'system_translation': _document('system_translation', 'false', 4),
       'gemini_key': _document('gemini_key', 'unexpected', 5),
       'firebase_project_id': _document('firebase_project_id', 'unexpected', 6),
+      'project_sort': _document('project_sort', 'updated', 7),
+      'project_order': _document('project_order', '["a","b"]', 8),
     };
     final uploads = <String>[];
     Future<http.Response> respond(http.Request request) async {
@@ -251,6 +288,8 @@ void main() {
       expect(downloaded.firebaseProjectId, 'demo');
       expect(downloaded.systemTranslation, isTrue);
       expect(downloaded.summaryModel, 'remote-summary');
+      expect(downloaded.projectSort, ProjectSort.updated);
+      expect(downloaded.projectOrder, ['a', 'b']);
       expect(account.read(uiLangProvider).lang.code, 'zh-Hans');
       expect(find.text('首页'), findsWidgets);
       expect(tester.widget<MaterialApp>(find.byType(MaterialApp)).themeMode, ThemeMode.dark);
@@ -267,13 +306,17 @@ void main() {
 
       uploads.clear();
       cloud['theme_mode'] = _document('theme_mode', 'light', 10);
-      await account.read(settingsProvider.notifier).update((s) => s.copyWith(liveModel: Models.live));
+      await account.read(settingsProvider.notifier).update(
+        (s) => s.copyWith(liveModel: Models.live, projectSort: ProjectSort.manual, projectOrder: ['b', 'a']),
+      );
       final syncing = account.read(syncProvider.notifier).syncNow();
       await tester.pumpAndSettle();
       await syncing;
       expect(account.read(syncProvider).error, isNull);
-      expect(uploads, ['live_model']);
+      expect(uploads, unorderedEquals(['live_model', 'project_sort', 'project_order']));
       expect(cloud['live_model']!['fields']['value']['stringValue'], Models.live);
+      expect(cloud['project_sort']!['fields']['value']['stringValue'], 'manual');
+      expect(cloud['project_order']!['fields']['value']['stringValue'], '["b","a"]');
       expect(account.read(settingsProvider).themeMode, ThemeMode.light);
       final db = account.read(dbProvider);
       expect((await db.select(db.syncedSettings).get()).any((r) => r.dirty), isFalse);
@@ -283,6 +326,7 @@ void main() {
       expect(current().read(settingsProvider).themeMode, ThemeMode.system);
       expect(current().read(settingsProvider).geminiKey, isEmpty);
       expect(current().read(settingsProvider).summaryModel, Models.summary);
+      expect(current().read(settingsProvider).projectOrder, isEmpty);
       await tester.pumpWidget(const SizedBox());
       await tester.pumpAndSettle();
     }, () => MockClient(respond));

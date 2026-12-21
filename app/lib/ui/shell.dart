@@ -12,6 +12,7 @@ import 'pages/lists.dart';
 import 'pages/live.dart';
 import 'pages/project.dart';
 import 'pages/settings_page.dart';
+import 'project_list.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -144,15 +145,13 @@ class Sidebar extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final c = context.c;
     final section = ref.watch(sectionProvider);
-    final projects = ref.watch(projectsProvider).value ?? const [];
-    final all = ref.watch(allRecordingsProvider).value ?? const [];
     final unfiled = ref.watch(unfiledProvider).value?.length ?? 0;
     final todos = ref.watch(openTodosProvider).value?.length ?? 0;
     final rec = ref.watch(recordingControllerProvider);
     final sync = ref.watch(syncProvider);
     void go(Section s) => ref.read(sectionProvider.notifier).go(s);
 
-    Widget nav(IconData icon, String label, Section s, {int? count, Widget? lead}) {
+    Widget nav(IconData icon, String label, Section s, {int? count, Widget? lead, Widget? trailing}) {
       final sel = section == s;
       return Padding(
         padding: const EdgeInsets.only(bottom: 2),
@@ -176,7 +175,10 @@ class Sidebar extends ConsumerWidget {
                         fontWeight: sel ? FontWeight.w600 : FontWeight.w400,
                       )),
                 ),
-                if (count != null && count > 0) Text('$count', style: TStyle.caption(context).copyWith(color: c.text3)),
+                if (trailing != null)
+                  trailing
+                else if (count != null && count > 0)
+                  Text('$count', style: TStyle.caption(context).copyWith(color: c.text3)),
               ]),
             ),
           ),
@@ -224,6 +226,7 @@ class Sidebar extends ConsumerWidget {
         Row(children: [
           const SizedBox(width: 10),
           Expanded(child: Text(tr('Projects'), style: TStyle.caption(context).copyWith(color: c.text3))),
+          const ProjectListControls(),
           InkWell(
             borderRadius: BorderRadius.circular(8),
             onTap: () async {
@@ -236,21 +239,20 @@ class Sidebar extends ConsumerWidget {
         ]),
         const SizedBox(height: 6),
         Expanded(
-          child: ListView(padding: EdgeInsets.zero, children: [
-            for (final p in projects)
-              nav(
-                Icons.circle,
-                p.name,
-                Section(SectionKind.project, p.id),
-                count: all.where((r) => r.projectId == p.id).length,
-                lead: Padding(padding: const EdgeInsets.symmetric(horizontal: 4), child: Dot(c.project(p.color))),
-              ),
-            if (projects.isEmpty)
-              Padding(
-                padding: const EdgeInsets.all(10),
-                child: Text(tr('No projects yet. Tap + to create one, e.g. "Weekly lab meeting".'), style: TStyle.caption(context)),
-              ),
-          ]),
+          child: ProjectList(
+            empty: Padding(
+              padding: const EdgeInsets.all(10),
+              child: Text(tr('No projects yet. Tap + to create one, e.g. "Weekly lab meeting".'), style: TStyle.caption(context)),
+            ),
+            itemBuilder: (p, activity, menu) => nav(
+              Icons.circle,
+              p.name,
+              Section(SectionKind.project, p.id),
+              count: activity?.recordings,
+              lead: Padding(padding: const EdgeInsets.symmetric(horizontal: 4), child: Dot(c.project(p.color))),
+              trailing: menu,
+            ),
+          ),
         ),
         nav(Icons.tune_rounded, tr('Settings'), const Section(SectionKind.settings)),
         Padding(
@@ -310,6 +312,8 @@ class _MobileShell extends ConsumerWidget {
                           Icon(icon, size: 20, color: section == s ? c.brand : c.text2),
                           const SizedBox(height: 2),
                           Text(label,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                               style: TextStyle(
                                 fontSize: 11,
                                 color: section == s ? c.brand : c.text2,

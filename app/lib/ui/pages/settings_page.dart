@@ -20,6 +20,7 @@ import '../lang_picker.dart';
 import '../model_picker.dart';
 import '../setup_guide.dart';
 import '../theme.dart';
+import '../voice_settings.dart';
 import '../widgets.dart';
 
 class SettingsPage extends ConsumerStatefulWidget {
@@ -366,6 +367,14 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               items: [for (final e in audioPolicyLabels.entries) DropdownMenuItem(value: e.key, child: Text(e.value))],
               onChanged: (v) => _n.update((a) => a.copyWith(audioPolicy: v)),
             ),
+          ),
+        ]),
+        _section(tr('People and voiceprints'), kicker: tr('Speakers').toUpperCase(), [
+          Text(tr('Recognize familiar speakers, review voiceprints and delete individual samples.'), style: TStyle.caption(context)),
+          const SizedBox(height: 12),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Btn(tr('Manage voiceprints'), icon: Icons.record_voice_over_outlined, onPressed: () => openPage(context, const VoiceSettingsPage())),
           ),
         ]),
         _section(tr('Account and sync'), kicker: 'FIREBASE', guide: SetupGuide.firebase, [

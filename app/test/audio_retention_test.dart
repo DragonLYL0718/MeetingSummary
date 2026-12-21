@@ -1,5 +1,7 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' show sin;
+import 'dart:typed_data' show Int16List;
 
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
@@ -19,10 +21,12 @@ import 'package:meeting_summary/core/models.dart';
 import 'package:meeting_summary/data/database.dart';
 import 'package:meeting_summary/data/refine_checkpoint.dart';
 import 'package:meeting_summary/data/repo.dart';
+import 'package:meeting_summary/data/voice_store.dart';
 import 'package:meeting_summary/l10n/l10n.dart';
 import 'package:meeting_summary/l10n/zh.dart';
 import 'package:meeting_summary/settings/settings.dart';
 import 'package:meeting_summary/state/services.dart';
+import 'package:meeting_summary/state/voices.dart';
 import 'package:meeting_summary/ui/pages/live.dart';
 import 'package:meeting_summary/ui/refine_panel.dart';
 import 'package:meeting_summary/ui/theme.dart';
@@ -36,7 +40,12 @@ void main() {
   late List<Duration> retries;
   late List<String> requests;
 
-  ProviderContainer setup(AudioPolicy policy, {bool hasKey = true, Future<void> Function(Duration)? wait}) {
+  ProviderContainer setup(
+    AudioPolicy policy, {
+    bool hasKey = true,
+    Future<void> Function(Duration)? wait,
+    Future<List<double>> Function(Uint8List)? encode,
+  }) {
     final db = AppDatabase(NativeDatabase.memory());
     addTearDown(db.close);
     audio = createAudioStore(db);
@@ -67,6 +76,7 @@ void main() {
         audioStoreProvider.overrideWithValue(audio),
         initialSettingsProvider.overrideWithValue(AppSettings(audioPolicy: policy, geminiKey: hasKey ? 'test' : '')),
         geminiProvider.overrideWithValue(hasKey ? client : null),
+        if (encode != null) voiceServiceProvider.overrideWith((ref) => VoiceService(ref.watch(repoProvider), encode)),
         jobsProvider.overrideWith((ref) => Jobs(ref, waitToRetry: (delay) async {
           retries.add(delay);
           await wait?.call(delay);
@@ -79,9 +89,10 @@ void main() {
     return container;
   }
 
-  Future<void> record({String? text, String kind = 'live', int durationMs = 1000}) async {
+  Future<void> record({String? text, String kind = 'live', int durationMs = 1000, Uint8List? pcm}) async {
+    if (pcm != null) durationMs = pcm.length ~/ bytesPerMs;
     final sink = await audio.create('a');
-    await sink.add(Uint8List(durationMs * bytesPerMs));
+    await sink.add(pcm ?? Uint8List(durationMs * bytesPerMs));
     await sink.close();
     await repo.insertRecording(
       RecordingsCompanion.insert(
@@ -220,6 +231,76 @@ void main() {
       return http.Response('{"output_text":"Success"}', 200);
     };
     await jobs.refine('a');
+    expect(await audio.exists('db:a'), isFalse);
+  });
+
+  Future<String> speakerMeeting(VoiceOptions options, Future<List<double>> Function(Uint8List) encode) async {
+    final container = setup(AudioPolicy.afterRefine, encode: encode);
+    await container.read(voiceServiceProvider).saveOptions(options);
+    final project = await repo.createProject('Synthetic meeting');
+    final pcm = Int16List(15 * sampleRate);
+    for (var i = 0; i < pcm.length; i++) {
+      if (i < 7 * sampleRate || i >= 8 * sampleRate) pcm[i] = (5000 * sin(i * 0.1)).round();
+    }
+    await record(pcm: pcm.buffer.asUint8List());
+    await repo.moveRecordings(['a'], project);
+    transcribe = () async => http.Response(
+      '{"steps":[{"content":[{"type":"text","text":"Hello again","annotations":['
+      '{"type":"word_info","text":"Hello","start_offset":0,"end_offset":7,"speaker":"spk:0"},'
+      '{"type":"word_info","text":"again","start_offset":8,"end_offset":15,"speaker":"spk:0"}]}]}]}',
+      200,
+    );
+    return project;
+  }
+
+  test('refinement learns a new speaker before expiring the source audio', () async {
+    var calls = 0;
+    final project = await speakerMeeting(
+      const VoiceOptions(enabled: true, autoLearn: true, learn: false),
+      (_) async => ++calls == 1 ? [1.0, 0.0] : [0.9, 0.43589],
+    );
+    await jobs.refine('a');
+    final library = await repo.voices();
+    final person = library.people.single;
+    expect(person.provisional, isTrue);
+    expect(person.projects, {project});
+    expect(person.global, isFalse);
+    expect(library.samples, hasLength(2));
+    for (final sample in library.samples) {
+      expect(sample.personId, person.id);
+      expect(sample.learned, isTrue);
+      expect(sample.recordingId, 'a');
+    }
+    expect(requests.where((path) => path == '/v1beta/interactions'), hasLength(1));
+    expect((await repo.bestTranscript('a'))!.plainText, 'Hello\nagain');
+    expect(await audio.exists('db:a'), isFalse);
+  });
+
+  test('learning from confirmations alone never enrolls a speaker during refinement', () async {
+    var calls = 0;
+    await speakerMeeting(const VoiceOptions(enabled: true, learn: true), (_) async {
+      calls++;
+      return [1.0, 0.0];
+    });
+    await jobs.refine('a');
+    expect(calls, 0);
+    expect((await repo.voices()).people, isEmpty);
+    expect((await repo.voices()).samples, isEmpty);
+    expect(await audio.exists('db:a'), isFalse);
+  });
+
+  test('a voice model error does not prevent publication or change audio retention', () async {
+    var calls = 0;
+    await speakerMeeting(const VoiceOptions(enabled: true, autoLearn: true), (_) async {
+      calls++;
+      throw StateError('Synthetic model failure');
+    });
+    await jobs.refine('a');
+    expect(calls, greaterThan(0));
+    expect((await repo.voices()).people, isEmpty);
+    expect((await repo.voices()).samples, isEmpty);
+    expect((await repo.recording('a'))!.refineStatus, 'done');
+    expect((await repo.bestTranscript('a'))!.plainText, 'Hello\nagain');
     expect(await audio.exists('db:a'), isFalse);
   });
 

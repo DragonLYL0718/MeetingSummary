@@ -40,7 +40,7 @@ class RecordingRow extends ConsumerWidget {
     final start = fromMs(rec.startedAt);
     Project? project;
     if (showProject && rec.projectId != null) {
-      project = ref.watch(projectsProvider).value?.where((p) => p.id == rec.projectId).firstOrNull;
+      project = ref.watch(allProjectsProvider).value?.where((p) => p.id == rec.projectId).firstOrNull;
     }
     final meta = [
       if (project != null) project.name,
@@ -151,7 +151,7 @@ Future<ProjectChoice?> pickProject(BuildContext context, WidgetRef ref, {String?
   return showAppDialog<ProjectChoice>(
     context,
     (ctx) {
-      final projects = ref.read(projectsProvider).value ?? const [];
+      final projects = ref.read(projectsProvider);
       final c = ctx.c;
       Widget item(String? id, String name, Color color) => ListTile(
         dense: true,
@@ -189,7 +189,7 @@ Future<ProjectChoice?> pickProject(BuildContext context, WidgetRef ref, {String?
 Future<String?> createProjectDialog(BuildContext context, WidgetRef ref) async {
   final name = await promptText(context, title: tr('New project'), hint: tr('e.g. Weekly lab meeting'));
   if (name == null || name.trim().isEmpty) return null;
-  final count = ref.read(projectsProvider).value?.length ?? 0;
+  final count = ref.read(projectsProvider).length;
   return ref.read(repoProvider).createProject(name.trim(), color: count % 6);
 }
 
@@ -342,7 +342,7 @@ class TodoTile extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final c = context.c;
     final project = showProject && item.projectId != null
-        ? ref.watch(projectsProvider).value?.where((p) => p.id == item.projectId).firstOrNull
+        ? ref.watch(allProjectsProvider).value?.where((p) => p.id == item.projectId).firstOrNull
         : null;
     final meta = [item.owner, ?project?.name, item.due].where((s) => s.isNotEmpty).join(' · ');
     return Padding(

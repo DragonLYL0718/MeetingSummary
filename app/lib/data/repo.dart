@@ -2,14 +2,18 @@ import 'package:drift/drift.dart';
 import 'package:uuid/uuid.dart';
 
 import '../audio/audio_store.dart';
+import '../audio/voice_matching.dart';
 import '../core/memory.dart';
 import '../core/models.dart';
 import 'database.dart';
 import 'refine_checkpoint.dart';
+import 'voice_assignments.dart';
 
 const _uuid = Uuid();
 String newId() => _uuid.v4();
 int nowMs() => DateTime.now().millisecondsSinceEpoch;
+
+typedef ProjectActivity = ({int updatedAt, int recordings, int summaries, int openTodos, int durationMs});
 
 /// All reads and writes go through here so every write bumps updatedAt and dirty.
 class Repo {
@@ -19,10 +23,53 @@ class Repo {
 
   // ---------- projects ----------
 
-  Stream<List<Project>> watchProjects() => (db.select(db.projects)
-        ..where((p) => p.deleted.equals(false) & p.archived.equals(false))
-        ..orderBy([(p) => OrderingTerm.asc(p.createdAt)]))
-      .watch();
+  Stream<List<Project>> watchProjects({bool includeArchived = false}) {
+    final query = db.select(db.projects)
+      ..where((p) => p.deleted.equals(false))
+      ..orderBy([(p) => OrderingTerm.asc(p.createdAt)]);
+    if (!includeArchived) query.where((p) => p.archived.equals(false));
+    return query.watch();
+  }
+
+  /// Include archived projects. Separate activity rows prevent multiple
+  /// transcripts or to-dos from multiplying recording counts and durations.
+  Stream<Map<String, ProjectActivity>> watchProjectActivity() {
+    final query = db.customSelect('''
+      WITH existing AS (
+        SELECT id, updated_at FROM projects WHERE deleted = 0
+      ), saved AS (
+        SELECT id, project_id, updated_at, duration_ms FROM recordings
+        WHERE deleted = 0 AND ended_at IS NOT NULL AND project_id IS NOT NULL
+      ), activity(project_id, updated_at, recordings, summaries, open_todos, duration_ms) AS (
+        SELECT id, updated_at, 0, 0, 0, 0 FROM existing
+        UNION ALL
+        SELECT project_id, updated_at, 1, 0, 0, duration_ms FROM saved
+        UNION ALL
+        SELECT r.project_id, t.updated_at, 0, 0, 0, 0
+        FROM transcripts t JOIN saved r ON t.recording_id = r.id WHERE t.deleted = 0
+        UNION ALL
+        SELECT project_id, updated_at, 0, 1, 0, 0 FROM summaries WHERE deleted = 0
+        UNION ALL
+        SELECT project_id, updated_at, 0, 0, NOT done, 0 FROM action_items WHERE deleted = 0
+        UNION ALL
+        SELECT project_id, updated_at, 0, 0, 0, 0 FROM memory_revisions WHERE deleted = 0
+      )
+      SELECT project_id AS id, MAX(updated_at) AS updated_at, SUM(recordings) AS recordings,
+             SUM(summaries) AS summaries, SUM(open_todos) AS open_todos, SUM(duration_ms) AS duration_ms
+      FROM activity WHERE project_id IN (SELECT id FROM existing)
+      GROUP BY project_id
+    ''', readsFrom: {db.projects, db.recordings, db.transcripts, db.summaries, db.actionItems, db.memoryRevisions});
+    return query.watch().map((rows) => {
+      for (final row in rows)
+        row.read<String>('id'): (
+          updatedAt: row.read<int>('updated_at'),
+          recordings: row.read<int>('recordings'),
+          summaries: row.read<int>('summaries'),
+          openTodos: row.read<int>('open_todos'),
+          durationMs: row.read<int>('duration_ms'),
+        ),
+    });
+  }
 
   Stream<Project?> watchProject(String id) =>
       (db.select(db.projects)..where((p) => p.id.equals(id))).watchSingleOrNull();
@@ -132,6 +179,7 @@ class Repo {
 
   Future<void> deleteRecording(String id) => db.transaction(() async {
     await deleteAudio(await recording(id));
+    await clearVoiceHints(db, id);
     await updateRecording(id, const RecordingsCompanion(deleted: Value(true)));
     // Sync the deletion without retaining the transcript in the tombstone.
     await (db.update(db.transcripts)..where((t) => t.recordingId.equals(id))).write(TranscriptsCompanion(
@@ -180,28 +228,40 @@ class Repo {
   static Future<void> deleteLocalCheckpoint(AppDatabase db, String id) =>
       (db.delete(db.localKv)..where((k) => k.key.equals(_checkpointKey(id)))).go();
 
+  static Future<void> clearVoiceHints(AppDatabase db, String id) =>
+      (db.delete(db.localKv)..where((k) => k.key.equals('voice:hints:$id'))).go();
+
   /// Publish a complete transcript and retire its local draft atomically.
   Future<void> finishRefinement({
     required String recordingId,
     required String audioPath,
     required String model,
     required List<Segment> segments,
+    Future<Map<int, String>> Function(String? projectId)? identify,
+    bool voiceFailed = false,
   }) => db.transaction(() async {
     final rec = await recording(recordingId);
     if (rec == null || rec.deleted || rec.audioPath != audioPath) return;
-    final existing = await (db.select(db.transcripts)
-          ..where((t) => t.recordingId.equals(recordingId) & t.kind.equals('refined') & t.deleted.equals(false))
-          ..orderBy([(t) => OrderingTerm.desc(t.createdAt)])
-          ..limit(1))
-        .getSingleOrNull();
+    // On the first pass, carry over reviewed live turns without replacing the live version.
+    final previous = await bestTranscript(recordingId);
+    if (previous != null) restoreReviewedSpeakers(Segment.decodeList(previous.segments), segments);
+    var hints = <int, String>{};
+    if (identify != null) {
+      try {
+        hints = await identify(rec.projectId);
+      } catch (_) {
+        voiceFailed = true;
+      }
+    }
     await saveTranscript(
-      id: existing?.id ?? newId(),
+      id: previous != null && previous.kind == 'refined' ? previous.id : newId(),
       recordingId: recordingId,
       kind: 'refined',
       model: model,
       segments: Segment.encodeList(segments),
       plainText: segments.map((s) => s.text).join('\n'),
     );
+    await saveHints((await bestTranscript(recordingId))!, rec.projectId, hints, failed: voiceFailed);
     final langs = segments.map((s) => s.lang).where((l) => l.isNotEmpty).toSet().join(',');
     await updateRecording(recordingId, RecordingsCompanion(
       refineStatus: const Value('done'),
@@ -221,7 +281,8 @@ class Repo {
   /// The best transcript of a recording: refined if there is one.
   Future<Transcript?> bestTranscript(String recordingId) async {
     final all = await (db.select(db.transcripts)
-          ..where((t) => t.recordingId.equals(recordingId) & t.deleted.equals(false)))
+          ..where((t) => t.recordingId.equals(recordingId) & t.deleted.equals(false))
+          ..orderBy([(t) => OrderingTerm.desc(t.createdAt)]))
         .get();
     if (all.isEmpty) return null;
     return all.firstWhere((t) => t.kind == 'refined', orElse: () => all.first);

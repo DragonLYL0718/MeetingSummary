@@ -9,6 +9,10 @@ class Segment {
     required this.endMs,
     required this.text,
     this.speaker = '',
+    this.speakerGroup,
+    this.personId,
+    this.automatic = false,
+    this.rejected = false,
     this.lang = '',
     this.translation,
   });
@@ -17,6 +21,12 @@ class Segment {
   final int endMs;
   final String text;
   final String speaker;
+  // Group numbers are unique within one transcript. A null group on a
+  // diarized segment means it predates per-chunk speaker tracking.
+  int? speakerGroup;
+  String? personId;
+  bool automatic;
+  bool rejected;
   final String lang;
   String? translation;
 
@@ -25,6 +35,10 @@ class Segment {
     'e': endMs,
     't': text,
     if (speaker.isNotEmpty) 'sp': speaker,
+    'sg': ?speakerGroup,
+    'pid': ?personId,
+    if (automatic) 'auto': true,
+    if (rejected) 'unknown': true,
     if (lang.isNotEmpty) 'l': lang,
     if (translation != null) 'tr': translation,
   };
@@ -34,6 +48,10 @@ class Segment {
     endMs: (j['e'] as num?)?.toInt() ?? 0,
     text: j['t'] as String? ?? '',
     speaker: j['sp'] as String? ?? '',
+    speakerGroup: j['sg'] as int?,
+    personId: j['pid'] as String?,
+    automatic: j['auto'] == true,
+    rejected: j['unknown'] == true,
     lang: j['l'] as String? ?? '',
     translation: j['tr'] as String?,
   );

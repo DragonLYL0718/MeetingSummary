@@ -15,6 +15,7 @@ import '../common.dart';
 import '../lang_picker.dart';
 import '../shell.dart';
 import '../theme.dart';
+import '../voice_settings.dart';
 import '../widgets.dart';
 
 List<(String, String, IconData)> get _tabs => [
@@ -57,7 +58,7 @@ class _ProjectSettingsPageState extends ConsumerState<ProjectSettingsPage> {
                 child: Row(children: [
                   Icon(icon, size: 18, color: tab == id ? c.brand : c.text2),
                   const SizedBox(width: 10),
-                  Text(label, style: TStyle.body(context).copyWith(color: tab == id ? c.brand : c.text1)),
+                  Expanded(child: Text(label, style: TStyle.body(context).copyWith(color: tab == id ? c.brand : c.text1))),
                 ]),
               ),
             ),
@@ -265,9 +266,14 @@ class _VocabTabState extends ConsumerState<_VocabTab> {
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Text(tr('Speakers'), style: TStyle.heading(context)),
           const SizedBox(height: 4),
-          Text(tr('Rename a speaker by tapping their name in a recording. Named speakers are listed here.'), style: TStyle.caption(context)),
-          const SizedBox(height: 8),
-          if (names.isEmpty) Text(tr('No named speakers yet'), style: TStyle.caption(context)),
+          Text(tr('Voice matching checks these people first. Tap a speaker in a transcript to add their voice.'), style: TStyle.caption(context)),
+          const SizedBox(height: 12),
+          VoiceRoster(projectId: p.id),
+          if (names.isNotEmpty) ...[
+            const Divider(height: 24),
+            Text(tr('Legacy speaker labels'), style: TStyle.bodyStrong(context)),
+            Text(tr('These labels belong to older transcripts and have no voiceprints.'), style: TStyle.caption(context)),
+          ],
           for (final e in names.entries)
             ListTile(
               dense: true,
@@ -385,6 +391,23 @@ class _InfoTabState extends ConsumerState<_InfoTab> {
   late final desc = TextEditingController(text: widget.project.description);
 
   @override
+  void didUpdateWidget(_InfoTab oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // Follow sidebar and sync edits without replacing an unsaved draft.
+    final old = oldWidget.project;
+    final p = widget.project;
+    if (old.name != p.name && name.text == old.name) name.text = p.name;
+    if (old.description != p.description && desc.text == old.description) desc.text = p.description;
+  }
+
+  @override
+  void dispose() {
+    name.dispose();
+    desc.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final p = widget.project;
     final c = context.c;
@@ -435,7 +458,12 @@ class _InfoTabState extends ConsumerState<_InfoTab> {
           Wrap(spacing: 8, children: [
             Btn(tr('Archive project'), icon: Icons.archive_outlined, onPressed: () async {
               await repo.updateProject(p.id, const ProjectsCompanion(archived: Value(true)));
-              ref.read(sectionProvider.notifier).go(const Section(SectionKind.home));
+              if (!context.mounted) return;
+              // A page opened in compact mode stays on the root navigator after widening.
+              final root = Navigator.of(context, rootNavigator: true);
+              final onRoot = Navigator.of(context) == root;
+              ref.read(sectionProvider.notifier).go(Section(context.isDesktop ? SectionKind.home : SectionKind.projects));
+              if (onRoot) root.popUntil((route) => route.isFirst);
             }),
             Btn(tr('Delete project'), icon: Icons.delete_outline, kind: BtnKind.danger, onPressed: () async {
               if (!await confirm(context, tr('Delete "{0}"?', [p.name]), tr('Its recordings move to Unfiled.'))) return;

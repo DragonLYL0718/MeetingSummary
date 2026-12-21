@@ -18,8 +18,10 @@ import '../core/models.dart';
 import '../data/database.dart';
 import '../data/refine_checkpoint.dart';
 import '../data/repo.dart';
+import '../data/voice_store.dart';
 import '../l10n/l10n.dart';
 import '../settings/settings.dart';
+import 'voices.dart';
 
 final dbProvider = Provider<AppDatabase>((ref) => throw UnimplementedError());
 final repoProvider = Provider<Repo>((ref) => Repo(ref.watch(dbProvider), ref.watch(audioStoreProvider)));
@@ -287,7 +289,21 @@ class Jobs {
         await repo.clearRefineCheckpoint(recordingId);
         throw GeminiException(tr('Transcription returned no text. The audio was kept so you can retry.'));
       }
-      await repo.finishRefinement(recordingId: recordingId, audioPath: path, model: model, segments: segs);
+      final voices = ref.read(voiceServiceProvider);
+      VoiceIdentification? identify;
+      var voiceFailed = false;
+      try {
+        identify = await voices.prepareRefinement(recordingId, segs, pcm, stopped: () => control.stopped);
+      } catch (_) {
+        // Voice identification is optional. A model failure must never block
+        // publication or change the recording's audio retention policy.
+        voiceFailed = true;
+      }
+      control.check();
+      await repo.finishRefinement(
+        recordingId: recordingId, audioPath: path, model: model, segments: segs,
+        identify: identify, voiceFailed: voiceFailed,
+      );
     } catch (e) {
       if (!ref.mounted) rethrow;
       final stopped = control.stopped && !removed;
@@ -337,6 +353,7 @@ class Jobs {
       instructions: instructions,
       sources: sources,
       speakerNames: speakerNames(project),
+      people: await _repo.voiceNames(),
     );
   }
 
@@ -401,7 +418,38 @@ final jobsProvider = Provider<Jobs>((ref) => Jobs(ref));
 
 // ---------- common streams ----------
 
-final projectsProvider = StreamProvider<List<Project>>((ref) => ref.watch(repoProvider).watchProjects());
+final allProjectsProvider = StreamProvider<List<Project>>(
+  (ref) => ref.watch(repoProvider).watchProjects(includeArchived: true),
+);
+final projectActivityProvider = StreamProvider<Map<String, ProjectActivity>>(
+  (ref) => ref.watch(repoProvider).watchProjectActivity(),
+);
+
+// Keep archived projects in the ordering so restoring one preserves its place.
+final orderedProjectsProvider = Provider<List<Project>>((ref) {
+  final projects = [...?ref.watch(allProjectsProvider).value];
+  final (sort, order) = ref.watch(settingsProvider.select((s) => (s.projectSort, s.projectOrder)));
+  final activity = sort == ProjectSort.updated ? ref.watch(projectActivityProvider).value : null;
+  final ranks = {for (final (i, id) in order.indexed) id: i};
+  int rank(Project p) => switch (sort) {
+    ProjectSort.manual => ranks[p.id] ?? order.length,
+    ProjectSort.updated => -(activity?[p.id]?.updatedAt ?? p.updatedAt),
+    ProjectSort.newest => -p.createdAt,
+    ProjectSort.oldest => p.createdAt,
+  };
+  projects.sort((a, b) {
+    final byRank = rank(a).compareTo(rank(b));
+    if (byRank != 0) return byRank;
+    final byDate = a.createdAt.compareTo(b.createdAt);
+    return byDate != 0 ? byDate : a.id.compareTo(b.id);
+  });
+  return projects;
+});
+
+final projectsProvider = Provider<List<Project>>(
+  (ref) => ref.watch(orderedProjectsProvider).where((p) => !p.archived).toList(),
+);
+
 final allRecordingsProvider =
     StreamProvider<List<Recording>>((ref) => ref.watch(repoProvider).watchRecordings());
 final unfiledProvider =

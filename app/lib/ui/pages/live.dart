@@ -7,6 +7,7 @@ import '../../l10n/l10n.dart';
 import '../../settings/settings.dart';
 import '../../state/recording.dart';
 import '../../state/services.dart';
+import '../../state/voices.dart';
 import '../common.dart';
 import '../lang_picker.dart';
 import '../theme.dart';
@@ -59,9 +60,10 @@ class _LivePageState extends ConsumerState<LivePage> {
     ref.listen(recordingControllerProvider.select((s) => (s.segments.length, s.interim.length)), (_, _) => _autoScroll());
     final project = s.projectId == null
         ? null
-        : ref.watch(projectsProvider).value?.where((p) => p.id == s.projectId).firstOrNull;
+        : ref.watch(allProjectsProvider).value?.where((p) => p.id == s.projectId).firstOrNull;
     final started = s.startedAt == 0 ? DateTime.now() : fromMs(s.startedAt);
     final paused = s.status == RecStatus.paused;
+    final speaker = s.active ? ref.watch(liveVoiceProvider) : null;
 
     if (s.status == RecStatus.idle && !stopping) {
       return PageFrame(
@@ -113,6 +115,7 @@ class _LivePageState extends ConsumerState<LivePage> {
                     Wrap(spacing: 8, runSpacing: 8, alignment: WrapAlignment.center, children: [
                       Tag(project?.name ?? tr('Pick a project after stopping'), icon: Icons.folder_outlined),
                       Tag(speechLabel(s.languages, system: s.systemTranscription), icon: Icons.translate),
+                      if (speaker != null) Tag(tr('Possibly {0}', [speaker]), icon: Icons.record_voice_over_outlined, tone: Tone.blue),
                       GestureDetector(
                         onTap: () => ref.read(recordingControllerProvider.notifier).setTranslate(!s.translate),
                         child: Tag(
@@ -346,7 +349,7 @@ class _SaveSheetState extends ConsumerState<_SaveSheet> {
         keepAudioIfEmpty: _keepAudioIfEmpty,
       );
       if (!mounted || result == null) return;
-      final name = ref.read(projectsProvider).value?.where((p) => p.id == projectId).firstOrNull?.name ?? tr('Unfiled');
+      final name = ref.read(allProjectsProvider).value?.where((p) => p.id == projectId).firstOrNull?.name ?? tr('Unfiled');
       Navigator.pop(context, result != SaveResult.discarded);
       if (result != SaveResult.discarded) {
         toast(context, tr('Saved to "{0}"{1}', [name, result == SaveResult.refining ? tr('; refining the transcript in the background') : '']));
@@ -361,7 +364,7 @@ class _SaveSheetState extends ConsumerState<_SaveSheet> {
   @override
   Widget build(BuildContext context) {
     final c = context.c;
-    final projects = ref.watch(projectsProvider).value ?? const [];
+    final projects = ref.watch(projectsProvider);
     Widget option(String? id, String name, Color color) {
       final sel = projectId == id;
       return InkWell(

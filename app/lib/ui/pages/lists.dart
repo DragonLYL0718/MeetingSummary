@@ -8,6 +8,7 @@ import '../../l10n/l10n.dart';
 import '../../state/services.dart';
 import '../common.dart';
 import '../import_audio.dart';
+import '../project_list.dart';
 import '../shell.dart';
 import '../theme.dart';
 import '../widgets.dart';
@@ -21,46 +22,50 @@ class ProjectsPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final c = context.c;
-    final projects = ref.watch(projectsProvider).value ?? const [];
-    final recs = ref.watch(allRecordingsProvider).value ?? const [];
-    final summaries = ref.watch(allSummariesProvider).value ?? const [];
     final unfiled = ref.watch(unfiledProvider).value ?? const [];
-    return PageFrame(
-      child: PageBody(bottom: 120, children: [
-        PageHeader(
-          kicker: kickerDate(DateTime.now()),
-          title: tr('Projects'),
-          actions: [
-            CircleIconBtn(Icons.upload_outlined, tooltip: tr('Import audio file'), onPressed: () => importAudio(context, ref)),
-            CircleIconBtn(Icons.search, tooltip: tr('Search'), onPressed: () => openPage(context, const SearchPage(query: '', standalone: true))),
-            CircleIconBtn(Icons.add, tooltip: tr('New project'), onPressed: () async {
-              final id = await createProjectDialog(context, ref);
-              if (id != null && context.mounted) await openPage(context, ProjectPage(projectId: id));
-            }),
-          ],
-        ),
-        if (unfiled.isNotEmpty) ...[
-          AppCard(
-            color: c.amberSoft,
-            padding: const EdgeInsets.all(16),
-            onTap: () => ref.read(sectionProvider.notifier).go(const Section(SectionKind.unfiled)),
-            child: Row(children: [
-              Icon(Icons.inbox_outlined, color: c.amber),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(tr('{0} unfiled recordings', [unfiled.length]), style: TStyle.bodyStrong(context)),
-                  Text(tr('Open to file them into projects'), style: TStyle.caption(context)),
-                ]),
-              ),
-              Icon(Icons.chevron_right, color: c.text3),
-            ]),
-          ),
-          const SizedBox(height: 12),
+    final header = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      PageHeader(
+        kicker: kickerDate(DateTime.now()),
+        title: tr('Projects'),
+        actions: [
+          CircleIconBtn(Icons.upload_outlined, tooltip: tr('Import audio file'), onPressed: () => importAudio(context, ref)),
+          CircleIconBtn(Icons.search, tooltip: tr('Search'), onPressed: () => openPage(context, const SearchPage(query: '', standalone: true))),
+          CircleIconBtn(Icons.add, tooltip: tr('New project'), onPressed: () async {
+            final id = await createProjectDialog(context, ref);
+            if (id != null && context.mounted) await openPage(context, ProjectPage(projectId: id));
+          }),
         ],
-        if (projects.isEmpty) EmptyHint(tr('No projects yet. Tap + at the top right to create one.'), icon: Icons.folder_outlined),
-        for (final p in projects) ...[
-          AppCard(
+      ),
+      if (unfiled.isNotEmpty) ...[
+        AppCard(
+          color: c.amberSoft,
+          padding: const EdgeInsets.all(16),
+          onTap: () => ref.read(sectionProvider.notifier).go(const Section(SectionKind.unfiled)),
+          child: Row(children: [
+            Icon(Icons.inbox_outlined, color: c.amber),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(tr('{0} unfiled recordings', [unfiled.length]), style: TStyle.bodyStrong(context)),
+                Text(tr('Open to file them into projects'), style: TStyle.caption(context)),
+              ]),
+            ),
+            Icon(Icons.chevron_right, color: c.text3),
+          ]),
+        ),
+        const SizedBox(height: 12),
+      ],
+      const ProjectListControls(),
+      const SizedBox(height: 10),
+    ]);
+    return PageFrame(
+      child: ProjectList(
+        padding: const EdgeInsets.fromLTRB(20, 12, 20, 120),
+        header: header,
+        empty: EmptyHint(tr('No projects yet. Tap + at the top right to create one.'), icon: Icons.folder_outlined),
+        itemBuilder: (p, activity, menu) => Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: AppCard(
             padding: const EdgeInsets.all(16),
             onTap: () => openPage(context, ProjectPage(projectId: p.id)),
             child: Row(children: [
@@ -75,17 +80,20 @@ class ProjectsPage extends ConsumerWidget {
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text(p.name, style: TStyle.heading(context)),
                   Text(
-                    tr('{0} recordings · {1} summaries · {2}', [recs.where((r) => r.projectId == p.id).length, summaries.where((s) => s.projectId == p.id).length, relativeDay(fromMs(p.updatedAt))]),
+                    tr('{0} recordings · {1} summaries · {2}', [
+                      activity?.recordings ?? 0,
+                      activity?.summaries ?? 0,
+                      relativeDay(fromMs(activity?.updatedAt ?? p.updatedAt)),
+                    ]),
                     style: TStyle.caption(context),
                   ),
                 ]),
               ),
-              Icon(Icons.chevron_right, color: c.text3),
+              ?menu,
             ]),
           ),
-          const SizedBox(height: 10),
-        ],
-      ]),
+        ),
+      ),
     );
   }
 }
@@ -126,7 +134,7 @@ class TodosPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final todos = ref.watch(openTodosProvider).value ?? const [];
-    final projects = ref.watch(projectsProvider).value ?? const [];
+    final projects = ref.watch(allProjectsProvider).value ?? const [];
     final groups = <String?, List<ActionItem>>{};
     for (final t in todos) {
       groups.putIfAbsent(t.projectId, () => []).add(t);

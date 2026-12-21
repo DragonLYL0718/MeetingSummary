@@ -104,6 +104,7 @@ String buildPrompt({
   required String instructions,
   required List<SourceRecording> sources,
   Map<String, String> speakerNames = const {},
+  Map<String, String> people = const {},
 }) {
   final b = StringBuffer();
   if (project != null) {
@@ -125,7 +126,7 @@ String buildPrompt({
     }
     b.writeln('Transcript:');
     for (final s in sources[i].segments) {
-      final spk = speakerLabel(s.speaker, speakerNames);
+      final spk = segmentSpeaker(s, speakerNames, people);
       b.writeln('[${clock(s.startMs)}] ${spk.isEmpty ? '' : '$spk: '}${s.text}');
     }
     prevEnd = r.endedAt ?? (r.startedAt + r.durationMs);

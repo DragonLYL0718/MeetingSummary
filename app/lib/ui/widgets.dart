@@ -17,9 +17,11 @@ class Kicker extends StatelessWidget {
       children: [
         Container(width: 24, height: 1, color: c.accent),
         const SizedBox(width: 8),
-        Text(
-          text.toUpperCase(),
-          style: TStyle.mono(context, size: 11, color: c.brand).copyWith(letterSpacing: 1.5, fontWeight: FontWeight.w500),
+        Flexible(
+          child: Text(
+            text.toUpperCase(),
+            style: TStyle.mono(context, size: 11, color: c.brand).copyWith(letterSpacing: 1.5, fontWeight: FontWeight.w500),
+          ),
         ),
       ],
     );

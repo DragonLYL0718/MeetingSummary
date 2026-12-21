@@ -72,7 +72,7 @@ class RefineControl {
 /// Second pass over the saved audio with Gemini Transcribe 1: speakers and word timestamps.
 ///
 /// Diarization works on at most 15 minutes, so longer audio is sent in 14-minute
-/// chunks. Speaker labels are per chunk; the app lets users rename them.
+/// chunks. Every chunk starts a fresh set of speaker labels.
 class Refiner {
   Refiner(this.client, {required this.model, this.waitToRetry});
   final GeminiClient client;
@@ -100,6 +100,15 @@ class Refiner {
     job.check();
     final chunks = splitPcm(pcm, chunkSize(inline));
     final out = [...previous];
+    // Old checkpoints only have raw labels. Recover their chunk boundaries
+    // before assigning any new groups on resume.
+    final oldGroups = <(int, String), int>{};
+    var nextGroup = 0;
+    for (final s in out) {
+      if (s.speaker.isEmpty) continue;
+      s.speakerGroup ??= oldGroups.putIfAbsent((s.startMs ~/ chunkSize(inline).inMilliseconds, s.speaker), () => nextGroup++);
+      if (s.speakerGroup! >= nextGroup) nextGroup = s.speakerGroup! + 1;
+    }
     var totalRetries = 0;
     for (var i = completed; i < chunks.length; i++) {
       final c = chunks[i];
@@ -152,6 +161,10 @@ class Refiner {
             // Real silence is possible. Only temporary service/network failures
             // warrant unlimited retries. Jobs checks for an entirely empty result.
             if (segments.any((s) => s.text.trim().isNotEmpty) || ++emptyResults >= 3) {
+              final groups = <String, int>{};
+              for (final s in segments) {
+                if (s.speaker.isNotEmpty) s.speakerGroup = groups.putIfAbsent(s.speaker, () => nextGroup++);
+              }
               out.addAll(segments);
               break;
             }
@@ -288,7 +301,15 @@ List<Segment> _group(List<Map> words, String text, int offsetMs) {
   return segs;
 }
 
-/// "spk:0" -> "Speaker 1", unless the project has a name for it.
+/// Only older transcripts used project-wide names keyed by raw labels.
+String segmentSpeaker(Segment segment, Map<String, String> legacy, Map<String, String> people) {
+  final name = people[segment.personId];
+  if (name != null && name.isNotEmpty) return name;
+  final group = segment.speakerGroup;
+  if (group != null) return tr('Speaker {0}', [group + 1]);
+  return speakerLabel(segment.speaker, legacy);
+}
+
 String speakerLabel(String raw, Map<String, String> names) {
   if (raw.isEmpty) return '';
   final n = names[raw];

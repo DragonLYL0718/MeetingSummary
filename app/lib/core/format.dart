@@ -32,6 +32,8 @@ String shortDate(DateTime d) => DateFormat.MMMd(_locale).format(d);
 /// 14:05
 String hm(DateTime d) => '${two(d.hour)}:${two(d.minute)}';
 
+String dateAndTime(DateTime d) => '${DateFormat.yMMMd(_locale).format(d)} ${hm(d)}';
+
 /// FRI · 11 DEC 2026
 String kickerDate(DateTime d) =>
     '${_weekdaysEn[d.weekday - 1]} · ${d.day} ${_monthsEn[d.month - 1]} ${d.year}';

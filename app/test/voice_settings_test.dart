@@ -1,0 +1,259 @@
+import 'package:drift/native.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/date_symbol_data_local.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:meeting_summary/audio/audio_store_io.dart';
+import 'package:meeting_summary/core/voice.dart';
+import 'package:meeting_summary/data/database.dart';
+import 'package:meeting_summary/data/repo.dart';
+import 'package:meeting_summary/data/voice_store.dart';
+import 'package:meeting_summary/l10n/l10n.dart';
+import 'package:meeting_summary/l10n/zh.dart';
+import 'package:meeting_summary/settings/settings.dart';
+import 'package:meeting_summary/state/recording.dart';
+import 'package:meeting_summary/state/services.dart';
+import 'package:meeting_summary/state/voices.dart';
+import 'package:meeting_summary/ui/pages/recording_detail.dart';
+import 'package:meeting_summary/ui/theme.dart';
+import 'package:meeting_summary/ui/voice_settings.dart';
+import 'package:meeting_summary/ui/widgets.dart';
+
+class _ActiveMeeting extends RecordingController {
+  @override
+  RecState build() => const RecState(status: RecStatus.recording);
+}
+
+void main() {
+  late AppDatabase db;
+  late Repo repo;
+  late String project;
+
+  setUpAll(initializeDateFormatting);
+  setUp(() async {
+    db = AppDatabase(NativeDatabase.memory());
+    repo = Repo(db, createAudioStore(db));
+    project = await repo.createProject('Design');
+    await repo.savePerson(VoicePerson(id: 'a', name: 'Alex', projects: {project}));
+    await repo.savePerson(const VoicePerson(id: 'b', name: 'Lee'));
+    for (final id in ['first', 'second', 'third', 'other']) {
+      await repo.addVoiceSample(VoiceSample(
+        id: id, personId: id == 'other' ? 'b' : 'a', model: 'test', vector: const [0, 1],
+        recordingId: id == 'second' ? 'unavailable' : null,
+        createdAt: 1000000, startMs: 1000, endMs: 11000,
+      ));
+    }
+  });
+  tearDown(() async {
+    L10n.use('en', 'English', const {});
+    await db.close();
+  });
+
+  Future<void> show(WidgetTester tester, {Widget page = const VoiceSettingsPage(), VoiceLibrary? snapshot, double width = 390, bool active = false}) async {
+    addTearDown(tester.view.reset);
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = Size(width, 810);
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        dbProvider.overrideWithValue(db),
+        repoProvider.overrideWithValue(repo),
+        initialSettingsProvider.overrideWithValue(const AppSettings()),
+        voiceServiceProvider.overrideWithValue(VoiceService(repo, (_) async => [0, 1])),
+        if (active) recordingControllerProvider.overrideWith(_ActiveMeeting.new),
+        if (snapshot != null) voiceLibraryProvider.overrideWith((ref) => Stream.value(snapshot)),
+      ],
+      child: MaterialApp(theme: buildTheme(Brightness.light), home: Scaffold(body: page)),
+    ));
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> tap(WidgetTester tester, Finder target) async {
+    await tester.ensureVisible(target);
+    await tester.pumpAndSettle();
+    await tester.tap(target);
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> close(WidgetTester tester) async {
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('sample selection, cancel, delete and select all stay scoped to one person', (tester) async {
+    await show(tester);
+    await tap(tester, find.text('Alex'));
+    expect(find.text('Recording unavailable'), findsOneWidget);
+    expect(find.byTooltip('Play sample'), findsNothing);
+    await tap(tester, find.byKey(const ValueKey('first')));
+    await tap(tester, find.byKey(const ValueKey('third')));
+    await tap(tester, find.text('Delete selected (2)'));
+    expect(find.text('Delete 2 voiceprints for Alex?'), findsOneWidget);
+    await tap(tester, find.text('Cancel'));
+    expect((await repo.voices()).samples.length, 4);
+
+    await tap(tester, find.text('Delete selected (2)'));
+    await tap(tester, find.text('Delete'));
+    expect((await repo.voices()).samples.map((s) => s.id), unorderedEquals(['second', 'other']));
+    await tap(tester, find.text('Select all'));
+    await tap(tester, find.text('Delete selected (1)'));
+    await tap(tester, find.text('Delete'));
+    final library = await repo.voices();
+    expect(library.samples.single.id, 'other');
+    expect(library.people.length, 2);
+    expect(find.text('0 voiceprints'), findsOneWidget);
+    expect(find.text('Delete person'), findsOneWidget);
+    await close(tester);
+  });
+
+  testWidgets('device recognition options are opt-in and persist independently of saved voiceprints', (tester) async {
+    await show(tester);
+    expect(find.text('Show live speaker names'), findsNothing);
+    await tap(tester, find.text('Recognize speakers on this device'));
+    await tap(tester, find.text('Show live speaker names'));
+    await tap(tester, find.text('Learn from confirmations'));
+    final service = ProviderScope.containerOf(tester.element(find.byType(VoiceSettingsPage))).read(voiceServiceProvider);
+    final options = await service.options();
+    expect(options.enabled, isTrue);
+    expect(options.live, isFalse);
+    expect(options.autoName, isTrue);
+    expect(options.learn, isFalse);
+    await tap(tester, find.text('Recognize speakers on this device'));
+    expect((await service.options()).enabled, isFalse);
+    expect((await repo.voices()).samples, hasLength(4));
+    await close(tester);
+  });
+
+  testWidgets('automatic learning requires separate consent and disabling it keeps samples', (tester) async {
+    await show(tester);
+    final service = ProviderScope.containerOf(tester.element(find.byType(VoiceSettingsPage))).read(voiceServiceProvider);
+    final toggle = find.text('Automatically learn voiceprints after refinement');
+    expect(toggle, findsNothing);
+    await tap(tester, find.text('Recognize speakers on this device'));
+    expect((await service.options()).autoLearn, isFalse);
+    await tap(tester, toggle);
+    expect(find.textContaining('permission from everyone'), findsOneWidget);
+    await tap(tester, find.text('Cancel'));
+    expect((await service.options()).autoLearn, isFalse);
+    await tap(tester, toggle);
+    await tap(tester, find.text('Enable learning'));
+    expect((await service.options()).autoLearn, isTrue);
+    await tap(tester, toggle);
+    final options = await service.options();
+    expect(options.autoLearn, isFalse);
+    expect(options.enabled, isTrue);
+    expect(options.learn, isTrue);
+    expect((await repo.voices()).samples, hasLength(4));
+    await close(tester);
+  });
+
+  testWidgets('naming a provisional profile in the Chinese roster preserves its learned samples and project', (tester) async {
+    L10n.use('zh-Hans', '简体中文', zh);
+    await repo.savePerson(VoicePerson(id: 'new', name: '未命名人物 1', provisional: true, projects: {project}));
+    await repo.addVoiceSample(const VoiceSample(
+      id: 'sample', personId: 'new', model: 'test', vector: [1, 0], createdAt: 1000000,
+      recordingId: 'example', startMs: 2000, endMs: 9000, learned: true,
+    ));
+    await show(tester);
+    expect(find.textContaining('待命名'), findsOneWidget);
+    await tap(tester, find.byTooltip('为此人命名'));
+    await tester.enterText(find.byType(TextField), '小明');
+    await tap(tester, find.text('保存'));
+    expect(find.textContaining('待命名'), findsNothing);
+    final library = await repo.voices();
+    expect(library.people, hasLength(3));
+    final person = library.person('new')!;
+    expect(person.provisional, isFalse);
+    expect(person.projects, {project});
+    expect(person.name, '小明');
+    expect(library.samples.singleWhere((sample) => sample.id == 'sample').personId, person.id);
+    await tap(tester, find.text('小明'));
+    expect(find.textContaining('自动学习'), findsOneWidget);
+    await close(tester);
+  });
+
+  testWidgets('a transcript opens its provisional profile for naming after local audio is removed', (tester) async {
+    await repo.savePerson(const VoicePerson(id: 'new', name: 'Unnamed person 1', provisional: true));
+    await repo.insertRecording(
+      RecordingsCompanion.insert(id: 'r', title: 'Example', startedAt: 1, createdAt: 1, updatedAt: 1),
+    );
+    await repo.saveTranscript(
+      id: 't',
+      recordingId: 'r',
+      kind: 'refined',
+      model: 'test',
+      segments: '[{"s":0,"e":6000,"sg":0,"sp":"spk:0","pid":"new","auto":true,"t":"Hello"}]',
+      plainText: 'Hello',
+    );
+    await show(tester, page: const RecordingDetailPage(recordingId: 'r'));
+    expect(find.text('Extract and learn voiceprints'), findsNothing);
+    await tap(tester, find.text('Unnamed person 1 · automatic'));
+    await tap(tester, find.text('Name or merge this person'));
+    expect(find.text('Merge into…'), findsOneWidget);
+    await tap(tester, find.text('Name this person'));
+    await tester.enterText(find.byType(TextField), 'Chris');
+    await tap(tester, find.text('Save'));
+    await tap(tester, find.byIcon(Icons.arrow_back));
+    expect(find.text('Chris · automatic'), findsOneWidget);
+    expect((await repo.voices()).people, hasLength(3));
+    await close(tester);
+  });
+
+  testWidgets('project roster adds a person without copying samples; editing permissions updates that same person', (tester) async {
+    await show(tester, page: VoiceRoster(projectId: project), width: 1100);
+    expect(find.text('Lee'), findsNothing);
+    await tap(tester, find.text('Add existing person'));
+    await tap(tester, find.text('Lee'));
+    expect((await repo.voices()).person('b')!.projects, {project});
+    await tap(tester, find.text('Lee'));
+    await tap(tester, find.text('Edit person'));
+    await tap(tester, find.text('Allow recognition in other projects'));
+    await tester.enterText(find.byType(TextField), 'New name');
+    await tap(tester, find.text('Save'));
+    final library = await repo.voices();
+    expect(library.person('b')!.global, isTrue);
+    expect(library.person('b')!.name, 'New name');
+    expect(library.samples.length, 4);
+    await close(tester);
+  });
+
+  testWidgets('Chinese profile distinguishes same-name people and supports microphone cancel without capturing audio', (tester) async {
+    L10n.use('zh-Hans', '简体中文', zh);
+    await repo.savePerson(const VoicePerson(id: 'b', name: 'Alex'));
+    await show(tester);
+    expect(find.text('Alex · b'), findsOneWidget);
+    await tap(tester, find.text('Alex · a'));
+    await tap(tester, find.text('录入声纹'));
+    await tap(tester, find.text('取消'));
+    expect((await repo.voices()).samples.length, 4);
+    await tap(tester, find.text('全选'));
+    await tap(tester, find.text('删除选中项（3）'));
+    expect(find.text('删除「Alex · a」的 3 条声纹？'), findsOneWidget);
+    await tap(tester, find.text('取消'));
+    await close(tester);
+  });
+
+  testWidgets('an ongoing meeting disables standalone recording but still allows voiceprint review', (tester) async {
+    await show(tester, active: true);
+    await tap(tester, find.text('Alex'));
+    expect(tester.widget<Btn>(find.widgetWithText(Btn, 'Record a voiceprint')).onPressed, isNull);
+    expect(find.text('Finish the meeting before recording a voiceprint.'), findsOneWidget);
+    await tap(tester, find.text('Select all'));
+    expect(find.text('Delete selected (3)'), findsOneWidget);
+    await close(tester);
+  });
+
+  testWidgets('locked voiceprints prevent deleting or merging the person, local samples can still be selected', (tester) async {
+    final library = await repo.voices();
+    await show(tester, snapshot: VoiceLibrary(
+      people: library.people, samples: library.samples, hasVault: true, hasLockedVault: true,
+    ));
+    await tap(tester, find.text('Alex'));
+    expect(find.textContaining('Encrypted voiceprints are hidden'), findsOneWidget);
+    for (final text in ['Merge into…', 'Delete person']) {
+      expect(tester.widget<Btn>(find.widgetWithText(Btn, text)).onPressed, isNull);
+    }
+    await tap(tester, find.text('Select all'));
+    expect(find.text('Delete selected (3)'), findsOneWidget);
+    await close(tester);
+  });
+}

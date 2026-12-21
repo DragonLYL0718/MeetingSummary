@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../data/voice_store.dart';
 import '../l10n/l10n.dart';
 import '../settings/settings.dart';
 import '../sync/firebase_auth.dart';
@@ -40,7 +41,12 @@ class SyncController extends Notifier<SyncState> {
   SyncState build() {
     final session = auth;
     if (session == null) return const SyncState();
-    _sync = FirestoreSync(db: ref.read(dbProvider), auth: session, projectId: session.projectId);
+    _sync = FirestoreSync(
+      db: ref.read(dbProvider),
+      auth: session,
+      projectId: session.projectId,
+      reconcileVoices: ref.read(repoProvider).removeRetiredEncryptedSamples,
+    );
     ref.onDispose(_stop);
     _startLoop();
     scheduleMicrotask(() {
