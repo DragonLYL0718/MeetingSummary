@@ -102,6 +102,24 @@ jobs:
           name: MeetingSummary-windows
           path: app/build/windows/x64/runner/Release
 
+  ios:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - run: flutter pub get
+      - run: flutter build ios --release --no-codesign
+      - name: Check embedded iOS extensions and speaker recognition
+        run: |
+          app=build/ios/iphoneos/Runner.app
+          test -x "$app/PlugIns/RecordingWidget.appex/RecordingWidget"
+          test -x "$app/PlugIns/ShareExtension.appex/ShareExtension"
+          test -x "$app/Frameworks/SherpaOnnxC.framework/SherpaOnnxC"
+          test -f "$app/Frameworks/App.framework/flutter_assets/assets/voice/campplus.onnx"
+
   macos:
     runs-on: macos-latest
     steps:

@@ -45,11 +45,15 @@ Future<Map<String, dynamic>?> googlePopup({required String apiKey, required Stri
   }
   try {
     final url = Uri.parse('http://localhost:$port/$token');
-    if (!await launchUrl(url, mode: LaunchMode.externalApplication)) {
+    // Safari Services keeps the app's one-off localhost callback alive on iOS.
+    final mode = Platform.isIOS ? LaunchMode.inAppBrowserView : LaunchMode.externalApplication;
+    if (!await launchUrl(url, mode: mode)) {
       throw AuthException(tr('Could not open the browser'));
     }
     unawaited(cancel?.then((_) => result.isCompleted ? null : result.complete(null)));
-    return await result.future.timeout(const Duration(minutes: 10), onTimeout: () => null);
+    final session = await result.future.timeout(const Duration(minutes: 10), onTimeout: () => null);
+    if (Platform.isIOS && session != null) await closeInAppWebView();
+    return session;
   } finally {
     for (final s in servers) {
       unawaited(s.close(force: true));

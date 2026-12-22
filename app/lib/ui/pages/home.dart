@@ -80,6 +80,7 @@ class HomePage extends ConsumerWidget {
         PageHeader(kicker: kickerDate(DateTime.now()), title: tr('Home'), actions: [
           Btn(tr('Import audio file'), icon: Icons.upload_outlined, onPressed: () => importAudio(context, ref)),
         ]),
+        const SharedAudioInbox(),
         const NewRecordingCard(),
         const SizedBox(height: 28),
         LayoutBuilder(
@@ -111,14 +112,16 @@ class NewRecordingCard extends ConsumerWidget {
     final target = projectTarget ?? s.translateLang;
     final trLabel = !s.liveTranslate
         ? tr('Live translation: off')
-        : s.systemTranslation ? tr('macOS → {0}', [target.name]) : tr('Live translation: {0}', [target.name]);
+        : s.systemTranslation ? tr('{0} → {1}', [systemLiveName, target.name]) : tr('Live translation: {0}', [target.name]);
     String? warning;
     if (!s.hasGemini && !s.systemTranscription) {
       warning = ref.watch(systemLiveCapabilitiesProvider).value?.transcription == true
-          ? tr('Choose macOS in Settings → Live services or add a Gemini API key for live transcription.')
+          ? tr('Choose {0} in Settings → Live services or add a Gemini API key for live transcription.', [systemLiveName])
           : tr('No Gemini API key yet, so recordings will only save audio.');
     } else if (!s.hasGemini && s.liveTranslate && !s.systemTranslation) {
-      warning = tr('Gemini live translation needs an API key. You can switch to macOS in Settings → Live services.');
+      warning = ref.watch(systemLiveCapabilitiesProvider).value?.translation == true
+          ? tr('Gemini live translation needs an API key. You can switch to {0} in Settings → Live services.', [systemLiveName])
+          : tr('Live translation with Gemini needs an API key.');
     }
     final settings = ref.read(settingsProvider.notifier);
     return AppCard(

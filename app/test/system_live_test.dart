@@ -33,6 +33,42 @@ void main() {
     await messenger.handlePlatformMessage(live.name, data, null);
   }
 
+  test('iOS reports each service separately and labels on-device speech and missing models', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    messenger.setMockMethodCallHandler(live, (call) async {
+      switch (call.method) {
+        case 'capabilities':
+          return {'transcription': false, 'translation': true};
+        case 'start':
+          throw PlatformException(code: 'language');
+        case 'translate':
+          throw PlatformException(code: 'download');
+        default:
+          return null;
+      }
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(live, null));
+    expect(await container.read(systemLiveCapabilitiesProvider.future), (transcription: false, translation: true));
+    expect(SystemTranscriber.model, 'ios-speech-transcriber');
+    final statuses = <String?>[];
+    final transcriber = SystemTranscriber(
+      language: 'und', vocabulary: const [], onInterim: (_) {}, onFinal: (_, _, _) {}, onStatus: statuses.add,
+    );
+    await transcriber.start();
+    expect(statuses.first, contains('iOS'));
+    expect(statuses.last, contains('iOS cannot transcribe'));
+    await expectLater(
+      translateOnDevice('Synthetic', 'en', 'fr'),
+      throwsA(isA<StateError>().having((e) => e.message, 'instructions', contains('Settings → Apps → Translate → Languages'))),
+    );
+    messenger.setMockMethodCallHandler(live, null);
+    container.invalidate(systemLiveCapabilitiesProvider);
+    expect(await container.read(systemLiveCapabilitiesProvider.future), (transcription: false, translation: false));
+  });
+
   ProviderContainer setup(AppSettings settings, {GeminiClient? client}) {
     debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);

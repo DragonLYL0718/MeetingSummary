@@ -2,7 +2,7 @@ import AVFoundation
 import Speech
 
 /// One on-device session, fed the same PCM16 frames that Dart writes to the recording.
-@available(macOS 26.0, *)
+@available(iOS 26.0, macOS 26.0, *)
 @MainActor
 final class SystemTranscriber {
   enum Failure: Error {
@@ -25,7 +25,9 @@ final class SystemTranscriber {
     onResult: @escaping (_ text: String, _ startMs: Int, _ endMs: Int, _ isFinal: Bool) -> Void,
     onError: @escaping (Error) -> Void
   ) async throws {
-    let requested = language.flatMap { $0.isEmpty ? nil : Locale(identifier: $0) } ?? .current
+    let requested = language.flatMap {
+      $0.isEmpty ? nil : Locale(identifier: $0.replacingOccurrences(of: "cmn", with: "zh"))
+    } ?? .current
     guard let locale = await SpeechTranscriber.supportedLocale(equivalentTo: requested) else {
       throw Failure.unsupportedLanguage
     }

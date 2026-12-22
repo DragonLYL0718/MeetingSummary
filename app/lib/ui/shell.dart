@@ -101,7 +101,7 @@ class _DesktopShell extends ConsumerWidget {
     return Scaffold(
       backgroundColor: Colors.transparent,
       body: Ambient(
-        child: Row(children: [
+        child: SafeArea(child: Row(children: [
           const Padding(padding: EdgeInsets.fromLTRB(8, 8, 0, 8), child: SizedBox(width: 264, child: Sidebar())),
           Expanded(
             child: ClipRect(
@@ -132,7 +132,7 @@ class _DesktopShell extends ConsumerWidget {
               ]),
             ),
           ),
-        ]),
+        ])),
       ),
     );
   }

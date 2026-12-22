@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../ai/languages.dart';
+import '../ai/system_live.dart';
 import '../core/lang.dart';
 import '../l10n/l10n.dart';
 import '../settings/settings.dart';
@@ -14,7 +15,7 @@ const otherLang = '__other__';
 
 /// Quick choices for transcription; the value is an encoded language list.
 List<(String, String)> speechPresets({required bool system}) => [
-  ('', system ? tr('Mac language') : tr('Detect language')),
+  ('', system ? systemLanguageLabel : tr('Detect language')),
   if (!system) ('cmn-Hans-CN|中文,en-US|English', tr('Chinese + English')),
   ('cmn-Hans-CN|中文', tr('Chinese only')),
   ('en-US|English', tr('English only')),
@@ -40,12 +41,12 @@ List<(String, String)> get targetPresets => [
 ];
 
 String speechLabel(List<Lang> langs, {bool system = false}) {
-  if (system) return langs.isEmpty ? tr('Mac language') : tr('macOS · {0}', [langs.first.name]);
+  if (system) return langs.isEmpty ? systemLanguageLabel : tr('{0} · {1}', [systemLiveName, langs.first.name]);
   return langs.isEmpty ? tr('Detect language') : langs.map((l) => l.name).join(' + ');
 }
 
 String speechHint({required bool system}) => system
-    ? tr('macOS uses the first selected language, or the Mac language if none is selected.')
+    ? tr('{0} uses the first selected language, or the device language if none is selected.', [systemLiveName])
     : tr('Naming the languages improves accuracy; leave empty to detect 88 languages automatically, including mixed speech.');
 
 /// Lets the user type languages in any language; the model turns them into codes.

@@ -155,35 +155,33 @@ class Jobs {
     final audio = ref.read(audioStoreProvider);
     final id = newId();
     final sink = await audio.create(id);
-    final int bytes;
     try {
-      bytes = await decodeInto(file, sink);
-    } finally {
-      await sink.close();
+      final bytes = await decodeInto(file, sink).whenComplete(sink.close);
+      final durationMs = bytes ~/ bytesPerMs;
+      if (durationMs < 500) throw StateError(tr('No audio found in this file'));
+      final now = DateTime.now().millisecondsSinceEpoch;
+      var endedAt = now;
+      try {
+        endedAt = (await file.lastModified()).millisecondsSinceEpoch;
+      } catch (_) {}
+      final name = p.basenameWithoutExtension(file.name);
+      await _repo.insertRecording(RecordingsCompanion.insert(
+        id: id,
+        projectId: Value(projectId),
+        title: name.isEmpty ? tr('Imported recording') : name,
+        startedAt: endedAt - durationMs,
+        endedAt: Value(endedAt),
+        durationMs: Value(durationMs),
+        device: Value(kIsWeb ? 'web' : defaultTargetPlatform.name),
+        audioPath: Value(sink.ref),
+        createdAt: now,
+        updatedAt: now,
+      ));
+    } catch (_) {
+      // No row owns this copy. Never delete the source or a committed recording on refinement failure.
+      await audio.delete(sink.ref).catchError((_) {});
+      rethrow;
     }
-    final durationMs = bytes ~/ bytesPerMs;
-    if (durationMs < 500) {
-      await audio.delete(sink.ref);
-      throw StateError(tr('No audio found in this file'));
-    }
-    final now = DateTime.now().millisecondsSinceEpoch;
-    var endedAt = now;
-    try {
-      endedAt = (await file.lastModified()).millisecondsSinceEpoch;
-    } catch (_) {}
-    final name = p.basenameWithoutExtension(file.name);
-    await _repo.insertRecording(RecordingsCompanion.insert(
-      id: id,
-      projectId: Value(projectId),
-      title: name.isEmpty ? tr('Imported recording') : name,
-      startedAt: endedAt - durationMs,
-      endedAt: Value(endedAt),
-      durationMs: Value(durationMs),
-      device: Value(kIsWeb ? 'web' : defaultTargetPlatform.name),
-      audioPath: Value(sink.ref),
-      createdAt: now,
-      updatedAt: now,
-    ));
     // Imports have no live transcript. Keep the copy until transcription succeeds.
     if (_settings.hasGemini) unawaited(refine(id, defaultPolicy: defaultPolicy).catchError((_) {}));
     return id;

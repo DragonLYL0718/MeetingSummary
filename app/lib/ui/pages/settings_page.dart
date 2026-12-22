@@ -164,7 +164,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     final sync = ref.watch(syncProvider);
     final ui = ref.watch(uiLangProvider);
     final c = context.c;
-    final live = !kIsWeb && defaultTargetPlatform == TargetPlatform.macOS ? ref.watch(systemLiveCapabilitiesProvider).value : null;
+    final live = systemLivePlatform ? ref.watch(systemLiveCapabilitiesProvider).value : null;
 
     final models = ref.watch(availableModelsProvider);
     final modelStatus = switch (models) {
@@ -212,9 +212,9 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             if (live.transcription || s.systemTranscription)
               FieldRow(
                 label: tr('Live transcript'),
-                hint: tr('macOS transcribes on this Mac in one language. The first use may download a speech model.'),
+                hint: tr('{0} transcribes on this device in one language. The first use may download a speech model.', [systemLiveName]),
                 child: Segmented<bool>(
-                  options: [(false, tr('Gemini')), (true, tr('macOS'))],
+                  options: [(false, tr('Gemini')), (true, systemLiveName)],
                   value: s.systemTranscription,
                   onChanged: (v) => _n.update((a) => a.copyWith(systemTranscription: v)),
                 ),
@@ -222,15 +222,15 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             if (live.translation || s.systemTranslation)
               FieldRow(
                 label: tr('Live translation'),
-                hint: tr('For macOS translation, download both languages in System Settings → General → Language & Region → Translation Languages.'),
+                hint: translationDownloadHint,
                 child: Segmented<bool>(
-                  options: [(false, tr('Gemini')), (true, tr('macOS'))],
+                  options: [(false, tr('Gemini')), (true, systemLiveName)],
                   value: s.systemTranslation,
                   onChanged: (v) => _n.update((a) => a.copyWith(systemTranslation: v)),
                 ),
               ),
             if (!live.transcription || !live.translation)
-              Text(tr('System services require macOS 26 or later and a supported Mac.'), style: TStyle.caption(context)),
+              Text(tr('System services require {0} 26 or later and a supported device.', [systemLiveName]), style: TStyle.caption(context)),
             if (live.transcription || live.translation)
               Note(tr('Changes apply to your next recording. Automatic refinement still sends audio to Gemini when enabled with an API key.'), tone: Tone.blue),
           ]),
@@ -384,7 +384,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
           ),
           const SizedBox(height: 10),
           Text(
-            tr('Changes to automatic refinement and default audio retention affect future recordings across devices. Sync excludes audio files, API keys, Firebase configuration, the audio source, macOS live service choices and cached interface translations.'),
+            tr('Changes to automatic refinement and default audio retention affect future recordings across devices. Sync excludes audio files, API keys, Firebase configuration, the audio source, live service choices and cached interface translations.'),
             style: TStyle.caption(context),
           ),
           const SizedBox(height: 10),

@@ -36,6 +36,7 @@ class ProjectsPage extends ConsumerWidget {
           }),
         ],
       ),
+      const SharedAudioInbox(),
       if (unfiled.isNotEmpty) ...[
         AppCard(
           color: c.amberSoft,
@@ -113,6 +114,7 @@ class UnfiledPage extends ConsumerWidget {
             subtitle: tr('Recordings started from Home without a project land here. Select them to move into a project or summarize directly.'),
             actions: [Btn(tr('Import audio file'), icon: Icons.upload_outlined, onPressed: () => importAudio(context, ref))],
           ),
+          const SharedAudioInbox(),
           if (recs.isEmpty) EmptyHint(tr('All sorted')),
           for (final r in recs)
             RecordingRow(

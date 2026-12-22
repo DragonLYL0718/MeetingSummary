@@ -1,9 +1,13 @@
+#if os(iOS)
+import Flutter
+#else
 import FlutterMacOS
+#endif
 import NaturalLanguage
 import Translation
 
 /// Speech and translation can be selected independently for a recording.
-@available(macOS 26.0, *)
+@available(iOS 26.0, macOS 26.0, *)
 @MainActor
 final class SystemLive {
   private let channel: FlutterMethodChannel
@@ -12,7 +16,12 @@ final class SystemLive {
   private var translator: TranslationSession?
 
   init(with registrar: FlutterPluginRegistrar) {
-    channel = FlutterMethodChannel(name: "meeting_summary/system_live", binaryMessenger: registrar.messenger)
+    #if os(iOS)
+    let messenger = registrar.messenger()
+    #else
+    let messenger = registrar.messenger
+    #endif
+    channel = FlutterMethodChannel(name: "meeting_summary/system_live", binaryMessenger: messenger)
     channel.setMethodCallHandler(handle)
   }
 
@@ -20,7 +29,12 @@ final class SystemLive {
     let args = call.arguments as? [String: Any]
     switch call.method {
     case "capabilities":
+      #if targetEnvironment(simulator)
+      // TranslationSession needs a physical device with installed language models.
+      result(["transcription": SystemTranscriber.isAvailable, "translation": false])
+      #else
       result(["transcription": SystemTranscriber.isAvailable, "translation": true])
+      #endif
     case "start":
       cancel()
       let session = SystemTranscriber()

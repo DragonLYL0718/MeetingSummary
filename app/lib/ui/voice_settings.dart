@@ -626,6 +626,16 @@ class _RecordVoiceState extends ConsumerState<_RecordVoice> {
       if (!mounted || ref.read(recordingControllerProvider).active) return;
       await input.start(
         onLevel: (_) {},
+        onCaptureChange: ({required paused, required disconnected}) async {
+          if (!mounted || mic != input || !paused) return;
+          // Never enrol a partial voice sample after a call or lost input.
+          mic = null;
+          setState(() {
+            audio.clear();
+            error = tr('Could not save the voiceprint. Try recording again.');
+          });
+          await input.dispose();
+        },
         onFrame: (frame) {
           if (!mounted || mic != input || busy) return;
           final previous = seconds;
@@ -645,6 +655,7 @@ class _RecordVoiceState extends ConsumerState<_RecordVoice> {
 
   Future<void> _finish({required bool save}) async {
     if (busy) return;
+    final dialog = ModalRoute.of(context);
     setState(() => busy = true);
     final input = mic;
     mic = null;
@@ -656,7 +667,14 @@ class _RecordVoiceState extends ConsumerState<_RecordVoice> {
       }
       if (!mounted) return;
       if (save) await ref.read(voiceServiceProvider).enroll(widget.person.id, audio.takeBytes());
-      if (mounted) Navigator.pop(context);
+      // A shortcut may already have pushed the live recording page above us.
+      if (mounted && dialog != null && dialog.isActive) {
+        if (dialog.isCurrent) {
+          Navigator.pop(context);
+        } else {
+          Navigator.of(context).removeRoute(dialog);
+        }
+      }
     } catch (e) {
       error = e is StateError ? e.message : tr('Could not save the voiceprint. Try recording again.');
     } finally {

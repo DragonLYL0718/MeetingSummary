@@ -41,6 +41,7 @@ class RecState {
     this.translate = false,
     this.translateTo = 'en|English',
     this.problem,
+    this.captureProblem,
   });
 
   final RecStatus status;
@@ -60,6 +61,7 @@ class RecState {
   final bool translate;
   final String translateTo;
   final String? problem;
+  final String? captureProblem;
 
   bool get active => status != RecStatus.idle;
   bool get systemTranscription => liveModel == SystemTranscriber.model;
@@ -79,6 +81,7 @@ class RecState {
     bool? translate,
     String? translateTo,
     String? Function()? problem,
+    String? Function()? captureProblem,
   }) => RecState(
     status: status ?? this.status,
     recordingId: recordingId ?? this.recordingId,
@@ -97,6 +100,7 @@ class RecState {
     translate: translate ?? this.translate,
     translateTo: translateTo ?? this.translateTo,
     problem: problem == null ? this.problem : problem(),
+    captureProblem: captureProblem == null ? this.captureProblem : captureProblem(),
   );
 }
 
@@ -108,6 +112,7 @@ class RecordingController extends Notifier<RecState> {
   Future<void> _writes = Future.value();
   Timer? _saveTimer;
   String _transcriptId = '';
+  int _captureVersion = 0;
 
   @override
   RecState build() => const RecState();
@@ -129,6 +134,7 @@ class RecordingController extends Notifier<RecState> {
     );
     try {
       final mic = Mic(settings.audioSource);
+      _mic = mic;
       if (!await mic.hasPermission()) {
         throw StateError(tr('No microphone access. Allow MeetingSummary to use the microphone in system settings.'));
       }
@@ -148,7 +154,6 @@ class RecordingController extends Notifier<RecState> {
       ));
       _transcriptId = newId();
       _wav = sink;
-      _mic = mic;
 
       final languages = transcriptionLanguages(project, settings);
       final vocabulary = vocabularyOf(project);
@@ -187,7 +192,6 @@ class RecordingController extends Notifier<RecState> {
       }
 
       state = state.copyWith(
-        status: RecStatus.recording,
         recordingId: id,
         startedAt: now.millisecondsSinceEpoch,
         languages: languages,
@@ -197,7 +201,8 @@ class RecordingController extends Notifier<RecState> {
       );
 
       unawaited(_stt?.start());
-      await mic.start(onFrame: _onFrame, onLevel: _onLevel);
+      await mic.start(onFrame: _onFrame, onLevel: _onLevel, onCaptureChange: _captureChanged);
+      if (state.status == RecStatus.starting) state = state.copyWith(status: RecStatus.recording);
     } catch (e) {
       final id = state.recordingId;
       await _teardown();
@@ -205,6 +210,16 @@ class RecordingController extends Notifier<RecState> {
       state = RecState(problem: e is StateError ? e.message : tr('Could not start recording: {0}', [e]));
       rethrow;
     }
+  }
+
+  void _captureChanged({required bool paused, required bool disconnected}) {
+    if (!ref.mounted || !state.active || state.status == RecStatus.stopping) return;
+    _captureVersion++;
+    if (paused) ref.read(liveVoiceProvider.notifier).reset();
+    state = state.copyWith(
+      status: paused ? RecStatus.paused : RecStatus.recording,
+      captureProblem: () => disconnected ? tr('Microphone disconnected. Resume recording or save what you have.') : null,
+    );
   }
 
   void _onFrame(Uint8List frame) {
@@ -266,15 +281,27 @@ class RecordingController extends Notifier<RecState> {
 
   Future<void> pause() async {
     if (state.status != RecStatus.recording) return;
+    final version = _captureVersion;
     await _mic?.pause();
-    state = state.copyWith(status: RecStatus.paused);
-    ref.read(liveVoiceProvider.notifier).reset();
+    if (version == _captureVersion && state.status == RecStatus.recording) {
+      _captureChanged(paused: true, disconnected: false);
+    }
   }
 
   Future<void> resume() async {
     if (state.status != RecStatus.paused) return;
-    await _mic?.resume();
-    state = state.copyWith(status: RecStatus.recording);
+    // A disconnect can arrive before the platform call completes successfully.
+    final version = _captureVersion;
+    try {
+      await _mic?.resume();
+      if (version == _captureVersion && state.status == RecStatus.paused) {
+        _captureChanged(paused: false, disconnected: false);
+      }
+    } catch (_) {
+      if (version == _captureVersion && state.status == RecStatus.paused) {
+        state = state.copyWith(captureProblem: () => tr('Could not resume the microphone. Check your audio input and try again.'));
+      }
+    }
   }
 
   /// Stops and finalises the recording; returns its id for the save dialog.

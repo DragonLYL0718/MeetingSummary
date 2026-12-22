@@ -7,7 +7,7 @@ Record or import a meeting, follow the transcript as people speak, and turn one 
 ## Record your first meeting
 
 1. Open the web app or install a build below. You can record audio without an account or API key. Leave **Default audio retention** set to **Keep on the recording device** if you want to transcribe it later.
-2. For Gemini, create an API key in [Google AI Studio](https://aistudio.google.com/). Open **Settings → Models and API key**, paste the key, and choose **Save and verify**. On supported Macs you can also [use macOS for live captions](#on-device-captions-on-mac) without a key.
+2. For Gemini, create an API key in [Google AI Studio](https://aistudio.google.com/). Open **Settings → Models and API key**, paste the key, and choose **Save and verify**. On supported [iPhones and iPads](#iphone-and-ipad) and [Macs](#on-device-captions-on-mac), you can also use on-device captions without a key.
 3. Choose **Start recording** or **Import audio file**. On desktop, select the microphone, system audio, or both on the Home page. During a recording, you can pause, add markers, and turn on translation.
 4. Save the recording to a project or leave it in **Unfiled**. Open the recording to review the transcript, jump to a sentence in the audio, or choose **Summarize**.
 
@@ -22,7 +22,16 @@ Open a successful [Build run on main](https://github.com/DragonLYL0718/MeetingSu
 | macOS | `MeetingSummary-macos` | Extract `MeetingSummary.app` from the included ZIP. The build is not notarized. System audio requires macOS 13 or later. Grant **Screen & System Audio Recording** access and restart the app. |
 | Windows | `MeetingSummary-windows` | Extract the entire folder and run `meeting_summary.exe`. System audio follows the default playback device. |
 | Android | `MeetingSummary-android` | Install `app-release.apk`. It uses a debug signing key. Android captures microphone audio only and shows a notification while recording with the screen locked. |
+| iPhone and iPad | [Build with Xcode](app/README.md#ios-development) | Requires iOS or iPadOS 15 or later. CI checks an unsigned build. Installation on a device requires signing. |
 | Web | `MeetingSummary-web` | Use the [hosted app](https://meeting.rayleigh-lin.top) or serve the extracted files over HTTPS. The browser captures microphone audio only. |
+
+## iPhone and iPad
+
+- **Recording.** Tap the microphone and allow access. You can lock the screen during a recording. The app uses the active microphone, including compatible Bluetooth headsets. It does not capture another app's call audio. After an interruption, check the timer and tap **Resume** if recording is still paused.
+- **Siri and Shortcuts.** On iOS 16 or later, say “Start recording in MeetingSummary” or use **Start recording** in Shortcuts. Unlock the device when prompted. The app opens before recording starts.
+- **Live Activities.** On supported devices running iOS 16.2 or later, the Lock Screen and Dynamic Island show the timer and recording or pause status. Meeting titles, speech and speaker names stay off these displays.
+- **File import.** Choose **Import audio file** in the app or share one audio or video file to MeetingSummary. For a shared file, open **Unfiled → Shared files**, select the file and choose a destination in the current library. A shared copy stays on this device until you import or discard it. If a Gemini key is configured, importing starts transcription.
+- **On-device captions.** On supported devices running iOS or iPadOS 26 or later, choose **iOS** separately for live transcription and translation in **Settings → Live services**. The first speech language is used, falling back to the device language. The first use may download a speech model. Download both translation languages in **Settings → Apps → Translate → Languages**. Turn off **Refine automatically after saving** if you want to keep an on-device recording out of Gemini.
 
 ## On-device captions on Mac
 
@@ -68,7 +77,7 @@ MeetingSummary stores your library locally. Native apps save audio as WAV files.
 
 - **Gemini** receives audio for transcription and the relevant text for translation and summaries. Summary requests can include project memory, instructions, and transcripts. Review your provider's data settings before processing sensitive meetings.
 - **Audio retention** can be set globally or per project. Keep audio, delete it after successful refinement, or keep only text. In text-only mode, saving a nonempty live transcript removes the audio. If there is no text, choose **Keep audio for retry** or **Discard**. Imports and retries keep the audio if transcription fails or returns no text. A successful retry applies the current project’s retention setting.
-- **Firebase sync** is optional. It copies projects, recording metadata, transcripts, summaries, project memory, to-dos, and account settings. Routine sync excludes audio files, the Gemini API key, Firebase configuration, the audio source, macOS live service choices, and cached interface translations. Device sign-in can transfer the Gemini key separately.
+- **Firebase sync** is optional. It copies projects, recording metadata, transcripts, summaries, project memory, to-dos, and account settings. Routine sync excludes audio files, the Gemini API key, Firebase configuration, the audio source, on-device live service choices, and cached interface translations. Device sign-in can transfer the Gemini key separately.
 
 ## Optional sync across devices
 
@@ -111,6 +120,6 @@ flutter pub get
 flutter run -d macos
 ```
 
-Replace `macos` with `windows`, `chrome`, or an Android device ID from `flutter devices`.
+Replace `macos` with `windows`, `chrome`, or an Android or iOS device ID from `flutter devices`.
 
 The [developer guide](app/README.md) covers the source layout, checks, and release builds. The [original architecture proposal](docs/architecture.html) is in Chinese. [Design mockups](docs/design/) and the [Figma file](https://www.figma.com/design/La19hlUs0buRazCRTcA2qX) show the initial layouts.

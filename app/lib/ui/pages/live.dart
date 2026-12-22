@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../ai/system_live.dart';
 import '../../core/format.dart';
 import '../../core/lang.dart';
 import '../../l10n/l10n.dart';
@@ -119,7 +120,7 @@ class _LivePageState extends ConsumerState<LivePage> {
                       GestureDetector(
                         onTap: () => ref.read(recordingControllerProvider.notifier).setTranslate(!s.translate),
                         child: Tag(
-                          !s.translate ? tr('Translation: off') : (s.systemTranslation ? tr('macOS → {0}', [target]) : tr('Into {0}', [target])),
+                          !s.translate ? tr('Translation: off') : (s.systemTranslation ? tr('{0} → {1}', [systemLiveName, target]) : tr('Into {0}', [target])),
                           icon: Icons.language,
                           tone: s.translate ? Tone.blue : Tone.neutral,
                         ),
@@ -133,6 +134,7 @@ class _LivePageState extends ConsumerState<LivePage> {
                         onChanged: (v) => ref.read(settingsProvider.notifier).update((a) => a.copyWith(bilingual: v)),
                       ),
                     ],
+                    if (s.captureProblem != null) ...[const SizedBox(height: 12), Note(s.captureProblem!)],
                     if (s.problem != null) ...[const SizedBox(height: 12), Note(s.problem!)],
                     if (s.translate && s.translationProblem != null) ...[const SizedBox(height: 12), Note(s.translationProblem!)],
                     const SizedBox(height: 20),
@@ -165,7 +167,7 @@ class _LivePageState extends ConsumerState<LivePage> {
                   strong: true,
                   padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
                   child: Column(mainAxisSize: MainAxisSize.min, children: [
-                    Waveform(s.levels, active: !paused),
+                    FittedBox(fit: BoxFit.scaleDown, child: Waveform(s.levels, active: !paused)),
                     const SizedBox(height: 12),
                     Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
                       _Control(
@@ -177,11 +179,13 @@ class _LivePageState extends ConsumerState<LivePage> {
                           toast(context, tr('Marked at {0}', [clock(s.elapsedMs)]));
                         },
                       ),
-                      Column(mainAxisSize: MainAxisSize.min, children: [
-                        RecordButton(size: 72, recording: true, onPressed: stopping ? null : _stop),
-                        const SizedBox(height: 6),
-                        Text(tr('Stop and save'), style: TStyle.caption(context)),
-                      ]),
+                      Flexible(
+                        child: Column(mainAxisSize: MainAxisSize.min, children: [
+                          RecordButton(size: 72, recording: true, onPressed: stopping ? null : _stop),
+                          const SizedBox(height: 6),
+                          Text(tr('Stop and save'), style: TStyle.caption(context), textAlign: TextAlign.center),
+                        ]),
+                      ),
                       _Control(
                         icon: paused ? Icons.play_arrow_rounded : Icons.pause_rounded,
                         label: paused ? tr('Resume') : tr('Pause'),

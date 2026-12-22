@@ -8,35 +8,46 @@ import '../data/database.dart';
 import 'audio_store.dart';
 import 'wav.dart';
 
-AudioStore createAudioStore(AppDatabase db) => _FileAudioStore(db.name);
+AudioStore createAudioStore(AppDatabase db) => FileAudioStore(db.name, relativePaths: Platform.isIOS);
 
-class _FileAudioStore implements AudioStore {
-  _FileAudioStore(this.library);
+class FileAudioStore implements AudioStore {
+  FileAudioStore(this.library, {this.relativePaths = false, this.supportDirectory = getApplicationSupportDirectory});
   final String library;
+  final bool relativePaths;
+  final Future<Directory> Function() supportDirectory;
+  String? _directory;
+
+  // An iOS update can move the entire app container. Keep only the WAV name
+  // in the library and resolve it under this launch's Application Support.
+  Future<File> _localFile(String name) async {
+    if (p.basename(name) != name || !name.endsWith('.wav')) throw const FormatException('Invalid audio file');
+    _directory ??= p.join((await supportDirectory()).path, 'audio', library);
+    return File(p.join(_directory!, name));
+  }
+
+  Future<File> _resolve(String ref) async => relativePaths ? _localFile(ref) : File(ref);
 
   @override
   Future<AudioSink> create(String recordingId) async {
-    final dir = await getApplicationSupportDirectory();
-    final path = p.join(dir.path, 'audio', library, '$recordingId.wav');
-    final f = File(path);
+    final f = await _localFile('$recordingId.wav');
     await f.parent.create(recursive: true);
     final raf = await f.open(mode: FileMode.write);
     await raf.writeFrom(wavHeader(0));
-    return _FileSink(path, raf);
+    return _FileSink(relativePaths ? p.basename(f.path) : f.path, raf);
   }
 
   @override
-  Future<bool> exists(String? ref) async => ref != null && await File(ref).exists();
+  Future<bool> exists(String? ref) async => ref != null && await (await _resolve(ref)).exists();
 
   @override
   Future<Uint8List> readPcm(String ref) async {
-    final all = await File(ref).readAsBytes();
+    final all = await (await _resolve(ref)).readAsBytes();
     return Uint8List.sublistView(all, wavHeaderSize);
   }
 
   @override
   Future<int> repair(String ref) async {
-    final f = File(ref);
+    final f = await _resolve(ref);
     if (!await f.exists()) return 0;
     final len = await f.length();
     final data = (len - wavHeaderSize).clamp(0, len);
@@ -49,12 +60,17 @@ class _FileAudioStore implements AudioStore {
 
   @override
   Future<void> delete(String ref) async {
-    final f = File(ref);
+    final f = await _resolve(ref);
     if (await f.exists()) await f.delete();
   }
 
   @override
-  String? filePath(String ref) => ref;
+  String? filePath(String ref) {
+    if (!relativePaths) return ref;
+    // Playback calls exists first. Until then it can fall back to readPcm.
+    if (_directory == null || p.basename(ref) != ref || !ref.endsWith('.wav')) return null;
+    return p.join(_directory!, ref);
+  }
 }
 
 /// Appends PCM to disk as it arrives, so a crash loses at most the last chunk.

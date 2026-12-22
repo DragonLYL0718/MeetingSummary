@@ -10,9 +10,17 @@ import 'live_transcriber.dart';
 
 const _channel = MethodChannel('meeting_summary/system_live');
 
+bool get systemLivePlatform => !kIsWeb && (defaultTargetPlatform == TargetPlatform.macOS || defaultTargetPlatform == TargetPlatform.iOS);
+bool get _ios => defaultTargetPlatform == TargetPlatform.iOS;
+String get systemLiveName => _ios ? tr('iOS') : tr('macOS');
+String get systemLanguageLabel => _ios ? tr('Device language') : tr('Mac language');
+String get translationDownloadHint => _ios
+    ? tr('Download both languages in Settings → Apps → Translate → Languages.')
+    : tr('Download both languages in System Settings → General → Language & Region → Translation Languages.');
+
 final systemLiveCapabilitiesProvider = FutureProvider((ref) async {
   const unavailable = (transcription: false, translation: false);
-  if (kIsWeb || defaultTargetPlatform != TargetPlatform.macOS) return unavailable;
+  if (!systemLivePlatform) return unavailable;
   try {
     final result = await _channel.invokeMapMethod<String, bool>('capabilities');
     return (transcription: result?['transcription'] == true, translation: result?['translation'] == true);
@@ -33,7 +41,7 @@ class SystemTranscriber implements Transcriber {
     required this.onStatus,
   });
 
-  static const model = 'macos-speech-transcriber';
+  static String get model => _ios ? 'ios-speech-transcriber' : 'macos-speech-transcriber';
   final String? language;
   final List<String> vocabulary;
   final void Function(String) onInterim;
@@ -51,7 +59,7 @@ class SystemTranscriber implements Transcriber {
 
   Future<void> _start() async {
     _channel.setMethodCallHandler(_handle);
-    onStatus(tr('Preparing on-device transcription. macOS may need to download the speech model.'));
+    onStatus(tr('Preparing on-device transcription. {0} may need to download the speech model.', [systemLiveName]));
     try {
       await _channel.invokeMethod<void>('start', {'language': language, 'vocabulary': vocabulary});
       if (_closed) return;
@@ -108,8 +116,8 @@ class SystemTranscriber implements Transcriber {
     if (_closed) return;
     onInterim('');
     onStatus(switch (error) {
-      PlatformException(code: 'language') => tr('macOS cannot transcribe this language. Audio recording continues.'),
-      MissingPluginException() => tr('On-device transcription is unavailable on this Mac. Audio recording continues.'),
+      PlatformException(code: 'language') => tr('{0} cannot transcribe this language. Audio recording continues.', [systemLiveName]),
+      MissingPluginException() => tr('On-device transcription is unavailable on this device. Audio recording continues.'),
       _ => tr('On-device transcription stopped. Audio recording continues. {0}', [
         error is PlatformException ? error.message ?? error.code : error,
       ]),
@@ -155,9 +163,8 @@ Future<String> translateOnDevice(String text, String? source, String target) asy
     return translated ?? '';
   } catch (e) {
     throw StateError(switch (e) {
-      PlatformException(code: 'download') =>
-        tr('Download both languages in System Settings → General → Language & Region → Translation Languages.'),
-      PlatformException(code: 'language') => tr('macOS cannot translate this language pair.'),
+      PlatformException(code: 'download') => translationDownloadHint,
+      PlatformException(code: 'language') => tr('{0} cannot translate this language pair.', [systemLiveName]),
       _ => tr('On-device translation failed. The original transcript is still available.'),
     });
   }

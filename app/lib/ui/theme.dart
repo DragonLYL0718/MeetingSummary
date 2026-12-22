@@ -130,7 +130,11 @@ double get contentTopInset => macTitlebar > 0 ? macTitlebar - 24 : 0;
 
 extension Tokens on BuildContext {
   AppColors get c => Theme.of(this).extension<AppColors>()!;
-  bool get isDesktop => MediaQuery.sizeOf(this).width >= 860;
+  bool get isDesktop {
+    final size = MediaQuery.sizeOf(this);
+    // Keep the compact navigation on landscape iPhones and short iPad windows.
+    return size.width >= 860 && (kIsWeb || defaultTargetPlatform != TargetPlatform.iOS || size.height >= 540);
+  }
 }
 
 const sansFallback = ['PingFang SC', 'Noto Sans SC', 'Microsoft YaHei', 'Hiragino Sans GB', 'sans-serif'];

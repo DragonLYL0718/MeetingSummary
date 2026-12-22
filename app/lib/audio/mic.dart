@@ -24,10 +24,13 @@ class Mic {
   static const frameBytes = bytesPerMs * 100;
   static const _background = MethodChannel('meeting_summary/background');
   static bool get _android => !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+  static bool get _ios => !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
 
   late final _rec = AudioRecorder();
   final _sys = SystemAudio();
   StreamSubscription<Uint8List>? _sub;
+  StreamSubscription<RecordState>? _states;
+  bool _disconnected = false;
   final _buf = BytesBuilder(copy: false);
   final _sysBuf = BytesBuilder(copy: false);
   Timer? _clock;
@@ -45,6 +48,7 @@ class Mic {
   Future<void> start({
     required void Function(Uint8List frame) onFrame,
     required void Function(double level) onLevel,
+    required void Function({required bool paused, required bool disconnected}) onCaptureChange,
   }) async {
     _onFrame = onFrame;
     _onLevel = onLevel;
@@ -59,21 +63,37 @@ class Mic {
       });
     }
     if (_usesMic) {
-      final stream = await _rec.startStream(const RecordConfig(
-        encoder: AudioEncoder.pcm16bits,
-        sampleRate: sampleRate,
-        numChannels: 1,
-      ));
-      _sub = stream.listen((data) {
-        _buf.add(data);
-        while (_buf.length >= frameBytes) {
-          _emit(_take(_buf, frameBytes));
-        }
-      });
+      if (_ios) {
+        // iOS can pause or end capture independently of the Flutter controls.
+        _states = _rec.onStateChanged().listen((state) {
+          _disconnected = state == RecordState.stop;
+          onCaptureChange(paused: state != RecordState.record, disconnected: _disconnected);
+        });
+      }
+      await _startInput();
     } else {
       _watch.start();
       _clock = Timer.periodic(const Duration(milliseconds: 20), (_) => _tick());
     }
+  }
+
+  Future<void> _startInput() async {
+    await _sub?.cancel();
+    _disconnected = false;
+    const config = RecordConfig(encoder: AudioEncoder.pcm16bits, sampleRate: sampleRate, numChannels: 1);
+    // The Darwin plugin's default playAndRecord session supports Bluetooth HFP.
+    // Only resume an interrupted take if the OS explicitly allows it.
+    final stream = await _rec.startStream(
+      _ios
+          ? config.copyWith(audioInterruption: AudioInterruptionMode.pauseResume, audioRouteChange: AudioRouteChangeMode.follow)
+          : config,
+    );
+    _sub = stream.listen((data) {
+      _buf.add(data);
+      while (_buf.length >= frameBytes) {
+        _emit(_take(_buf, frameBytes));
+      }
+    });
   }
 
   void _tick() {
@@ -103,16 +123,29 @@ class Mic {
   }
 
   Future<void> resume() async {
+    if (_usesMic) {
+      if (_disconnected) {
+        try {
+          await _startInput();
+        } catch (_) {
+          _disconnected = true;
+          rethrow;
+        }
+      } else {
+        await _rec.resume();
+      }
+    }
     _paused = false;
     _watch.start();
-    if (_usesMic) await _rec.resume();
   }
 
   Future<void> stop() async {
     _clock?.cancel();
     _clock = null;
     if (_usesSystem) await _sys.stop();
-    if (_usesMic) await _rec.stop();
+    await _states?.cancel();
+    _states = null;
+    if (_usesMic && !_disconnected) await _rec.stop();
     await _sub?.cancel();
     _sub = null;
     _buf.clear();
@@ -122,6 +155,7 @@ class Mic {
 
   Future<void> dispose() async {
     _clock?.cancel();
+    await _states?.cancel();
     await _backgroundCall('stop');
     await _sub?.cancel();
     if (_usesMic) await _rec.dispose();

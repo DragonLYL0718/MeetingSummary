@@ -155,31 +155,33 @@ const zh = <String, String>{
   'Live services': '实时服务',
   'Gemini': 'Gemini',
   'macOS': 'macOS',
+  'iOS': 'iOS',
+  'Device language': '设备语言',
   'Mac language': 'Mac 系统语言',
-  'macOS · {0}': 'macOS · {0}',
-  'macOS → {0}': 'macOS → {0}',
-  'macOS transcribes on this Mac in one language. The first use may download a speech model.':
-      'macOS 在本机用一种语言转录。首次使用时可能需要下载语音模型。',
-  'For macOS translation, download both languages in System Settings → General → Language & Region → Translation Languages.':
-      '使用 macOS 翻译前，请在「系统设置 → 通用 → 语言与地区 → 翻译语言」下载源语言和目标语言。',
-  'System services require macOS 26 or later and a supported Mac.': '系统服务需要 macOS 26 或更高版本，且 Mac 机型需受支持。',
+  '{0} · {1}': '{0} · {1}',
+  '{0} → {1}': '{0} → {1}',
+  '{0} transcribes on this device in one language. The first use may download a speech model.':
+      '{0} 在本机用一种语言转录。首次使用时可能需要下载语音模型。',
+  'System services require {0} 26 or later and a supported device.': '系统服务需要 {0} 26 或更高版本，且机型需受支持。',
   'Changes apply to your next recording. Automatic refinement still sends audio to Gemini when enabled with an API key.':
       '更改从下次录音生效。如果已填写 API Key 并开启自动精修，保存后仍会将音频发送给 Gemini。',
-  'macOS uses the first selected language, or the Mac language if none is selected.':
-      'macOS 使用所选的第一种语言，未选择时使用 Mac 系统语言。',
-  'Choose macOS in Settings → Live services or add a Gemini API key for live transcription.':
-      '如需实时转录，请在「设置 → 实时服务」选择 macOS，或填写 Gemini API Key。',
-  'Gemini live translation needs an API key. You can switch to macOS in Settings → Live services.':
-      'Gemini 实时翻译需要 API Key。可在「设置 → 实时服务」改用 macOS。',
+  '{0} uses the first selected language, or the device language if none is selected.':
+      '{0} 使用所选的第一种语言，未选择时使用设备语言。',
+  'Choose {0} in Settings → Live services or add a Gemini API key for live transcription.':
+      '如需实时转录，请在「设置 → 实时服务」选择 {0}，或填写 Gemini API Key。',
+  'Gemini live translation needs an API key. You can switch to {0} in Settings → Live services.':
+      'Gemini 实时翻译需要 API Key。可在「设置 → 实时服务」改用 {0}。',
   'Live translation with Gemini needs an API key.': '使用 Gemini 实时翻译需要 API Key。',
-  'Preparing on-device transcription. macOS may need to download the speech model.':
-      '正在准备本机转录，macOS 可能需要下载语音模型。',
-  'macOS cannot transcribe this language. Audio recording continues.': 'macOS 不支持转录这种语言，录音会继续。',
-  'On-device transcription is unavailable on this Mac. Audio recording continues.': '这台 Mac 暂时无法使用本机转录，录音会继续。',
+  'Preparing on-device transcription. {0} may need to download the speech model.':
+      '正在准备本机转录，{0} 可能需要下载语音模型。',
+  '{0} cannot transcribe this language. Audio recording continues.': '{0} 不支持转录这种语言，录音会继续。',
+  'On-device transcription is unavailable on this device. Audio recording continues.': '这台设备暂时无法使用本机转录，录音会继续。',
   'On-device transcription stopped. Audio recording continues. {0}': '本机转录已停止，录音会继续。{0}',
   'Download both languages in System Settings → General → Language & Region → Translation Languages.':
       '请在「系统设置 → 通用 → 语言与地区 → 翻译语言」下载源语言和目标语言。',
-  'macOS cannot translate this language pair.': 'macOS 不支持这两种语言之间的翻译。',
+  'Download both languages in Settings → Apps → Translate → Languages.':
+      '请在「设置 → App → 翻译 → 语言」下载源语言和目标语言。',
+  '{0} cannot translate this language pair.': '{0} 不支持这两种语言之间的翻译。',
   'On-device translation failed. The original transcript is still available.': '本机翻译失败，转录原文已保留。',
   'Mark': '标记',
   'Marked at {0}': '已在 {0} 处标记',
@@ -405,8 +407,8 @@ const zh = <String, String>{
   'Sign in with Google': '用 Google 登录',
   'When you sign in, projects, transcripts, summaries, memory and to-dos sync automatically. Your model choices, languages, theme, live translation defaults and bilingual display settings sync too.':
       '登录后，项目、转录、总结、记忆和待办会自动同步。模型选择、语言、主题、实时翻译默认开关和双语显示设置也会一起同步。',
-  'Changes to automatic refinement and default audio retention affect future recordings across devices. Sync excludes audio files, API keys, Firebase configuration, the audio source, macOS live service choices and cached interface translations.':
-      '更改自动精修和默认音频保留设置会影响各台设备今后的录音。音频文件、API 密钥、Firebase 配置、录音源、macOS 实时服务选择和界面翻译缓存不会同步。',
+  'Changes to automatic refinement and default audio retention affect future recordings across devices. Sync excludes audio files, API keys, Firebase configuration, the audio source, live service choices and cached interface translations.':
+      '更改自动精修和默认音频保留设置会影响各台设备今后的录音。音频文件、API 密钥、Firebase 配置、录音源、实时服务选择和界面翻译缓存不会同步。',
   'Project ID': '项目 ID',
   ' · last synced {0}': ' · 上次同步 {0}',
   'Signed in as {0}{1}': '已登录 {0}{1}',
@@ -505,6 +507,8 @@ const zh = <String, String>{
   'No language recognised. Try another wording.': '没有识别出语言，换个说法试试。',
   'No microphone access. Allow MeetingSummary to use the microphone in system settings.':
       '没有麦克风权限。请在系统设置里允许 MeetingSummary 使用麦克风。',
+  'Could not resume the microphone. Check your audio input and try again.': '无法恢复麦克风录音。请检查音频输入后重试。',
+  'Microphone disconnected. Resume recording or save what you have.': '麦克风已断开。请恢复录音或保存已录制的内容。',
   'Not signed in': '未登录',
   'Off shows only the translation. You can also switch while recording.': '关闭后只显示译文。录音时也可以随时切换。',
   'Original + translation': '原文 + 译文',
@@ -570,6 +574,15 @@ const zh = <String, String>{
   '{0} (desktop app only)': '{0}（仅桌面版）',
   'MeetingSummary keeps recording while the screen is off.': '锁屏后 MeetingSummary 会继续录音。',
   'Import audio file': '导入音频文件',
+  'Shared files': '收到的文件',
+  'Shared files ({0})': '收到的文件（{0}）',
+  'Choose a file to import': '选择要导入的文件',
+  'Import into the local library': '导入本机资料库',
+  'Import into {0}': '导入 {0}',
+  'After import, audio is sent to Gemini for transcription.': '导入后，音频会发送给 Gemini 转录。',
+  'Discard the shared copy?': '丢弃收到的副本？',
+  'The original file stays in the source app.': '原始文件仍保留在来源应用中。',
+  'Could not update shared files.': '无法更新收到的文件。',
   'Importing "{0}"…': '正在导入「{0}」…',
   'Imported recording': '导入的录音',
   'Imported. Transcribing in the background; you can summarize it when that is done.': '已导入，正在后台转录，完成后即可总结。',

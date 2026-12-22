@@ -12,6 +12,7 @@ import 'state/services.dart';
 import 'state/sync.dart';
 import 'state/ui_language.dart';
 import 'sync/firebase_auth.dart';
+import 'ui/ios_recording.dart';
 import 'ui/shell.dart';
 import 'ui/theme.dart';
 
@@ -275,7 +276,16 @@ class _MeetingSummaryAppState extends ConsumerState<MeetingSummaryApp> {
               );
             }
           : null,
-      home: const Shell(),
+      home: IosRecording.supported
+          ? IosRecording(
+              onStart: (context, ref) {
+                if (context.findAncestorStateOfType<_LibraryHostState>()?._switching != true) {
+                  startRecording(context, ref);
+                }
+              },
+              child: const Shell(),
+            )
+          : const Shell(),
     );
   }
 }

@@ -365,9 +365,13 @@ class Tag extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           if (icon != null) ...[Icon(icon, size: 12, color: fg), const SizedBox(width: 4)],
-          Text(
-            text,
-            style: TextStyle(fontSize: 12, height: 18 / 12, color: fg, fontWeight: FontWeight.w500),
+          Flexible(
+            child: Text(
+              text,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 12, height: 18 / 12, color: fg, fontWeight: FontWeight.w500),
+            ),
           ),
         ],
       ),
@@ -415,7 +419,7 @@ class Segmented<T> extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               for (final (v, label) in options)
-                InkWell(
+                Flexible(child: InkWell(
                   customBorder: const StadiumBorder(),
                   onTap: () => onChanged(v),
                   child: AnimatedContainer(
@@ -428,6 +432,7 @@ class Segmented<T> extends StatelessWidget {
                     ),
                     child: Text(
                       label,
+                      textAlign: TextAlign.center,
                       style: TextStyle(
                         fontSize: 13,
                         fontWeight: v == value ? FontWeight.w600 : FontWeight.w400,
@@ -435,7 +440,7 @@ class Segmented<T> extends StatelessWidget {
                       ),
                     ),
                   ),
-                ),
+                )),
             ],
           ),
         ),

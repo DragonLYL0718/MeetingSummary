@@ -1,0 +1,18 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "NSCameraUsageDescription" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Scan the QR code on your other device to sign in." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "扫描另一台设备上的二维码以登录。" } }
+      }
+    },
+    "NSMicrophoneUsageDescription" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Record meetings and transcribe speech when you start a recording." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "开始录音后，使用麦克风录制会议并转写语音。" } }
+      }
+    }
+  },
+  "version" : "1.0"
+}

@@ -29,7 +29,16 @@ Use `flutter run -d <device-id>` to launch the app. For macOS window changes, ch
 | [lib/ai](lib/ai/) | Gemini clients, model selection, transcription, translation, and summaries |
 | [lib/sync](lib/sync/) · [Firestore rules](../firebase/firestore.rules) | Firebase Auth, device sign-in, and Firestore replication |
 
-The native runners handle platform-specific audio. Start with [macOS](macos/Runner/), [Windows](windows/runner/), or [Android](android/app/src/main/kotlin/top/rayleighlin/meeting_summary/). The [web shell](web/) loads the browser database worker and Google sign-in helper.
+The native runners handle platform-specific audio. Start with [iOS](ios/Runner/), [macOS](macos/Runner/), [Windows](windows/runner/), or [Android](android/app/src/main/kotlin/top/rayleighlin/meeting_summary/). The [web shell](web/) loads the browser database worker and Google sign-in helper.
+
+## iOS development
+
+Use Xcode 26 or later with the iOS SDK and Swift Package Manager. The app and [share extension](ios/ShareExtension/) target iOS 15. The [recording widget](ios/RecordingWidget/) targets iOS 16.2. Both Apple runners compile [SystemLive.swift](macos/Runner/SystemLive.swift) and [SystemTranscriber.swift](macos/Runner/SystemTranscriber.swift) for on-device services on supported OS versions.
+
+1. Run `flutter pub get` and `flutter build ios --simulator` from this directory. Open `ios/Runner.xcworkspace` and select **Runner**. Run on an iPhone or iPad simulator. Use **Product → Test** to exercise inbox isolation and AVFoundation decoding with synthetic audio.
+2. For a physical device, select the same development team for **Runner**, **RecordingWidget** and **ShareExtension**. Use unique bundle IDs with the app ID as the prefix for both extensions. Set the project build setting `SHARED_AUDIO_GROUP` to an App Group provisioned for both Runner and ShareExtension. Only Runner uses its Keychain access group. Keep signing identities and provisioning profiles out of the repository.
+3. On a test device, check microphone and QR camera permissions, background capture with the screen locked, call interruption, Bluetooth disconnect and resume. Check the recording timer on the Lock Screen and Dynamic Island, then stop and verify the activity disappears. Try a shortcut from a cold launch and during an active recording.
+4. Share a synthetic audio file from Files. Check that a cancelled import stays in **Shared files**, a successful import can play and seek after relaunch, and discarding a copy leaves the source untouched. Test on-device speech and translation with installed languages and with a missing language. Translation requires a physical device.
 
 ## Storage and sync checks
 
@@ -56,6 +65,7 @@ dart compile js -O4 tool/drift_worker.dart -o web/drift_worker.js
 | Target | Command | Output under `build/` |
 | --- | --- | --- |
 | macOS | `flutter build macos --release` | `macos/Build/Products/Release/MeetingSummary.app` |
+| iOS (unsigned CI check) | `flutter build ios --release --no-codesign` | `ios/iphoneos/Runner.app` |
 | Windows | `flutter build windows --release` | `windows/x64/runner/Release/` |
 | Android (JDK 21 in CI) | `flutter build apk --release` | `app/outputs/flutter-apk/app-release.apk` |
 | Web | `flutter build web --release` | `web/` |

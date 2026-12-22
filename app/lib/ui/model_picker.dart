@@ -98,9 +98,11 @@ class ModelRow extends ConsumerWidget {
     );
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 12),
-      child: context.isDesktop
-          ? Row(children: [Expanded(child: info), const SizedBox(width: 16), menu])
-          : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [info, const SizedBox(height: 10), menu]),
+      child: LayoutBuilder(
+        builder: (context, box) => context.isDesktop && box.maxWidth >= 560
+            ? Row(children: [Expanded(child: info), const SizedBox(width: 16), Flexible(child: menu)])
+            : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [info, const SizedBox(height: 10), menu]),
+      ),
     );
   }
 }

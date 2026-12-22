@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -10,8 +11,11 @@ import 'package:meeting_summary/ui/theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
+  const apple = TargetPlatformVariant({TargetPlatform.macOS, TargetPlatform.iOS});
+  String platformName() => defaultTargetPlatform == TargetPlatform.iOS ? 'iOS' : 'macOS';
+
   testWidgets(
-    'unsupported Macs keep the Gemini models without unusable controls',
+    'unsupported Apple devices keep the Gemini models without unusable controls',
     (tester) async {
       await tester.pumpWidget(
         ProviderScope(
@@ -28,17 +32,18 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('macOS'), findsNothing);
-      expect(find.textContaining('macOS 26'), findsOneWidget);
+      expect(find.text(platformName()), findsNothing);
+      expect(find.textContaining('${platformName()} 26'), findsOneWidget);
       expect(find.text('Live transcript'), findsOneWidget);
       expect(find.text('Live translation'), findsOneWidget);
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+    variant: apple,
   );
 
   testWidgets(
-    'macOS live services can be selected independently without a Gemini key',
+    'Apple live services can be selected independently without a Gemini key',
     (tester) async {
+      final os = platformName();
       SharedPreferences.setMockInitialValues({});
       FlutterSecureStorage.setMockInitialValues({});
       final store = await SettingsStore.open();
@@ -75,16 +80,17 @@ void main() {
       await show(const SettingsPage());
       expect(find.text('custom-live'), findsOneWidget);
       expect(find.text('custom-translation'), findsOneWidget);
-      await tester.tap(find.text('macOS').first);
+      expect(find.textContaining(os == 'iOS' ? 'Apps → Translate' : 'Translation Languages'), findsOneWidget);
+      await tester.tap(find.text(os).first);
       await tester.pumpAndSettle();
       expect(find.text('custom-live'), findsNothing);
       expect(find.text('custom-translation'), findsOneWidget);
       expect((await store.load()).systemTranscription, isTrue);
       expect((await store.load()).systemTranslation, isFalse);
 
-      await tester.ensureVisible(find.text('macOS').last);
+      await tester.ensureVisible(find.text(os).last);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('macOS').last);
+      await tester.tap(find.text(os).last);
       await tester.pumpAndSettle();
       expect(find.text('custom-translation'), findsNothing);
       final saved = await store.load();
@@ -104,19 +110,19 @@ void main() {
       for (final width in [1200.0, 420.0, 900.0]) {
         tester.view.physicalSize = Size(width, 800);
         await tester.pumpAndSettle();
-        expect(find.text('macOS'), findsNWidgets(2));
+        expect(find.text(os), findsNWidgets(2));
       }
 
       await show(const NewRecordingCard());
-      expect(find.text('macOS · 中文'), findsOneWidget);
-      expect(find.text('macOS → English'), findsOneWidget);
+      expect(find.text('$os · 中文'), findsOneWidget);
+      expect(find.text('$os → English'), findsOneWidget);
       expect(find.textContaining('API key'), findsNothing);
-      await tester.tap(find.text('macOS · 中文'));
+      await tester.tap(find.text('$os · 中文'));
       await tester.pumpAndSettle();
-      expect(find.text('Mac language'), findsOneWidget);
+      expect(find.text(os == 'iOS' ? 'Device language' : 'Mac language'), findsOneWidget);
       expect(find.text('Detect language'), findsNothing);
       expect(find.text('Chinese + English'), findsNothing);
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+    variant: apple,
   );
 }
