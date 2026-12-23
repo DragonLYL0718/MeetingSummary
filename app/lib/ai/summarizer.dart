@@ -139,6 +139,7 @@ Future<SummaryResult> summarize(
   required String model,
   required String prompt,
   required String language,
+  Future<void>? abortTrigger,
 }) async {
   final raw = await client.generate(
     model: model,
@@ -147,6 +148,7 @@ Future<SummaryResult> summarize(
     schema: _schema,
     temperature: 0.3,
     timeout: const Duration(minutes: 5),
+    abortTrigger: abortTrigger,
   );
   final j = jsonDecode(raw) as Map<String, dynamic>;
   final suggestions = ((j['memorySuggestions'] as List?) ?? const [])

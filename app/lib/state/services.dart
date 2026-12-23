@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 
 import '../ai/gemini_client.dart';
+import '../ai/gemini_retry.dart';
 import '../ai/refiner.dart';
 import '../ai/summarizer.dart';
 import '../audio/audio_import.dart';
@@ -359,43 +360,50 @@ class Jobs {
     required String? projectId,
     required List<String> recordingIds,
     required String templateId,
+    required GeminiControl control,
+    RetryProgress? onProgress,
+    void Function()? onSaving,
     String extra = '',
   }) => _track(() async {
+    control.check();
+    final repo = _repo;
+    final client = _client();
+    final model = _settings.summaryModel;
+    final language = L10n.name;
+    StateError missingSource() => StateError(tr('A recording or its project was deleted. Summary generation stopped.'));
     final prompt = await buildSummaryPrompt(
       projectId: projectId,
       recordingIds: recordingIds,
       templateId: templateId,
       extra: extra,
     );
-    final model = _settings.summaryModel;
-    final result = await summarize(_client(), model: model, prompt: prompt, language: L10n.name);
-    final id = newId();
-    final t = nowMs();
+    control.check();
+    final unregister = ref.onDispose(control.stop);
+    final result = await control.run(
+      (abort) {
+        if (client != _client()) throw StateError(tr('The API key changed. Please generate the summary again.'));
+        return summarize(client, model: model, prompt: prompt, language: language, abortTrigger: abort);
+      },
+      beforeAttempt: () async {
+        if (!await repo.summarySourcesExist(projectId, recordingIds)) throw missingSource();
+      },
+      waitToRetry: waitToRetry,
+      onProgress: onProgress,
+    ).whenComplete(unregister);
+    // Only the model call is retried. Publish its result and actions once.
+    control.check();
+    onSaving?.call();
     final c = result.content;
-    await _repo.insertSummary(SummariesCompanion.insert(
-      id: id,
-      projectId: Value(projectId),
-      recordingIds: Value(jsonEncode(recordingIds)),
+    final id = await repo.saveGeneratedSummary(
+      projectId: projectId,
+      recordingIds: recordingIds,
       title: c.title.isEmpty ? tr('Summary') : c.title,
-      content: Value(jsonEncode(c.toJson())),
-      model: Value(model),
-      prompt: Value(prompt),
-      suggestions: Value(MemorySuggestion.encodeList(projectId == null ? [] : result.suggestions)),
-      createdAt: t,
-      updatedAt: t,
-    ));
-    for (final a in c.actions) {
-      await _repo.insertActionItem(ActionItemsCompanion.insert(
-        id: newId(),
-        projectId: Value(projectId),
-        summaryId: Value(id),
-        body: a.text,
-        owner: Value(a.owner),
-        due: Value(a.due),
-        createdAt: t,
-        updatedAt: t,
-      ));
-    }
+      content: c,
+      model: model,
+      prompt: prompt,
+      suggestions: result.suggestions,
+    );
+    if (id == null) throw missingSource();
     return id;
   });
 

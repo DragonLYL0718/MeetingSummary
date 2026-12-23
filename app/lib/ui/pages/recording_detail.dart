@@ -287,6 +287,7 @@ class _RecordingDetailPageState extends ConsumerState<RecordingDetailPage> {
             ),
           ],
         ),
+        SummaryJobsPanel(include: (job) => job.recordingIds.contains(rec.id)),
         if (showRefinement) ...[
           RefinePanel(recording: rec, project: project, onResume: hasAudio && !_voiceBusy ? _refine : null),
           const SizedBox(height: 16),

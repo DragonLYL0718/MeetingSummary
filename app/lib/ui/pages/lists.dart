@@ -14,6 +14,7 @@ import '../theme.dart';
 import '../widgets.dart';
 import 'project.dart';
 import 'recording_detail.dart';
+import 'summary.dart';
 
 /// Phone home: the list of projects.
 class ProjectsPage extends ConsumerWidget {
@@ -36,6 +37,7 @@ class ProjectsPage extends ConsumerWidget {
           }),
         ],
       ),
+      const SummaryJobsPanel(),
       const SharedAudioInbox(),
       if (unfiled.isNotEmpty) ...[
         AppCard(
@@ -114,6 +116,7 @@ class UnfiledPage extends ConsumerWidget {
             subtitle: tr('Recordings started from Home without a project land here. Select them to move into a project or summarize directly.'),
             actions: [Btn(tr('Import audio file'), icon: Icons.upload_outlined, onPressed: () => importAudio(context, ref))],
           ),
+          SummaryJobsPanel(include: (job) => job.projectId == null),
           const SharedAudioInbox(),
           if (recs.isEmpty) EmptyHint(tr('All sorted')),
           for (final r in recs)

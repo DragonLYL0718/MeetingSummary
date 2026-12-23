@@ -80,6 +80,7 @@ class HomePage extends ConsumerWidget {
         PageHeader(kicker: kickerDate(DateTime.now()), title: tr('Home'), actions: [
           Btn(tr('Import audio file'), icon: Icons.upload_outlined, onPressed: () => importAudio(context, ref)),
         ]),
+        const SummaryJobsPanel(),
         const SharedAudioInbox(),
         const NewRecordingCard(),
         const SizedBox(height: 28),

@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:audioplayers/audioplayers.dart' show AudioPlayer;
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
+import 'package:flutter/services.dart' show HardwareKeyboard, KeyEvent, LogicalKeyboardKey;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -164,6 +166,17 @@ class _VoiceSync extends ConsumerWidget {
   }
 }
 
+// On macOS, delete committed text without waiting for the input method's
+// deleteBackward: callback. Let the IME edit its own marked text.
+class _PassphraseBackspace extends SingleActivator {
+  const _PassphraseBackspace(this.controller) : super(LogicalKeyboardKey.backspace);
+  final TextEditingController controller;
+
+  @override
+  bool accepts(KeyEvent event, HardwareKeyboard state) =>
+      super.accepts(event, state) && controller.value.composing.isCollapsed;
+}
+
 class _UnlockDialog extends ConsumerStatefulWidget {
   const _UnlockDialog({required this.setup});
   final bool setup;
@@ -221,6 +234,18 @@ class _UnlockDialogState extends ConsumerState<_UnlockDialog> {
     }
   }
 
+  Widget _passphraseField(TextEditingController controller, InputDecoration decoration, {bool autofocus = false}) {
+    final field = TextField(
+      controller: controller, autofocus: autofocus, obscureText: true, enabled: !busy,
+      decoration: decoration,
+    );
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.macOS) return field;
+    return Shortcuts(
+      shortcuts: {_PassphraseBackspace(controller): const DeleteCharacterIntent(forward: false)},
+      child: field,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final title = widget.setup ? tr('Set up encrypted sync') : tr('Unlock voiceprints');
@@ -234,13 +259,14 @@ class _UnlockDialogState extends ConsumerState<_UnlockDialog> {
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Text(tr('All voiceprints on this device will be encrypted and synced. Use the same passphrase on each device. It cannot be recovered.'), style: TStyle.body(context)),
             const SizedBox(height: 16),
-            TextField(
-              controller: password, autofocus: true, obscureText: true, enabled: !busy,
-              decoration: InputDecoration(labelText: tr('Voiceprint passphrase'), helperText: tr('Use at least 12 characters.'), helperMaxLines: 3),
+            _passphraseField(
+              password,
+              InputDecoration(labelText: tr('Voiceprint passphrase'), helperText: tr('Use at least 12 characters.'), helperMaxLines: 3),
+              autofocus: true,
             ),
             if (widget.setup) ...[
               const SizedBox(height: 12),
-              TextField(controller: repeat, obscureText: true, enabled: !busy, decoration: InputDecoration(labelText: tr('Confirm passphrase'))),
+              _passphraseField(repeat, InputDecoration(labelText: tr('Confirm passphrase'))),
             ],
             if (error != null) ...[const SizedBox(height: 8), Text(error!, style: TStyle.caption(context).copyWith(color: context.c.record))],
           ]),

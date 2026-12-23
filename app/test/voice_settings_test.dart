@@ -1,4 +1,5 @@
 import 'package:drift/native.dart';
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
@@ -13,6 +14,7 @@ import 'package:meeting_summary/l10n/zh.dart';
 import 'package:meeting_summary/settings/settings.dart';
 import 'package:meeting_summary/state/recording.dart';
 import 'package:meeting_summary/state/services.dart';
+import 'package:meeting_summary/state/sync.dart';
 import 'package:meeting_summary/state/voices.dart';
 import 'package:meeting_summary/ui/pages/recording_detail.dart';
 import 'package:meeting_summary/ui/theme.dart';
@@ -49,7 +51,13 @@ void main() {
     await db.close();
   });
 
-  Future<void> show(WidgetTester tester, {Widget page = const VoiceSettingsPage(), VoiceLibrary? snapshot, double width = 390, bool active = false}) async {
+  Future<void> show(WidgetTester tester, {
+    Widget page = const VoiceSettingsPage(),
+    VoiceLibrary? snapshot,
+    double width = 390,
+    bool active = false,
+    bool signedIn = false,
+  }) async {
     addTearDown(tester.view.reset);
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = Size(width, 810);
@@ -60,6 +68,7 @@ void main() {
         initialSettingsProvider.overrideWithValue(const AppSettings()),
         voiceServiceProvider.overrideWithValue(VoiceService(repo, (_) async => [0, 1])),
         if (active) recordingControllerProvider.overrideWith(_ActiveMeeting.new),
+        if (signedIn) syncProvider.overrideWithBuild((_, _) => const SyncState(email: 'test@example.com')),
         if (snapshot != null) voiceLibraryProvider.overrideWith((ref) => Stream.value(snapshot)),
       ],
       child: MaterialApp(theme: buildTheme(Brightness.light), home: Scaffold(body: page)),
@@ -78,6 +87,52 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     await tester.pumpAndSettle();
   }
+
+  testWidgets('macOS voice passphrases delete committed text without waiting for an IME reply', (tester) async {
+    await show(tester, signedIn: true, width: 1100);
+    await tap(tester, find.text('Set up encrypted sync'));
+    expect(find.byType(TextField), findsNWidgets(2));
+    for (final field in [find.byType(TextField).first, find.byType(TextField).last]) {
+      final controller = tester.widget<TextField>(field).controller!;
+      await tester.enterText(field, '甲1');
+      // Simulate the physical key only, without the macOS deleteBackward: callback.
+      await KeyEventSimulator.simulateKeyDownEvent(LogicalKeyboardKey.backspace);
+      expect(controller.text, '甲');
+      await tester.sendKeyRepeatEvent(LogicalKeyboardKey.backspace);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.backspace);
+      expect(controller.text, isEmpty);
+      expect(controller.selection, const TextSelection.collapsed(offset: 0));
+      await tester.enterText(field, '乙');
+      expect(controller.text, '乙');
+    }
+    await tap(tester, find.text('Cancel'));
+    await close(tester);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+
+  testWidgets('macOS voice unlock leaves Pinyin composition to the IME', (tester) async {
+    await show(tester, signedIn: true, snapshot: const VoiceLibrary(hasVault: true, hasLockedVault: true));
+    await tap(tester, find.text('Unlock voiceprints'));
+    final field = find.byType(TextField);
+    final controller = tester.widget<TextField>(field).controller!;
+    await tester.showKeyboard(field);
+    for (final text in ['甲ni', '甲n']) {
+      final marked = TextEditingValue(
+        text: text,
+        selection: TextSelection.collapsed(offset: text.length),
+        composing: TextRange(start: 1, end: text.length),
+      );
+      tester.testTextInput.updateEditingValue(marked);
+      await tester.pump();
+      expect(await KeyEventSimulator.simulateKeyDownEvent(LogicalKeyboardKey.backspace), isFalse);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.backspace);
+      expect(controller.value, marked);
+    }
+    await tester.enterText(field, '甲');
+    expect(await tester.sendKeyEvent(LogicalKeyboardKey.backspace), isTrue);
+    expect(controller.text, isEmpty);
+    await tap(tester, find.text('Cancel'));
+    await close(tester);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
   testWidgets('sample selection, cancel, delete and select all stay scoped to one person', (tester) async {
     await show(tester);

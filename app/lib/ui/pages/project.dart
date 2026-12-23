@@ -6,6 +6,7 @@ import '../../core/models.dart';
 import '../../data/database.dart';
 import '../../l10n/l10n.dart';
 import '../../state/services.dart';
+import '../../state/summary_jobs.dart';
 import '../common.dart';
 import '../import_audio.dart';
 import '../shell.dart';
@@ -64,6 +65,7 @@ class _ProjectPageState extends ConsumerState<ProjectPage> {
                   onPressed: () => sel.selectAll(recs.map((r) => r.id))),
           ]),
           const SizedBox(height: 16),
+          SummaryJobsPanel(include: (job) => job.projectId == widget.projectId),
           if (tab == 'rec') ...[
             if (recs.isEmpty) EmptyHint(tr('No recordings in this project yet. Tap "Start recording" or "Import audio file" at the top right.'), icon: Icons.mic_none_rounded),
             for (final r in recs)
@@ -197,10 +199,10 @@ class RecordingSelectionState extends ConsumerState<RecordingSelection> {
                   final ids = recs.map((r) => r.id).toList();
                   final projectId = widget.projectId ?? (recs.isEmpty ? null : recs.first.projectId);
                   final sid = await showSummarySheet(context, projectId: projectId, recordingIds: ids);
-                  if (sid != null && context.mounted) {
-                    clear();
-                    await openPage(context, SummaryDetailPage(summaryId: sid));
-                  }
+                  if (!context.mounted) return;
+                  final job = ref.read(summaryJobsProvider)[summaryJobKey(projectId, ids)];
+                  if (sid != null || job?.running == true) clear();
+                  if (sid != null) await openPage(context, SummaryDetailPage(summaryId: sid));
                 }),
               ]),
             ),

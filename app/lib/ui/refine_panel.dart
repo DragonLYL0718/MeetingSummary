@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -11,6 +10,7 @@ import '../data/database.dart';
 import '../l10n/l10n.dart';
 import '../settings/settings.dart';
 import '../state/services.dart';
+import 'retry_notice.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -99,16 +99,7 @@ class RefinePanel extends ConsumerWidget {
         ],
         if (live != null && waiting) ...[
           const SizedBox(height: 10),
-          DecoratedBox(
-            decoration: BoxDecoration(color: c.amberSoft, borderRadius: BorderRadius.circular(10)),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              child: Wrap(spacing: 6, children: [
-                Text(live.reason!, style: TStyle.body(context)),
-                _RetryCountdown(live.retryAt!, live.retries + 1),
-              ]),
-            ),
-          ),
+          RetryNotice(reason: live.reason!, retryAt: live.retryAt!, number: live.retries + 1),
         ],
         if (failed) ...[
           const SizedBox(height: 8),
@@ -131,36 +122,5 @@ class RefinePanel extends ConsumerWidget {
         ],
       ]),
     );
-  }
-}
-
-class _RetryCountdown extends StatefulWidget {
-  const _RetryCountdown(this.retryAt, this.number);
-  final DateTime retryAt;
-  final int number;
-
-  @override
-  State<_RetryCountdown> createState() => _RetryCountdownState();
-}
-
-class _RetryCountdownState extends State<_RetryCountdown> {
-  late final Timer timer;
-
-  @override
-  void initState() {
-    super.initState();
-    timer = Timer.periodic(const Duration(seconds: 1), (_) => setState(() {}));
-  }
-
-  @override
-  void dispose() {
-    timer.cancel();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final seconds = math.max(0, (widget.retryAt.difference(DateTime.now()).inMilliseconds / 1000).ceil());
-    return Text(tr('Retry {0} in {1} s', [widget.number, seconds]), style: TStyle.bodyStrong(context));
   }
 }

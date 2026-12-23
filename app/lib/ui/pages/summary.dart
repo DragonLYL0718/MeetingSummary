@@ -12,14 +12,16 @@ import '../../data/database.dart';
 import '../../l10n/l10n.dart';
 import '../../settings/settings.dart';
 import '../../state/services.dart';
+import '../../state/summary_jobs.dart';
 import '../common.dart';
+import '../retry_notice.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'recording_detail.dart';
 
-/// Picks a template and generates a summary. Returns the new summary id.
-Future<String?> showSummarySheet(BuildContext context, {required String? projectId, required List<String> recordingIds}) {
-  final body = _SummarySheet(projectId: projectId, recordingIds: recordingIds);
+/// Returns the summary id when the user waits here. Dismissal leaves the job running.
+Future<String?> showSummarySheet(BuildContext context, {required String? projectId, required List<String> recordingIds, bool resume = false}) {
+  final body = _SummarySheet(projectId: projectId, recordingIds: recordingIds, resume: resume);
   if (context.isDesktop) {
     return showAppDialog<String>(
       context,
@@ -47,10 +49,71 @@ Future<String?> showSummarySheet(BuildContext context, {required String? project
   );
 }
 
+/// A compact way back to a task, including summaries of multiple unfiled recordings.
+class SummaryJobsPanel extends ConsumerWidget {
+  const SummaryJobsPanel({super.key, this.include});
+  final bool Function(SummaryJob)? include;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final jobs = ref.watch(summaryJobsProvider);
+    final c = context.c;
+    final cards = <Widget>[];
+    for (final MapEntry(:key, value: job) in jobs.entries) {
+      if (include?.call(job) == false) continue;
+      // The user can delete a finished summary from another page or device.
+      if (job.summaryId case final id?) {
+        if (ref.watch(summaryProvider(id)).value?.deleted != false) continue;
+      }
+      final failed = job.error != null;
+      final status = switch (job) {
+        SummaryJob(summaryId: != null) => tr('Summary ready · View summary'),
+        SummaryJob(error: != null) => tr('Summary failed · Review'),
+        SummaryJob(saving: true) => tr('Saving…'),
+        SummaryJob(wait: != null) => tr('Summary paused · Retry {0} pending', [job.retries + 1]),
+        _ => tr('Generating summary…'),
+      };
+      final title = job.recordingIds.length == 1
+          ? job.firstTitle
+          : tr('{0} recordings · {1}', [job.recordingIds.length, job.firstTitle]);
+      cards.add(Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: AppCard(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          onTap: () async {
+            final id = job.summaryId ?? await showSummarySheet(
+              context, projectId: job.projectId, recordingIds: job.recordingIds, resume: true,
+            );
+            if (id == null || !context.mounted) return;
+            if (job.summaryId != null) ref.read(summaryJobsProvider.notifier).dismiss(key);
+            await openPage(context, SummaryDetailPage(summaryId: id));
+          },
+          child: Row(children: [
+            Icon(failed ? Icons.error_outline : job.wait != null ? Icons.schedule : Icons.auto_awesome,
+                color: failed ? c.record : job.wait != null ? c.amber : c.brand, size: 18),
+            const SizedBox(width: 12),
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(status, style: TStyle.bodyStrong(context)),
+              Text(title, style: TStyle.caption(context), maxLines: 1, overflow: TextOverflow.ellipsis),
+            ])),
+            if (job.running)
+              Icon(Icons.chevron_right, color: c.text3)
+            else
+              IconButton(tooltip: tr('Dismiss'), icon: const Icon(Icons.close, size: 18),
+                  onPressed: () => ref.read(summaryJobsProvider.notifier).dismiss(key)),
+          ]),
+        ),
+      ));
+    }
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: cards);
+  }
+}
+
 class _SummarySheet extends ConsumerStatefulWidget {
-  const _SummarySheet({required this.projectId, required this.recordingIds});
+  const _SummarySheet({required this.projectId, required this.recordingIds, required this.resume});
   final String? projectId;
   final List<String> recordingIds;
+  final bool resume;
 
   @override
   ConsumerState<_SummarySheet> createState() => _SummarySheetState();
@@ -59,40 +122,51 @@ class _SummarySheet extends ConsumerStatefulWidget {
 class _SummarySheetState extends ConsumerState<_SummarySheet> {
   String template = 'meeting';
   final extra = TextEditingController();
-  bool busy = false;
-  String? error;
+  late final jobKey = summaryJobKey(widget.projectId, widget.recordingIds);
+  bool get busy => ref.read(summaryJobsProvider)[jobKey]?.running == true;
   List<Recording> recs = [];
 
   @override
   void initState() {
     super.initState();
     ref.read(repoProvider).recordingsByIds(widget.recordingIds).then((r) => mounted ? setState(() => recs = r) : null);
-    if (widget.projectId != null) {
+    final job = ref.read(summaryJobsProvider)[jobKey];
+    if (widget.resume && job?.summaryId != null) {
+      // The job finished between tapping its card and building this route.
+      WidgetsBinding.instance.addPostFrameCallback((_) => _finish(job!.summaryId!));
+    } else if (job != null && job.summaryId == null) {
+      template = job.templateId;
+      extra.text = job.extra;
+    } else if (widget.projectId != null) {
       ref.read(repoProvider).project(widget.projectId!).then((p) {
-        if (p != null && mounted) setState(() => template = p.template);
+        if (p != null && mounted && !busy) setState(() => template = p.template);
       });
     }
   }
 
-  Future<void> _generate() async {
-    setState(() {
-      busy = true;
-      error = null;
-    });
-    try {
-      final id = await ref.read(jobsProvider).createSummary(
-        projectId: widget.projectId,
-        recordingIds: widget.recordingIds,
-        templateId: template,
-        extra: extra.text,
-      );
-      if (mounted) Navigator.pop(context, id);
-    } catch (e) {
-      setState(() {
-        busy = false;
-        error = '$e';
-      });
-    }
+  @override
+  void dispose() {
+    extra.dispose();
+    super.dispose();
+  }
+
+  void _finish(String id) {
+    // A dismissed sheet can still be mounted during its exit animation.
+    if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
+    Navigator.pop(context, id);
+    ref.read(summaryJobsProvider.notifier).dismiss(jobKey);
+  }
+
+  void _generate() {
+    if (busy) return;
+    FocusScope.of(context).unfocus();
+    ref.read(summaryJobsProvider.notifier).start(
+      projectId: widget.projectId,
+      recordingIds: widget.recordingIds,
+      firstTitle: recs.first.title,
+      templateId: template,
+      extra: extra.text,
+    );
   }
 
   Future<void> _preview() async {
@@ -102,13 +176,20 @@ class _SummarySheetState extends ConsumerState<_SummarySheet> {
       templateId: template,
       extra: extra.text,
     );
-    if (mounted) await showPromptDialog(context, prompt);
+    if (mounted && !busy && ModalRoute.isCurrentOf(context) == true) await showPromptDialog(context, prompt);
   }
 
   @override
   Widget build(BuildContext context) {
     final c = context.c;
     final settings = ref.watch(settingsProvider);
+    final selected = summaryJobsProvider.select((all) => all[jobKey]);
+    final job = ref.watch(selected);
+    ref.listen(selected, (previous, next) {
+      if (next?.summaryId case final id?) _finish(id);
+    });
+    final busy = job?.running == true;
+    final model = busy ? job!.model : settings.summaryModel;
     final total = recs.fold<int>(0, (a, r) => a + r.durationMs);
     return Padding(
       padding: const EdgeInsets.all(24),
@@ -117,10 +198,11 @@ class _SummarySheetState extends ConsumerState<_SummarySheet> {
         const SizedBox(height: 8),
         Text(tr('Summarize'), style: TStyle.title(context)),
         const SizedBox(height: 4),
-        Text(tr('{0} recordings · {1} total · {2}', [recs.length, duration(total), settings.summaryModel]), style: TStyle.caption(context)),
+        Text(tr('{0} recordings · {1} total · {2}', [recs.length, duration(total), model]), style: TStyle.caption(context)),
         const SizedBox(height: 16),
         Flexible(
           child: ListView(shrinkWrap: true, children: [
+            if (job?.error case final error?) ...[Note(error, tone: Tone.red), const SizedBox(height: 10)],
             for (var i = 0; i < recs.length; i++) ...[
               if (i > 0)
                 Padding(
@@ -156,7 +238,7 @@ class _SummarySheetState extends ConsumerState<_SummarySheet> {
                   backgroundColor: c.canvas,
                   side: BorderSide(color: template == t.id ? Colors.transparent : c.border),
                   shape: const StadiumBorder(),
-                  onSelected: (_) => setState(() => template = t.id),
+                  onSelected: busy ? null : (_) => setState(() => template = t.id),
                 ),
             ]),
             const SizedBox(height: 8),
@@ -164,7 +246,7 @@ class _SummarySheetState extends ConsumerState<_SummarySheet> {
             const SizedBox(height: 14),
             FieldRow(
               label: tr('Extra instructions for this summary (optional)'),
-              child: TextField(controller: extra, minLines: 2, maxLines: 4, decoration: InputDecoration(hintText: tr('e.g. Focus on the budget'))),
+              child: TextField(controller: extra, readOnly: busy, minLines: 2, maxLines: 4, decoration: InputDecoration(hintText: tr('e.g. Focus on the budget'))),
             ),
             Note(
               widget.projectId == null
@@ -172,18 +254,40 @@ class _SummarySheetState extends ConsumerState<_SummarySheet> {
                   : tr("Sent to the model together: project description, project memory, the project's summary prompt and the transcripts above."),
               tone: Tone.blue,
             ),
-            if (error != null) ...[const SizedBox(height: 10), Note(error!, tone: Tone.red)],
           ]),
         ),
         const SizedBox(height: 16),
-        Row(children: [
-          Btn(tr('View prompt'), kind: BtnKind.ghost, onPressed: _preview),
-          const Spacer(),
-          Btn(tr('Cancel'), kind: BtnKind.ghost, onPressed: busy ? null : () => Navigator.pop(context)),
-          const SizedBox(width: 8),
-          Btn(busy ? tr('Generating…') : tr('Generate'), icon: Icons.auto_awesome, kind: BtnKind.primary, busy: busy,
-              onPressed: settings.hasGemini && recs.isNotEmpty ? _generate : null),
-        ]),
+        if (job?.wait case final next?) ...[
+          RetryNotice(reason: next.reason, retryAt: next.retryAt, number: job!.retries + 1),
+          const SizedBox(height: 10),
+        ],
+        if (busy) ...[
+          Row(children: [
+            if (job!.wait == null) ...[
+              SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2, color: c.brand)),
+              const SizedBox(width: 8),
+            ],
+            Expanded(child: Text(
+              job.saving ? tr('Saving…') : job.wait != null ? tr('Retrying automatically until you stop.')
+                  : job.retries > 0 ? tr('Generating… · Retry {0}', [job.retries]) : tr('Generating…'),
+              style: TStyle.caption(context),
+            )),
+          ]),
+          const SizedBox(height: 10),
+          Wrap(alignment: WrapAlignment.end, spacing: 8, runSpacing: 8, children: [
+            if (!job.saving)
+              Btn(tr('Stop generation'), icon: Icons.stop_rounded, kind: BtnKind.danger,
+                  onPressed: () => ref.read(summaryJobsProvider.notifier).stop(jobKey)),
+            Btn(tr('Run in background'), kind: BtnKind.primary, onPressed: () => Navigator.pop(context)),
+          ]),
+        ] else
+          Row(children: [
+            Expanded(child: Align(alignment: Alignment.centerLeft, child: Btn(tr('View prompt'), kind: BtnKind.ghost, onPressed: _preview))),
+            Btn(tr('Cancel'), kind: BtnKind.ghost, onPressed: () => Navigator.pop(context)),
+            const SizedBox(width: 8),
+            Btn(tr('Generate'), icon: Icons.auto_awesome, kind: BtnKind.primary,
+                onPressed: settings.hasGemini && recs.isNotEmpty ? _generate : null),
+          ]),
       ]),
     );
   }
@@ -340,6 +444,8 @@ class SummaryDetailPage extends ConsumerWidget {
             }),
           ],
         ),
+        SummaryJobsPanel(include: (job) => job.summaryId != s.id && job.projectId == s.projectId &&
+            job.recordingIds.length == recIds.length && job.recordingIds.every(recIds.contains)),
         LayoutBuilder(
           builder: (ctx, box) => box.maxWidth > 860
               ? Row(crossAxisAlignment: CrossAxisAlignment.start, children: [

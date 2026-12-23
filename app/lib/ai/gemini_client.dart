@@ -47,6 +47,7 @@ class GeminiClient {
     Map<String, dynamic>? schema,
     double? temperature,
     Duration timeout = const Duration(minutes: 3),
+    Future<void>? abortTrigger,
   }) async {
     final body = {
       if (system != null) 'systemInstruction': {'parts': [{'text': system}]},
@@ -59,13 +60,17 @@ class GeminiClient {
         'responseSchema': ?schema,
       },
     };
-    final r = await _http
-        .post(Uri.parse('$_base/v1beta/models/$model:generateContent'),
-            headers: _headers, body: jsonEncode(body))
-        .timeout(timeout);
+    final r = await _send(
+      'POST',
+      Uri.parse('$_base/v1beta/models/$model:generateContent'),
+      headers: _headers,
+      timeout: timeout,
+      abortTrigger: abortTrigger,
+      body: jsonEncode(body),
+    );
     if (r.statusCode != 200) _fail(r);
     final j = jsonDecode(utf8.decode(r.bodyBytes)) as Map<String, dynamic>;
-    final parts = (((j['candidates'] as List?)?.first as Map?)?['content'] as Map?)?['parts'] as List?;
+    final parts = (((j['candidates'] as List?)?.firstOrNull as Map?)?['content'] as Map?)?['parts'] as List?;
     if (parts == null || parts.isEmpty) {
       throw GeminiException(tr('The model returned nothing ({0})', [j['promptFeedback'] ?? 'empty']));
     }

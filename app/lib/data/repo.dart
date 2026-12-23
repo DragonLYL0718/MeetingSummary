@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:drift/drift.dart';
 import 'package:uuid/uuid.dart';
 
@@ -335,6 +337,53 @@ class Repo {
       (db.select(db.summaries)..where((s) => s.id.equals(id))).watchSingleOrNull();
 
   Future<void> insertSummary(SummariesCompanion c) => db.into(db.summaries).insert(c);
+
+  Future<bool> summarySourcesExist(String? projectId, List<String> recordingIds) async {
+    if (projectId != null && (await project(projectId))?.deleted != false) return false;
+    final recs = await recordingsByIds(recordingIds);
+    return recs.isNotEmpty && recs.length == recordingIds.length && !recs.any((r) => r.deleted);
+  }
+
+  /// Publish the summary and its to-dos together, unless a source was deleted
+  /// while the model was working.
+  Future<String?> saveGeneratedSummary({
+    required String? projectId,
+    required List<String> recordingIds,
+    required String title,
+    required SummaryContent content,
+    required String model,
+    required String prompt,
+    required List<MemorySuggestion> suggestions,
+  }) => db.transaction(() async {
+    if (!await summarySourcesExist(projectId, recordingIds)) return null;
+    final id = newId();
+    final t = nowMs();
+    await insertSummary(SummariesCompanion.insert(
+      id: id,
+      projectId: Value(projectId),
+      recordingIds: Value(jsonEncode(recordingIds)),
+      title: title,
+      content: Value(jsonEncode(content.toJson())),
+      model: Value(model),
+      prompt: Value(prompt),
+      suggestions: Value(MemorySuggestion.encodeList(projectId == null ? [] : suggestions)),
+      createdAt: t,
+      updatedAt: t,
+    ));
+    for (final a in content.actions) {
+      await insertActionItem(ActionItemsCompanion.insert(
+        id: newId(),
+        projectId: Value(projectId),
+        summaryId: Value(id),
+        body: a.text,
+        owner: Value(a.owner),
+        due: Value(a.due),
+        createdAt: t,
+        updatedAt: t,
+      ));
+    }
+    return id;
+  });
 
   Future<void> updateSummary(String id, SummariesCompanion c) =>
       (db.update(db.summaries)..where((s) => s.id.equals(id)))
