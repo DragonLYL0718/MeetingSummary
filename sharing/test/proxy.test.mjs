@@ -15,6 +15,13 @@ test('build proxies only shares and clears the rewrite if the operator removes t
   const config = () => JSON.parse(readFileSync(join(cwd, 'build/web/vercel.json'), 'utf8'));
   const origin = 'https://share.example.test';
   assert.equal(run(origin).status, 0);
+  const entry = config().headers.find(rule => rule.source === '/share/');
+  const headers = Object.fromEntries(entry.headers.map(h => [h.key, h.value]));
+  assert.match(headers['Cache-Control'], /no-transform/);
+  assert.equal(headers['Referrer-Policy'], 'no-referrer');
+  assert.equal(headers['Content-Security-Policy'], "frame-ancestors 'none'");
+  const reader = readFileSync(new URL('../../app/web/share/index.html', import.meta.url), 'utf8');
+  assert.match(reader, /<script data-cfasync="false" type="module" src="\/share\/reader\.js">/);
   assert.deepEqual(config().rewrites, [{ source: '/api/shares/:id', destination: origin + '/api/shares/:id' }]);
   for (const invalid of ['http://share.example.test', origin + '/track', 'https://user@example.test']) {
     assert.notEqual(run(invalid).status, 0);

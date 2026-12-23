@@ -17,12 +17,15 @@ if (origin) {
 // Prevent a deployment from retaining the previous proxy when the variable is removed.
 writeFileSync('build/web/vercel.json', JSON.stringify({
   rewrites,
-  headers: [{
-    source: '/share/:path*',
+  // Vercel's wildcard covers /share and its files but skips the exact
+  // trailing-slash URL used by the app. Protect that URL explicitly.
+  headers: ['/share/', '/share/:path*'].map(source => ({
+    source,
     headers: [
+      { key: 'Cache-Control', value: 'no-store, no-transform' },
       { key: 'Referrer-Policy', value: 'no-referrer' },
       { key: 'X-Content-Type-Options', value: 'nosniff' },
       { key: 'Content-Security-Policy', value: "frame-ancestors 'none'" },
     ],
-  }],
+  })),
 }, null, 2) + '\n');
