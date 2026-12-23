@@ -153,7 +153,7 @@ class SummaryContent {
   static SummaryContent decode(String raw) =>
       SummaryContent.fromJson(jsonDecode(raw.isEmpty ? '{}' : raw) as Map<String, dynamic>);
 
-  String toMarkdown({Iterable<SummaryAction>? currentActions}) {
+  String toMarkdown({Iterable<SummaryAction>? currentActions, Map<String, String>? labels}) {
     final b = StringBuffer('# $title\n\n');
     if (tldr.isNotEmpty) b.writeln('> $tldr\n');
     void section(String h, Iterable<String> lines) {
@@ -166,11 +166,11 @@ class SummaryContent {
     }
 
     String pt(SummaryPoint p) => p.ref.isEmpty ? p.text : '${p.text} (${p.ref})';
-    section(tr('Key points'), points.map(pt));
-    section(tr('Decisions'), decisions.map(pt));
-    section(tr('To-dos'), (currentActions ?? actions).map((a) =>
+    section(labels?['points'] ?? tr('Key points'), points.map(pt));
+    section(labels?['decisions'] ?? tr('Decisions'), decisions.map(pt));
+    section(labels?['actions'] ?? tr('To-dos'), (currentActions ?? actions).map((a) =>
         [a.text, if (a.owner.isNotEmpty) '@${a.owner}', if (a.due.isNotEmpty) a.due].join(' ')));
-    section(tr('Open questions'), openQuestions);
+    section(labels?['openQuestions'] ?? tr('Open questions'), openQuestions);
     return b.toString();
   }
 }

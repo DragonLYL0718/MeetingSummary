@@ -6,22 +6,33 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../ai/summarizer.dart';
+import '../../ai/gemini_retry.dart';
 import '../../core/format.dart';
+import '../../core/lang.dart';
 import '../../core/models.dart';
 import '../../data/database.dart';
+import '../../data/repo.dart';
 import '../../l10n/l10n.dart';
 import '../../settings/settings.dart';
 import '../../state/services.dart';
 import '../../state/summary_jobs.dart';
+import '../../state/summary_languages.dart';
 import '../common.dart';
+import '../lang_picker.dart';
 import '../retry_notice.dart';
+import '../share_summary.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'recording_detail.dart';
 
 /// Returns the summary id when the user waits here. Dismissal leaves the job running.
-Future<String?> showSummarySheet(BuildContext context, {required String? projectId, required List<String> recordingIds, bool resume = false}) {
-  final body = _SummarySheet(projectId: projectId, recordingIds: recordingIds, resume: resume);
+Future<String?> showSummarySheet(BuildContext context, {
+  required String? projectId, required List<String> recordingIds, bool resume = false, String? replacingId,
+}) {
+  final body = Material(
+    type: MaterialType.transparency,
+    child: _SummarySheet(projectId: projectId, recordingIds: recordingIds, resume: resume, replacingId: replacingId),
+  );
   if (context.isDesktop) {
     return showAppDialog<String>(
       context,
@@ -71,6 +82,7 @@ class SummaryJobsPanel extends ConsumerWidget {
         SummaryJob(error: != null) => tr('Summary failed · Review'),
         SummaryJob(saving: true) => tr('Saving…'),
         SummaryJob(wait: != null) => tr('Summary paused · Retry {0} pending', [job.retries + 1]),
+        SummaryJob(usingFallback: true) => tr('Using fallback model · {0}', [job.model]),
         _ => tr('Generating summary…'),
       };
       final title = job.recordingIds.length == 1
@@ -110,10 +122,11 @@ class SummaryJobsPanel extends ConsumerWidget {
 }
 
 class _SummarySheet extends ConsumerStatefulWidget {
-  const _SummarySheet({required this.projectId, required this.recordingIds, required this.resume});
+  const _SummarySheet({required this.projectId, required this.recordingIds, required this.resume, this.replacingId});
   final String? projectId;
   final List<String> recordingIds;
   final bool resume;
+  final String? replacingId;
 
   @override
   ConsumerState<_SummarySheet> createState() => _SummarySheetState();
@@ -125,6 +138,9 @@ class _SummarySheetState extends ConsumerState<_SummarySheet> {
   late final jobKey = summaryJobKey(widget.projectId, widget.recordingIds);
   bool get busy => ref.read(summaryJobsProvider)[jobKey]?.running == true;
   List<Recording> recs = [];
+  // null requires a choice when there are matches. Empty means an explicit
+  // independent copy. A disappearing selection must never update another row.
+  late String? replacingId = widget.replacingId;
 
   @override
   void initState() {
@@ -135,6 +151,7 @@ class _SummarySheetState extends ConsumerState<_SummarySheet> {
       // The job finished between tapping its card and building this route.
       WidgetsBinding.instance.addPostFrameCallback((_) => _finish(job!.summaryId!));
     } else if (job != null && job.summaryId == null) {
+      replacingId = job.replacing?.id ?? '';
       template = job.templateId;
       extra.text = job.extra;
     } else if (widget.projectId != null) {
@@ -157,7 +174,7 @@ class _SummarySheetState extends ConsumerState<_SummarySheet> {
     ref.read(summaryJobsProvider.notifier).dismiss(jobKey);
   }
 
-  void _generate() {
+  void _generate(Summary? replacing) {
     if (busy) return;
     FocusScope.of(context).unfocus();
     ref.read(summaryJobsProvider.notifier).start(
@@ -166,6 +183,7 @@ class _SummarySheetState extends ConsumerState<_SummarySheet> {
       firstTitle: recs.first.title,
       templateId: template,
       extra: extra.text,
+      replacing: replacing,
     );
   }
 
@@ -189,20 +207,57 @@ class _SummarySheetState extends ConsumerState<_SummarySheet> {
       if (next?.summaryId case final id?) _finish(id);
     });
     final busy = job?.running == true;
-    final model = busy ? job!.model : settings.summaryModel;
+    final summaries = ref.watch(allSummariesProvider).value;
+    final matches = (summaries ?? const <Summary>[])
+        .where((s) => matchesSummary(s, widget.projectId, widget.recordingIds)).toList();
+    final target = matches.where((s) => s.id == replacingId).firstOrNull;
+    final needsChoice = target == null && replacingId != '' && (matches.isNotEmpty || replacingId != null);
+    final model = busy && job!.usingFallback
+        ? tr('Using fallback model · {0}', [job.model])
+        : busy ? job!.model : settings.summaryModel;
     final total = recs.fold<int>(0, (a, r) => a + r.durationMs);
     return Padding(
       padding: const EdgeInsets.all(24),
       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        const Kicker('NEW SUMMARY'),
+        Kicker(matches.isEmpty ? 'NEW SUMMARY' : 'SUMMARY'),
         const SizedBox(height: 8),
-        Text(tr('Summarize'), style: TStyle.title(context)),
+        Text(matches.isEmpty ? tr('Summarize') : tr('Summarize again'), style: TStyle.title(context)),
         const SizedBox(height: 4),
         Text(tr('{0} recordings · {1} total · {2}', [recs.length, duration(total), model]), style: TStyle.caption(context)),
         const SizedBox(height: 16),
         Flexible(
           child: ListView(shrinkWrap: true, children: [
             if (job?.error case final error?) ...[Note(error, tone: Tone.red), const SizedBox(height: 10)],
+            if (matches.isNotEmpty || needsChoice) ...[
+              Text(tr('Choose a summary to update or save a new one.'), style: TStyle.bodyStrong(context)),
+              const SizedBox(height: 8),
+              RadioGroup<String>(
+                groupValue: replacingId,
+                onChanged: (id) => setState(() => replacingId = id),
+                child: Column(children: [
+                  for (final s in matches)
+                    RadioListTile<String>(
+                      enabled: !busy, value: s.id, dense: true, contentPadding: EdgeInsets.zero,
+                      title: Text(s.title, style: TStyle.bodyStrong(context)),
+                      subtitle: Text('${dayDate(fromMs(s.createdAt))} · ${hm(fromMs(s.createdAt))} · ${s.model}'),
+                      secondary: IconButton(
+                        tooltip: tr('View summary'),
+                        icon: const Icon(Icons.open_in_new, size: 18),
+                        onPressed: busy ? null : () => Navigator.pop(context, s.id),
+                      ),
+                    ),
+                  RadioListTile<String>(
+                    enabled: !busy, value: '', dense: true, contentPadding: EdgeInsets.zero,
+                    title: Text(tr('Save as a new summary')),
+                  ),
+                ]),
+              ),
+              if (target != null) ...[
+                Note(tr('This replaces the selected summary. Existing to-dos stay and new suggestions need your approval.')),
+                SummaryShareNotice(summaryId: target.id),
+              ],
+              const SizedBox(height: 14),
+            ],
             for (var i = 0; i < recs.length; i++) ...[
               if (i > 0)
                 Padding(
@@ -281,12 +336,12 @@ class _SummarySheetState extends ConsumerState<_SummarySheet> {
             Btn(tr('Run in background'), kind: BtnKind.primary, onPressed: () => Navigator.pop(context)),
           ]),
         ] else
-          Row(children: [
-            Expanded(child: Align(alignment: Alignment.centerLeft, child: Btn(tr('View prompt'), kind: BtnKind.ghost, onPressed: _preview))),
+          Wrap(alignment: WrapAlignment.end, spacing: 4, runSpacing: 6, children: [
+            Btn(tr('View prompt'), kind: BtnKind.ghost, onPressed: _preview),
             Btn(tr('Cancel'), kind: BtnKind.ghost, onPressed: () => Navigator.pop(context)),
-            const SizedBox(width: 8),
-            Btn(tr('Generate'), icon: Icons.auto_awesome, kind: BtnKind.primary,
-                onPressed: settings.hasGemini && recs.isNotEmpty ? _generate : null),
+            Btn(target == null ? tr('Generate') : tr('Update summary'), icon: Icons.auto_awesome, kind: BtnKind.primary,
+                onPressed: settings.hasGemini && recs.isNotEmpty && summaries != null && !needsChoice
+                    ? () => _generate(target) : null),
           ]),
       ]),
     );
@@ -309,16 +364,100 @@ Future<void> showPromptDialog(BuildContext context, String prompt) => showAppDia
   ),
 );
 
-class SummaryDetailPage extends ConsumerWidget {
+class SummaryDetailPage extends ConsumerStatefulWidget {
   const SummaryDetailPage({super.key, required this.summaryId});
   final String summaryId;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<SummaryDetailPage> createState() => _SummaryDetailPageState();
+}
+
+class _SummaryDetailPageState extends ConsumerState<SummaryDetailPage> {
+  Lang? _selected;
+  Lang? _loading;
+  Lang? _failed;
+  String? _error;
+  String get summaryId => widget.summaryId;
+
+  Future<void> _select(Lang? language) async {
+    if (_loading != null) return;
+    setState(() {
+      _failed = null;
+      _error = null;
+      _loading = language;
+      if (language == null) _selected = null;
+    });
+    if (language == null) return;
+    try {
+      await ref.read(summaryLanguagesProvider).load(summaryId, language);
+      if (mounted) setState(() => _selected = language);
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _failed = language;
+          _error = switch (e) {
+            StateError() => e.message,
+            GeminiRateLimit() => e.message,
+            _ => tr('Could not translate this summary. Your saved versions are unchanged.'),
+          };
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _loading = null);
+    }
+  }
+
+  Future<void> _add(String encoded) async {
+    final lang = encoded == otherLang
+        ? (await askLanguages(context, ref, speech: false))?.firstOrNull
+        : Lang.decode(encoded);
+    if (!mounted || lang == null) return;
+    await _select(lang == Lang.decode(ref.read(summaryProvider(summaryId)).value?.language) ? null : lang);
+  }
+
+  Future<void> _delete(Summary s) async {
+    final confirmed = await showAppDialog<bool>(context, (ctx) => AlertDialog(
+      scrollable: true,
+      title: Text(tr('Delete this summary?'), style: TStyle.title(ctx)),
+      content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(tr('The recordings are not affected.')),
+        SummaryShareNotice(summaryId: s.id, deleting: true),
+      ]),
+      actions: [
+        Btn(tr('Cancel'), kind: BtnKind.ghost, onPressed: () => Navigator.pop(ctx, false)),
+        Btn(tr('Delete'), kind: BtnKind.danger, onPressed: () => Navigator.pop(ctx, true)),
+      ],
+    ));
+    if (!mounted || confirmed != true) return;
+    await ref.read(repoProvider).updateSummary(s.id, const SummariesCompanion(deleted: Value(true)));
+    if (mounted) Navigator.of(context).maybePop();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final s = ref.watch(summaryProvider(summaryId)).value;
-    if (s == null) return const PageFrame(child: SizedBox());
-    final content = SummaryContent.decode(s.content);
-    final todos = ref.watch(summaryTodosProvider(summaryId)).value;
+    if (s == null || s.deleted) return const PageFrame(child: SizedBox());
+    final tasks = ref.watch(summaryTodosProvider(summaryId)).value;
+    final original = SummaryVersion.original(s, tasks ?? const []);
+    final translations = ref.watch(summaryTranslationsProvider(summaryId)).value ?? const <SummaryTranslation>[];
+    final copies = {
+      for (final row in translations)
+        if (Lang.decode(row.language) case final lang?)
+          if (lang != original.language) lang: row,
+    };
+    final row = copies[_selected];
+    final saved = row == null || tasks == null ? null : SummaryVersion.saved(s, tasks, row);
+    final version = saved ?? original;
+    final content = version.content;
+    final todos = version.todos;
+    final pending = pendingSummaryActions(s);
+    final sourceHash = SummaryVersion.sourceHash(s);
+    if (row != null && tasks != null && saved == null && _loading == null && _failed == null) {
+      // The displayed language may have become stale through a remote edit.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _selected != null && _failed == null) _select(_selected);
+      });
+    }
     final project = s.projectId == null ? null : ref.watch(projectProvider(s.projectId!)).value;
     final recIds = (jsonDecode(s.recordingIds) as List).cast<String>();
     final c = context.c;
@@ -359,22 +498,22 @@ class SummaryDetailPage extends ConsumerWidget {
               border: Border(left: BorderSide(color: c.accent, width: 3)),
             ),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(tr('In one sentence'), style: TStyle.caption(context).copyWith(color: c.brand)),
+              Text(version.labels['tldr']!, style: TStyle.caption(context).copyWith(color: c.brand)),
               const SizedBox(height: 4),
               Text(content.tldr, style: TStyle.bodyStrong(context)),
             ]),
           ),
-        points(tr('Key points'), content.points),
-        points(tr('Decisions'), content.decisions),
-        if (todos != null && todos.isNotEmpty) ...[
+        points(version.labels['points']!, content.points),
+        points(version.labels['decisions']!, content.decisions),
+        if (todos.isNotEmpty) ...[
           const SizedBox(height: 18),
-          Text(tr('To-dos'), style: TStyle.heading(context)),
+          Text(version.labels['actions']!, style: TStyle.heading(context)),
           const SizedBox(height: 4),
           for (final t in todos) TodoTile(t, showProject: false),
         ],
         if (content.openQuestions.isNotEmpty) ...[
           const SizedBox(height: 18),
-          Text(tr('Open questions'), style: TStyle.heading(context)),
+          Text(version.labels['openQuestions']!, style: TStyle.heading(context)),
           const SizedBox(height: 8),
           for (final q in content.openQuestions)
             Padding(
@@ -389,6 +528,10 @@ class SummaryDetailPage extends ConsumerWidget {
     );
 
     final side = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      if (pending.isNotEmpty) ...[
+        _SuggestedActions(summary: s, actions: pending),
+        const SizedBox(height: 16),
+      ],
       if (project != null) _MemorySuggestions(summary: s),
       const SizedBox(height: 16),
       AppCard(
@@ -423,27 +566,58 @@ class SummaryDetailPage extends ConsumerWidget {
         PageHeader(
           back: true,
           kicker: 'SUMMARY · ${s.model}',
-          title: s.title,
+          title: content.title,
           subtitle: tr('{0} {1} · {2} recordings{3}', [dayDate(fromMs(s.createdAt)), hm(fromMs(s.createdAt)), recIds.length, project == null ? '' : ' · ${project.name}']),
           actions: [
             Btn(tr('Regenerate'), icon: Icons.refresh, onPressed: () async {
-              final id = await showSummarySheet(context, projectId: s.projectId, recordingIds: recIds);
-              if (id != null && context.mounted) {
+              final id = await showSummarySheet(context, projectId: s.projectId, recordingIds: recIds, replacingId: s.id);
+              if (id != null && id != s.id && context.mounted) {
                 await Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => SummaryDetailPage(summaryId: id)));
               }
             }),
-            Btn(tr('Copy Markdown'), icon: Icons.copy_rounded, onPressed: todos == null ? null : () async {
-              final actions = todos.map((t) => SummaryAction(t.body, owner: t.owner, due: t.due));
-              await Clipboard.setData(ClipboardData(text: content.toMarkdown(currentActions: actions)));
+            Btn(tr('Copy Markdown'), icon: Icons.copy_rounded, onPressed: tasks == null || _loading != null ? null : () async {
+              await Clipboard.setData(ClipboardData(text: version.toMarkdown()));
               if (context.mounted) toast(context, tr('Markdown copied'));
             }),
-            Btn(tr('Delete'), icon: Icons.delete_outline, kind: BtnKind.ghost, onPressed: () async {
-              if (!await confirm(context, tr('Delete this summary?'), tr('The recordings are not affected.'))) return;
-              await ref.read(repoProvider).updateSummary(s.id, const SummariesCompanion(deleted: Value(true)));
-              if (context.mounted) Navigator.of(context).maybePop();
-            }),
+            Btn(tr('Delete'), icon: Icons.delete_outline, kind: BtnKind.ghost, onPressed: () => _delete(s)),
           ],
         ),
+        Wrap(spacing: 8, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+          if (_loading case final loading?)
+            Btn(tr('Translating into {0}…', [loading.name]), busy: true)
+          else ...[
+            PickerChip(
+              icon: Icons.language, label: version.language?.name ?? tr('Original'),
+              items: [
+                ('', original.language == null ? tr('Original') : tr('{0} · Original', [original.language!.name])),
+                for (final e in copies.entries)
+                  (e.key.encode(), e.value.sourceHash == sourceHash ? e.key.name : tr('{0} · Needs updating', [e.key.name])),
+              ],
+              onSelected: (value) => _select(Lang.decode(value)),
+            ),
+            PickerChip(
+              icon: Icons.add, label: tr('Add language'),
+              items: [
+                for (final lang in commonLangs)
+                  if (lang != original.language && !copies.containsKey(lang)) (lang.encode(), lang.name),
+                (otherLang, tr('Other language…')),
+              ],
+              onSelected: _add,
+            ),
+          ],
+          Btn(tr('Share link'), icon: Icons.link, kind: BtnKind.primary, onPressed: tasks == null || _loading != null
+              ? null : () => showSummarySharing(context, s.id, language: saved?.language)),
+        ]),
+        const SizedBox(height: 6),
+        Text(tr('Adding or refreshing a language sends the summary and its to-dos to Gemini and uses your API quota.'),
+            style: TStyle.caption(context)),
+        SummaryPublicationStatus(id: s.id),
+        if (_failed case final failed?) ...[
+          const SizedBox(height: 8),
+          Note(_error!, tone: Tone.red),
+          Align(alignment: Alignment.centerLeft, child: Btn(tr('Retry'), dense: true, onPressed: () => _select(failed))),
+        ],
+        const SizedBox(height: 16),
         SummaryJobsPanel(include: (job) => job.summaryId != s.id && job.projectId == s.projectId &&
             job.recordingIds.length == recIds.length && job.recordingIds.every(recIds.contains)),
         LayoutBuilder(
@@ -457,6 +631,34 @@ class SummaryDetailPage extends ConsumerWidget {
         ),
       ]),
     );
+  }
+}
+
+class _SuggestedActions extends ConsumerWidget {
+  const _SuggestedActions({required this.summary, required this.actions});
+  final Summary summary;
+  final List<SummaryAction> actions;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    Future<void> review(SummaryAction action, bool accept) async {
+      final saved = await ref.read(repoProvider).reviewSummaryAction(summary, action, accept: accept);
+      if (!saved && context.mounted) toast(context, tr('This suggestion is no longer pending.'));
+    }
+
+    return AppCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text(tr('Suggested to-dos'), style: TStyle.heading(context)),
+      Text(tr('Only accepted suggestions are added to your list and shared.'), style: TStyle.caption(context)),
+      for (final a in actions) ...[
+        const SizedBox(height: 12),
+        Text([a.text, a.owner, a.due].where((s) => s.isNotEmpty).join(' · '), style: TStyle.body(context)),
+        const SizedBox(height: 6),
+        Wrap(spacing: 6, runSpacing: 6, children: [
+          Btn(tr('Add'), icon: Icons.add, dense: true, onPressed: () => review(a, true)),
+          Btn(tr('Dismiss'), kind: BtnKind.ghost, dense: true, onPressed: () => review(a, false)),
+        ]),
+      ],
+    ]));
   }
 }
 

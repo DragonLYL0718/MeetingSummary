@@ -231,7 +231,7 @@ class _SpeakerDialogState extends ConsumerState<SpeakerDialog> {
           ),
         ),
         actions: [
-          if (widget.initial != null || widget.legacyName != null)
+          if (!segments[widget.index].rejected)
             Btn(tr('Mark unknown'), kind: BtnKind.ghost, onPressed: busy ? null : () => _save(clear: true)),
           Btn(tr('Cancel'), kind: BtnKind.ghost, onPressed: busy ? null : () => Navigator.pop(context)),
           Btn(tr('Save'), kind: BtnKind.primary, busy: busy, onPressed: _save),

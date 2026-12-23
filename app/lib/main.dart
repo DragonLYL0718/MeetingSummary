@@ -9,6 +9,7 @@ import 'data/libraries.dart';
 import 'l10n/l10n.dart';
 import 'settings/settings.dart';
 import 'state/services.dart';
+import 'state/summary_sharing.dart';
 import 'state/sync.dart';
 import 'state/ui_language.dart';
 import 'sync/firebase_auth.dart';
@@ -241,6 +242,7 @@ class _MeetingSummaryAppState extends ConsumerState<MeetingSummaryApp> {
     final mode = ref.watch(settingsProvider.select((s) => s.themeMode));
     // Keep the sync controller alive for the whole session.
     ref.watch(syncProvider.select((s) => s.signedIn));
+    ref.watch(sharingProvider);
     // Strings come from a global table, so a language change has to rebuild every widget.
     ref.listen(uiLangProvider.select((s) => (s.lang.code, s.busy)), (_, _) {
       void rebuild(Element e) {

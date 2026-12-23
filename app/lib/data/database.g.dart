@@ -3056,6 +3056,30 @@ class $SummariesTable extends Summaries
     requiredDuringInsert: false,
     defaultValue: const Constant('[]'),
   );
+  static const VerificationMeta _languageMeta = const VerificationMeta(
+    'language',
+  );
+  @override
+  late final GeneratedColumn<String> language = GeneratedColumn<String>(
+    'language',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _pendingActionsMeta = const VerificationMeta(
+    'pendingActions',
+  );
+  @override
+  late final GeneratedColumn<String> pendingActions = GeneratedColumn<String>(
+    'pending_actions',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('[]'),
+  );
   static const VerificationMeta _createdAtMeta = const VerificationMeta(
     'createdAt',
   );
@@ -3116,6 +3140,8 @@ class $SummariesTable extends Summaries
     model,
     prompt,
     suggestions,
+    language,
+    pendingActions,
     createdAt,
     updatedAt,
     deleted,
@@ -3188,6 +3214,21 @@ class $SummariesTable extends Summaries
         ),
       );
     }
+    if (data.containsKey('language')) {
+      context.handle(
+        _languageMeta,
+        language.isAcceptableOrUnknown(data['language']!, _languageMeta),
+      );
+    }
+    if (data.containsKey('pending_actions')) {
+      context.handle(
+        _pendingActionsMeta,
+        pendingActions.isAcceptableOrUnknown(
+          data['pending_actions']!,
+          _pendingActionsMeta,
+        ),
+      );
+    }
     if (data.containsKey('created_at')) {
       context.handle(
         _createdAtMeta,
@@ -3257,6 +3298,14 @@ class $SummariesTable extends Summaries
         DriftSqlType.string,
         data['${effectivePrefix}suggestions'],
       )!,
+      language: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}language'],
+      )!,
+      pendingActions: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}pending_actions'],
+      )!,
       createdAt: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
         data['${effectivePrefix}created_at'],
@@ -3291,6 +3340,8 @@ class Summary extends DataClass implements Insertable<Summary> {
   final String model;
   final String prompt;
   final String suggestions;
+  final String language;
+  final String pendingActions;
   final int createdAt;
   final int updatedAt;
   final bool deleted;
@@ -3304,6 +3355,8 @@ class Summary extends DataClass implements Insertable<Summary> {
     required this.model,
     required this.prompt,
     required this.suggestions,
+    required this.language,
+    required this.pendingActions,
     required this.createdAt,
     required this.updatedAt,
     required this.deleted,
@@ -3322,6 +3375,8 @@ class Summary extends DataClass implements Insertable<Summary> {
     map['model'] = Variable<String>(model);
     map['prompt'] = Variable<String>(prompt);
     map['suggestions'] = Variable<String>(suggestions);
+    map['language'] = Variable<String>(language);
+    map['pending_actions'] = Variable<String>(pendingActions);
     map['created_at'] = Variable<int>(createdAt);
     map['updated_at'] = Variable<int>(updatedAt);
     map['deleted'] = Variable<bool>(deleted);
@@ -3341,6 +3396,8 @@ class Summary extends DataClass implements Insertable<Summary> {
       model: Value(model),
       prompt: Value(prompt),
       suggestions: Value(suggestions),
+      language: Value(language),
+      pendingActions: Value(pendingActions),
       createdAt: Value(createdAt),
       updatedAt: Value(updatedAt),
       deleted: Value(deleted),
@@ -3362,6 +3419,8 @@ class Summary extends DataClass implements Insertable<Summary> {
       model: serializer.fromJson<String>(json['model']),
       prompt: serializer.fromJson<String>(json['prompt']),
       suggestions: serializer.fromJson<String>(json['suggestions']),
+      language: serializer.fromJson<String>(json['language']),
+      pendingActions: serializer.fromJson<String>(json['pendingActions']),
       createdAt: serializer.fromJson<int>(json['createdAt']),
       updatedAt: serializer.fromJson<int>(json['updatedAt']),
       deleted: serializer.fromJson<bool>(json['deleted']),
@@ -3380,6 +3439,8 @@ class Summary extends DataClass implements Insertable<Summary> {
       'model': serializer.toJson<String>(model),
       'prompt': serializer.toJson<String>(prompt),
       'suggestions': serializer.toJson<String>(suggestions),
+      'language': serializer.toJson<String>(language),
+      'pendingActions': serializer.toJson<String>(pendingActions),
       'createdAt': serializer.toJson<int>(createdAt),
       'updatedAt': serializer.toJson<int>(updatedAt),
       'deleted': serializer.toJson<bool>(deleted),
@@ -3396,6 +3457,8 @@ class Summary extends DataClass implements Insertable<Summary> {
     String? model,
     String? prompt,
     String? suggestions,
+    String? language,
+    String? pendingActions,
     int? createdAt,
     int? updatedAt,
     bool? deleted,
@@ -3409,6 +3472,8 @@ class Summary extends DataClass implements Insertable<Summary> {
     model: model ?? this.model,
     prompt: prompt ?? this.prompt,
     suggestions: suggestions ?? this.suggestions,
+    language: language ?? this.language,
+    pendingActions: pendingActions ?? this.pendingActions,
     createdAt: createdAt ?? this.createdAt,
     updatedAt: updatedAt ?? this.updatedAt,
     deleted: deleted ?? this.deleted,
@@ -3428,6 +3493,10 @@ class Summary extends DataClass implements Insertable<Summary> {
       suggestions: data.suggestions.present
           ? data.suggestions.value
           : this.suggestions,
+      language: data.language.present ? data.language.value : this.language,
+      pendingActions: data.pendingActions.present
+          ? data.pendingActions.value
+          : this.pendingActions,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
       updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
       deleted: data.deleted.present ? data.deleted.value : this.deleted,
@@ -3446,6 +3515,8 @@ class Summary extends DataClass implements Insertable<Summary> {
           ..write('model: $model, ')
           ..write('prompt: $prompt, ')
           ..write('suggestions: $suggestions, ')
+          ..write('language: $language, ')
+          ..write('pendingActions: $pendingActions, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('deleted: $deleted, ')
@@ -3464,6 +3535,8 @@ class Summary extends DataClass implements Insertable<Summary> {
     model,
     prompt,
     suggestions,
+    language,
+    pendingActions,
     createdAt,
     updatedAt,
     deleted,
@@ -3481,6 +3554,8 @@ class Summary extends DataClass implements Insertable<Summary> {
           other.model == this.model &&
           other.prompt == this.prompt &&
           other.suggestions == this.suggestions &&
+          other.language == this.language &&
+          other.pendingActions == this.pendingActions &&
           other.createdAt == this.createdAt &&
           other.updatedAt == this.updatedAt &&
           other.deleted == this.deleted &&
@@ -3496,6 +3571,8 @@ class SummariesCompanion extends UpdateCompanion<Summary> {
   final Value<String> model;
   final Value<String> prompt;
   final Value<String> suggestions;
+  final Value<String> language;
+  final Value<String> pendingActions;
   final Value<int> createdAt;
   final Value<int> updatedAt;
   final Value<bool> deleted;
@@ -3510,6 +3587,8 @@ class SummariesCompanion extends UpdateCompanion<Summary> {
     this.model = const Value.absent(),
     this.prompt = const Value.absent(),
     this.suggestions = const Value.absent(),
+    this.language = const Value.absent(),
+    this.pendingActions = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.updatedAt = const Value.absent(),
     this.deleted = const Value.absent(),
@@ -3525,6 +3604,8 @@ class SummariesCompanion extends UpdateCompanion<Summary> {
     this.model = const Value.absent(),
     this.prompt = const Value.absent(),
     this.suggestions = const Value.absent(),
+    this.language = const Value.absent(),
+    this.pendingActions = const Value.absent(),
     required int createdAt,
     required int updatedAt,
     this.deleted = const Value.absent(),
@@ -3543,6 +3624,8 @@ class SummariesCompanion extends UpdateCompanion<Summary> {
     Expression<String>? model,
     Expression<String>? prompt,
     Expression<String>? suggestions,
+    Expression<String>? language,
+    Expression<String>? pendingActions,
     Expression<int>? createdAt,
     Expression<int>? updatedAt,
     Expression<bool>? deleted,
@@ -3558,6 +3641,8 @@ class SummariesCompanion extends UpdateCompanion<Summary> {
       if (model != null) 'model': model,
       if (prompt != null) 'prompt': prompt,
       if (suggestions != null) 'suggestions': suggestions,
+      if (language != null) 'language': language,
+      if (pendingActions != null) 'pending_actions': pendingActions,
       if (createdAt != null) 'created_at': createdAt,
       if (updatedAt != null) 'updated_at': updatedAt,
       if (deleted != null) 'deleted': deleted,
@@ -3575,6 +3660,8 @@ class SummariesCompanion extends UpdateCompanion<Summary> {
     Value<String>? model,
     Value<String>? prompt,
     Value<String>? suggestions,
+    Value<String>? language,
+    Value<String>? pendingActions,
     Value<int>? createdAt,
     Value<int>? updatedAt,
     Value<bool>? deleted,
@@ -3590,6 +3677,8 @@ class SummariesCompanion extends UpdateCompanion<Summary> {
       model: model ?? this.model,
       prompt: prompt ?? this.prompt,
       suggestions: suggestions ?? this.suggestions,
+      language: language ?? this.language,
+      pendingActions: pendingActions ?? this.pendingActions,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
       deleted: deleted ?? this.deleted,
@@ -3625,6 +3714,12 @@ class SummariesCompanion extends UpdateCompanion<Summary> {
     if (suggestions.present) {
       map['suggestions'] = Variable<String>(suggestions.value);
     }
+    if (language.present) {
+      map['language'] = Variable<String>(language.value);
+    }
+    if (pendingActions.present) {
+      map['pending_actions'] = Variable<String>(pendingActions.value);
+    }
     if (createdAt.present) {
       map['created_at'] = Variable<int>(createdAt.value);
     }
@@ -3654,7 +3749,1232 @@ class SummariesCompanion extends UpdateCompanion<Summary> {
           ..write('model: $model, ')
           ..write('prompt: $prompt, ')
           ..write('suggestions: $suggestions, ')
+          ..write('language: $language, ')
+          ..write('pendingActions: $pendingActions, ')
           ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('deleted: $deleted, ')
+          ..write('dirty: $dirty, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $SummaryTranslationsTable extends SummaryTranslations
+    with TableInfo<$SummaryTranslationsTable, SummaryTranslation> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $SummaryTranslationsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _summaryIdMeta = const VerificationMeta(
+    'summaryId',
+  );
+  @override
+  late final GeneratedColumn<String> summaryId = GeneratedColumn<String>(
+    'summary_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _languageMeta = const VerificationMeta(
+    'language',
+  );
+  @override
+  late final GeneratedColumn<String> language = GeneratedColumn<String>(
+    'language',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _sourceHashMeta = const VerificationMeta(
+    'sourceHash',
+  );
+  @override
+  late final GeneratedColumn<String> sourceHash = GeneratedColumn<String>(
+    'source_hash',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _contentMeta = const VerificationMeta(
+    'content',
+  );
+  @override
+  late final GeneratedColumn<String> content = GeneratedColumn<String>(
+    'content',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<int> createdAt = GeneratedColumn<int>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<int> updatedAt = GeneratedColumn<int>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _deletedMeta = const VerificationMeta(
+    'deleted',
+  );
+  @override
+  late final GeneratedColumn<bool> deleted = GeneratedColumn<bool>(
+    'deleted',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("deleted" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _dirtyMeta = const VerificationMeta('dirty');
+  @override
+  late final GeneratedColumn<bool> dirty = GeneratedColumn<bool>(
+    'dirty',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("dirty" IN (0, 1))',
+    ),
+    defaultValue: const Constant(true),
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    summaryId,
+    language,
+    sourceHash,
+    content,
+    createdAt,
+    updatedAt,
+    deleted,
+    dirty,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'summary_translations';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<SummaryTranslation> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('summary_id')) {
+      context.handle(
+        _summaryIdMeta,
+        summaryId.isAcceptableOrUnknown(data['summary_id']!, _summaryIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_summaryIdMeta);
+    }
+    if (data.containsKey('language')) {
+      context.handle(
+        _languageMeta,
+        language.isAcceptableOrUnknown(data['language']!, _languageMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_languageMeta);
+    }
+    if (data.containsKey('source_hash')) {
+      context.handle(
+        _sourceHashMeta,
+        sourceHash.isAcceptableOrUnknown(data['source_hash']!, _sourceHashMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_sourceHashMeta);
+    }
+    if (data.containsKey('content')) {
+      context.handle(
+        _contentMeta,
+        content.isAcceptableOrUnknown(data['content']!, _contentMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_contentMeta);
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_createdAtMeta);
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_updatedAtMeta);
+    }
+    if (data.containsKey('deleted')) {
+      context.handle(
+        _deletedMeta,
+        deleted.isAcceptableOrUnknown(data['deleted']!, _deletedMeta),
+      );
+    }
+    if (data.containsKey('dirty')) {
+      context.handle(
+        _dirtyMeta,
+        dirty.isAcceptableOrUnknown(data['dirty']!, _dirtyMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  SummaryTranslation map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return SummaryTranslation(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      summaryId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}summary_id'],
+      )!,
+      language: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}language'],
+      )!,
+      sourceHash: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}source_hash'],
+      )!,
+      content: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}content'],
+      )!,
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}created_at'],
+      )!,
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}updated_at'],
+      )!,
+      deleted: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}deleted'],
+      )!,
+      dirty: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}dirty'],
+      )!,
+    );
+  }
+
+  @override
+  $SummaryTranslationsTable createAlias(String alias) {
+    return $SummaryTranslationsTable(attachedDatabase, alias);
+  }
+}
+
+class SummaryTranslation extends DataClass
+    implements Insertable<SummaryTranslation> {
+  final String id;
+  final String summaryId;
+  final String language;
+  final String sourceHash;
+  final String content;
+  final int createdAt;
+  final int updatedAt;
+  final bool deleted;
+  final bool dirty;
+  const SummaryTranslation({
+    required this.id,
+    required this.summaryId,
+    required this.language,
+    required this.sourceHash,
+    required this.content,
+    required this.createdAt,
+    required this.updatedAt,
+    required this.deleted,
+    required this.dirty,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['summary_id'] = Variable<String>(summaryId);
+    map['language'] = Variable<String>(language);
+    map['source_hash'] = Variable<String>(sourceHash);
+    map['content'] = Variable<String>(content);
+    map['created_at'] = Variable<int>(createdAt);
+    map['updated_at'] = Variable<int>(updatedAt);
+    map['deleted'] = Variable<bool>(deleted);
+    map['dirty'] = Variable<bool>(dirty);
+    return map;
+  }
+
+  SummaryTranslationsCompanion toCompanion(bool nullToAbsent) {
+    return SummaryTranslationsCompanion(
+      id: Value(id),
+      summaryId: Value(summaryId),
+      language: Value(language),
+      sourceHash: Value(sourceHash),
+      content: Value(content),
+      createdAt: Value(createdAt),
+      updatedAt: Value(updatedAt),
+      deleted: Value(deleted),
+      dirty: Value(dirty),
+    );
+  }
+
+  factory SummaryTranslation.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return SummaryTranslation(
+      id: serializer.fromJson<String>(json['id']),
+      summaryId: serializer.fromJson<String>(json['summaryId']),
+      language: serializer.fromJson<String>(json['language']),
+      sourceHash: serializer.fromJson<String>(json['sourceHash']),
+      content: serializer.fromJson<String>(json['content']),
+      createdAt: serializer.fromJson<int>(json['createdAt']),
+      updatedAt: serializer.fromJson<int>(json['updatedAt']),
+      deleted: serializer.fromJson<bool>(json['deleted']),
+      dirty: serializer.fromJson<bool>(json['dirty']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'summaryId': serializer.toJson<String>(summaryId),
+      'language': serializer.toJson<String>(language),
+      'sourceHash': serializer.toJson<String>(sourceHash),
+      'content': serializer.toJson<String>(content),
+      'createdAt': serializer.toJson<int>(createdAt),
+      'updatedAt': serializer.toJson<int>(updatedAt),
+      'deleted': serializer.toJson<bool>(deleted),
+      'dirty': serializer.toJson<bool>(dirty),
+    };
+  }
+
+  SummaryTranslation copyWith({
+    String? id,
+    String? summaryId,
+    String? language,
+    String? sourceHash,
+    String? content,
+    int? createdAt,
+    int? updatedAt,
+    bool? deleted,
+    bool? dirty,
+  }) => SummaryTranslation(
+    id: id ?? this.id,
+    summaryId: summaryId ?? this.summaryId,
+    language: language ?? this.language,
+    sourceHash: sourceHash ?? this.sourceHash,
+    content: content ?? this.content,
+    createdAt: createdAt ?? this.createdAt,
+    updatedAt: updatedAt ?? this.updatedAt,
+    deleted: deleted ?? this.deleted,
+    dirty: dirty ?? this.dirty,
+  );
+  SummaryTranslation copyWithCompanion(SummaryTranslationsCompanion data) {
+    return SummaryTranslation(
+      id: data.id.present ? data.id.value : this.id,
+      summaryId: data.summaryId.present ? data.summaryId.value : this.summaryId,
+      language: data.language.present ? data.language.value : this.language,
+      sourceHash: data.sourceHash.present
+          ? data.sourceHash.value
+          : this.sourceHash,
+      content: data.content.present ? data.content.value : this.content,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+      deleted: data.deleted.present ? data.deleted.value : this.deleted,
+      dirty: data.dirty.present ? data.dirty.value : this.dirty,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SummaryTranslation(')
+          ..write('id: $id, ')
+          ..write('summaryId: $summaryId, ')
+          ..write('language: $language, ')
+          ..write('sourceHash: $sourceHash, ')
+          ..write('content: $content, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('deleted: $deleted, ')
+          ..write('dirty: $dirty')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    summaryId,
+    language,
+    sourceHash,
+    content,
+    createdAt,
+    updatedAt,
+    deleted,
+    dirty,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is SummaryTranslation &&
+          other.id == this.id &&
+          other.summaryId == this.summaryId &&
+          other.language == this.language &&
+          other.sourceHash == this.sourceHash &&
+          other.content == this.content &&
+          other.createdAt == this.createdAt &&
+          other.updatedAt == this.updatedAt &&
+          other.deleted == this.deleted &&
+          other.dirty == this.dirty);
+}
+
+class SummaryTranslationsCompanion extends UpdateCompanion<SummaryTranslation> {
+  final Value<String> id;
+  final Value<String> summaryId;
+  final Value<String> language;
+  final Value<String> sourceHash;
+  final Value<String> content;
+  final Value<int> createdAt;
+  final Value<int> updatedAt;
+  final Value<bool> deleted;
+  final Value<bool> dirty;
+  final Value<int> rowid;
+  const SummaryTranslationsCompanion({
+    this.id = const Value.absent(),
+    this.summaryId = const Value.absent(),
+    this.language = const Value.absent(),
+    this.sourceHash = const Value.absent(),
+    this.content = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.deleted = const Value.absent(),
+    this.dirty = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  SummaryTranslationsCompanion.insert({
+    required String id,
+    required String summaryId,
+    required String language,
+    required String sourceHash,
+    required String content,
+    required int createdAt,
+    required int updatedAt,
+    this.deleted = const Value.absent(),
+    this.dirty = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       summaryId = Value(summaryId),
+       language = Value(language),
+       sourceHash = Value(sourceHash),
+       content = Value(content),
+       createdAt = Value(createdAt),
+       updatedAt = Value(updatedAt);
+  static Insertable<SummaryTranslation> custom({
+    Expression<String>? id,
+    Expression<String>? summaryId,
+    Expression<String>? language,
+    Expression<String>? sourceHash,
+    Expression<String>? content,
+    Expression<int>? createdAt,
+    Expression<int>? updatedAt,
+    Expression<bool>? deleted,
+    Expression<bool>? dirty,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (summaryId != null) 'summary_id': summaryId,
+      if (language != null) 'language': language,
+      if (sourceHash != null) 'source_hash': sourceHash,
+      if (content != null) 'content': content,
+      if (createdAt != null) 'created_at': createdAt,
+      if (updatedAt != null) 'updated_at': updatedAt,
+      if (deleted != null) 'deleted': deleted,
+      if (dirty != null) 'dirty': dirty,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  SummaryTranslationsCompanion copyWith({
+    Value<String>? id,
+    Value<String>? summaryId,
+    Value<String>? language,
+    Value<String>? sourceHash,
+    Value<String>? content,
+    Value<int>? createdAt,
+    Value<int>? updatedAt,
+    Value<bool>? deleted,
+    Value<bool>? dirty,
+    Value<int>? rowid,
+  }) {
+    return SummaryTranslationsCompanion(
+      id: id ?? this.id,
+      summaryId: summaryId ?? this.summaryId,
+      language: language ?? this.language,
+      sourceHash: sourceHash ?? this.sourceHash,
+      content: content ?? this.content,
+      createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+      deleted: deleted ?? this.deleted,
+      dirty: dirty ?? this.dirty,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (summaryId.present) {
+      map['summary_id'] = Variable<String>(summaryId.value);
+    }
+    if (language.present) {
+      map['language'] = Variable<String>(language.value);
+    }
+    if (sourceHash.present) {
+      map['source_hash'] = Variable<String>(sourceHash.value);
+    }
+    if (content.present) {
+      map['content'] = Variable<String>(content.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<int>(createdAt.value);
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<int>(updatedAt.value);
+    }
+    if (deleted.present) {
+      map['deleted'] = Variable<bool>(deleted.value);
+    }
+    if (dirty.present) {
+      map['dirty'] = Variable<bool>(dirty.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SummaryTranslationsCompanion(')
+          ..write('id: $id, ')
+          ..write('summaryId: $summaryId, ')
+          ..write('language: $language, ')
+          ..write('sourceHash: $sourceHash, ')
+          ..write('content: $content, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('deleted: $deleted, ')
+          ..write('dirty: $dirty, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $SummarySharesTable extends SummaryShares
+    with TableInfo<$SummarySharesTable, SummaryShare> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $SummarySharesTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _summaryIdMeta = const VerificationMeta(
+    'summaryId',
+  );
+  @override
+  late final GeneratedColumn<String> summaryId = GeneratedColumn<String>(
+    'summary_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _languageMeta = const VerificationMeta(
+    'language',
+  );
+  @override
+  late final GeneratedColumn<String> language = GeneratedColumn<String>(
+    'language',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _payloadMeta = const VerificationMeta(
+    'payload',
+  );
+  @override
+  late final GeneratedColumn<String> payload = GeneratedColumn<String>(
+    'payload',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _revisionMeta = const VerificationMeta(
+    'revision',
+  );
+  @override
+  late final GeneratedColumn<int> revision = GeneratedColumn<int>(
+    'revision',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _expiresAtMeta = const VerificationMeta(
+    'expiresAt',
+  );
+  @override
+  late final GeneratedColumn<int> expiresAt = GeneratedColumn<int>(
+    'expires_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _protectedMeta = const VerificationMeta(
+    'protected',
+  );
+  @override
+  late final GeneratedColumn<bool> protected = GeneratedColumn<bool>(
+    'protected',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("protected" IN (0, 1))',
+    ),
+  );
+  static const VerificationMeta _revokingMeta = const VerificationMeta(
+    'revoking',
+  );
+  @override
+  late final GeneratedColumn<bool> revoking = GeneratedColumn<bool>(
+    'revoking',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("revoking" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<int> updatedAt = GeneratedColumn<int>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _deletedMeta = const VerificationMeta(
+    'deleted',
+  );
+  @override
+  late final GeneratedColumn<bool> deleted = GeneratedColumn<bool>(
+    'deleted',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("deleted" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _dirtyMeta = const VerificationMeta('dirty');
+  @override
+  late final GeneratedColumn<bool> dirty = GeneratedColumn<bool>(
+    'dirty',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("dirty" IN (0, 1))',
+    ),
+    defaultValue: const Constant(true),
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    summaryId,
+    language,
+    payload,
+    revision,
+    expiresAt,
+    protected,
+    revoking,
+    updatedAt,
+    deleted,
+    dirty,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'summary_shares';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<SummaryShare> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('summary_id')) {
+      context.handle(
+        _summaryIdMeta,
+        summaryId.isAcceptableOrUnknown(data['summary_id']!, _summaryIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_summaryIdMeta);
+    }
+    if (data.containsKey('language')) {
+      context.handle(
+        _languageMeta,
+        language.isAcceptableOrUnknown(data['language']!, _languageMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_languageMeta);
+    }
+    if (data.containsKey('payload')) {
+      context.handle(
+        _payloadMeta,
+        payload.isAcceptableOrUnknown(data['payload']!, _payloadMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_payloadMeta);
+    }
+    if (data.containsKey('revision')) {
+      context.handle(
+        _revisionMeta,
+        revision.isAcceptableOrUnknown(data['revision']!, _revisionMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_revisionMeta);
+    }
+    if (data.containsKey('expires_at')) {
+      context.handle(
+        _expiresAtMeta,
+        expiresAt.isAcceptableOrUnknown(data['expires_at']!, _expiresAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_expiresAtMeta);
+    }
+    if (data.containsKey('protected')) {
+      context.handle(
+        _protectedMeta,
+        protected.isAcceptableOrUnknown(data['protected']!, _protectedMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_protectedMeta);
+    }
+    if (data.containsKey('revoking')) {
+      context.handle(
+        _revokingMeta,
+        revoking.isAcceptableOrUnknown(data['revoking']!, _revokingMeta),
+      );
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_updatedAtMeta);
+    }
+    if (data.containsKey('deleted')) {
+      context.handle(
+        _deletedMeta,
+        deleted.isAcceptableOrUnknown(data['deleted']!, _deletedMeta),
+      );
+    }
+    if (data.containsKey('dirty')) {
+      context.handle(
+        _dirtyMeta,
+        dirty.isAcceptableOrUnknown(data['dirty']!, _dirtyMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  SummaryShare map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return SummaryShare(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      summaryId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}summary_id'],
+      )!,
+      language: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}language'],
+      )!,
+      payload: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}payload'],
+      )!,
+      revision: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}revision'],
+      )!,
+      expiresAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}expires_at'],
+      )!,
+      protected: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}protected'],
+      )!,
+      revoking: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}revoking'],
+      )!,
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}updated_at'],
+      )!,
+      deleted: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}deleted'],
+      )!,
+      dirty: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}dirty'],
+      )!,
+    );
+  }
+
+  @override
+  $SummarySharesTable createAlias(String alias) {
+    return $SummarySharesTable(attachedDatabase, alias);
+  }
+}
+
+class SummaryShare extends DataClass implements Insertable<SummaryShare> {
+  final String id;
+  final String summaryId;
+  final String language;
+  final String payload;
+  final int revision;
+  final int expiresAt;
+  final bool protected;
+  final bool revoking;
+  final int updatedAt;
+  final bool deleted;
+  final bool dirty;
+  const SummaryShare({
+    required this.id,
+    required this.summaryId,
+    required this.language,
+    required this.payload,
+    required this.revision,
+    required this.expiresAt,
+    required this.protected,
+    required this.revoking,
+    required this.updatedAt,
+    required this.deleted,
+    required this.dirty,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['summary_id'] = Variable<String>(summaryId);
+    map['language'] = Variable<String>(language);
+    map['payload'] = Variable<String>(payload);
+    map['revision'] = Variable<int>(revision);
+    map['expires_at'] = Variable<int>(expiresAt);
+    map['protected'] = Variable<bool>(protected);
+    map['revoking'] = Variable<bool>(revoking);
+    map['updated_at'] = Variable<int>(updatedAt);
+    map['deleted'] = Variable<bool>(deleted);
+    map['dirty'] = Variable<bool>(dirty);
+    return map;
+  }
+
+  SummarySharesCompanion toCompanion(bool nullToAbsent) {
+    return SummarySharesCompanion(
+      id: Value(id),
+      summaryId: Value(summaryId),
+      language: Value(language),
+      payload: Value(payload),
+      revision: Value(revision),
+      expiresAt: Value(expiresAt),
+      protected: Value(protected),
+      revoking: Value(revoking),
+      updatedAt: Value(updatedAt),
+      deleted: Value(deleted),
+      dirty: Value(dirty),
+    );
+  }
+
+  factory SummaryShare.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return SummaryShare(
+      id: serializer.fromJson<String>(json['id']),
+      summaryId: serializer.fromJson<String>(json['summaryId']),
+      language: serializer.fromJson<String>(json['language']),
+      payload: serializer.fromJson<String>(json['payload']),
+      revision: serializer.fromJson<int>(json['revision']),
+      expiresAt: serializer.fromJson<int>(json['expiresAt']),
+      protected: serializer.fromJson<bool>(json['protected']),
+      revoking: serializer.fromJson<bool>(json['revoking']),
+      updatedAt: serializer.fromJson<int>(json['updatedAt']),
+      deleted: serializer.fromJson<bool>(json['deleted']),
+      dirty: serializer.fromJson<bool>(json['dirty']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'summaryId': serializer.toJson<String>(summaryId),
+      'language': serializer.toJson<String>(language),
+      'payload': serializer.toJson<String>(payload),
+      'revision': serializer.toJson<int>(revision),
+      'expiresAt': serializer.toJson<int>(expiresAt),
+      'protected': serializer.toJson<bool>(protected),
+      'revoking': serializer.toJson<bool>(revoking),
+      'updatedAt': serializer.toJson<int>(updatedAt),
+      'deleted': serializer.toJson<bool>(deleted),
+      'dirty': serializer.toJson<bool>(dirty),
+    };
+  }
+
+  SummaryShare copyWith({
+    String? id,
+    String? summaryId,
+    String? language,
+    String? payload,
+    int? revision,
+    int? expiresAt,
+    bool? protected,
+    bool? revoking,
+    int? updatedAt,
+    bool? deleted,
+    bool? dirty,
+  }) => SummaryShare(
+    id: id ?? this.id,
+    summaryId: summaryId ?? this.summaryId,
+    language: language ?? this.language,
+    payload: payload ?? this.payload,
+    revision: revision ?? this.revision,
+    expiresAt: expiresAt ?? this.expiresAt,
+    protected: protected ?? this.protected,
+    revoking: revoking ?? this.revoking,
+    updatedAt: updatedAt ?? this.updatedAt,
+    deleted: deleted ?? this.deleted,
+    dirty: dirty ?? this.dirty,
+  );
+  SummaryShare copyWithCompanion(SummarySharesCompanion data) {
+    return SummaryShare(
+      id: data.id.present ? data.id.value : this.id,
+      summaryId: data.summaryId.present ? data.summaryId.value : this.summaryId,
+      language: data.language.present ? data.language.value : this.language,
+      payload: data.payload.present ? data.payload.value : this.payload,
+      revision: data.revision.present ? data.revision.value : this.revision,
+      expiresAt: data.expiresAt.present ? data.expiresAt.value : this.expiresAt,
+      protected: data.protected.present ? data.protected.value : this.protected,
+      revoking: data.revoking.present ? data.revoking.value : this.revoking,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+      deleted: data.deleted.present ? data.deleted.value : this.deleted,
+      dirty: data.dirty.present ? data.dirty.value : this.dirty,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SummaryShare(')
+          ..write('id: $id, ')
+          ..write('summaryId: $summaryId, ')
+          ..write('language: $language, ')
+          ..write('payload: $payload, ')
+          ..write('revision: $revision, ')
+          ..write('expiresAt: $expiresAt, ')
+          ..write('protected: $protected, ')
+          ..write('revoking: $revoking, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('deleted: $deleted, ')
+          ..write('dirty: $dirty')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    summaryId,
+    language,
+    payload,
+    revision,
+    expiresAt,
+    protected,
+    revoking,
+    updatedAt,
+    deleted,
+    dirty,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is SummaryShare &&
+          other.id == this.id &&
+          other.summaryId == this.summaryId &&
+          other.language == this.language &&
+          other.payload == this.payload &&
+          other.revision == this.revision &&
+          other.expiresAt == this.expiresAt &&
+          other.protected == this.protected &&
+          other.revoking == this.revoking &&
+          other.updatedAt == this.updatedAt &&
+          other.deleted == this.deleted &&
+          other.dirty == this.dirty);
+}
+
+class SummarySharesCompanion extends UpdateCompanion<SummaryShare> {
+  final Value<String> id;
+  final Value<String> summaryId;
+  final Value<String> language;
+  final Value<String> payload;
+  final Value<int> revision;
+  final Value<int> expiresAt;
+  final Value<bool> protected;
+  final Value<bool> revoking;
+  final Value<int> updatedAt;
+  final Value<bool> deleted;
+  final Value<bool> dirty;
+  final Value<int> rowid;
+  const SummarySharesCompanion({
+    this.id = const Value.absent(),
+    this.summaryId = const Value.absent(),
+    this.language = const Value.absent(),
+    this.payload = const Value.absent(),
+    this.revision = const Value.absent(),
+    this.expiresAt = const Value.absent(),
+    this.protected = const Value.absent(),
+    this.revoking = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.deleted = const Value.absent(),
+    this.dirty = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  SummarySharesCompanion.insert({
+    required String id,
+    required String summaryId,
+    required String language,
+    required String payload,
+    required int revision,
+    required int expiresAt,
+    required bool protected,
+    this.revoking = const Value.absent(),
+    required int updatedAt,
+    this.deleted = const Value.absent(),
+    this.dirty = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       summaryId = Value(summaryId),
+       language = Value(language),
+       payload = Value(payload),
+       revision = Value(revision),
+       expiresAt = Value(expiresAt),
+       protected = Value(protected),
+       updatedAt = Value(updatedAt);
+  static Insertable<SummaryShare> custom({
+    Expression<String>? id,
+    Expression<String>? summaryId,
+    Expression<String>? language,
+    Expression<String>? payload,
+    Expression<int>? revision,
+    Expression<int>? expiresAt,
+    Expression<bool>? protected,
+    Expression<bool>? revoking,
+    Expression<int>? updatedAt,
+    Expression<bool>? deleted,
+    Expression<bool>? dirty,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (summaryId != null) 'summary_id': summaryId,
+      if (language != null) 'language': language,
+      if (payload != null) 'payload': payload,
+      if (revision != null) 'revision': revision,
+      if (expiresAt != null) 'expires_at': expiresAt,
+      if (protected != null) 'protected': protected,
+      if (revoking != null) 'revoking': revoking,
+      if (updatedAt != null) 'updated_at': updatedAt,
+      if (deleted != null) 'deleted': deleted,
+      if (dirty != null) 'dirty': dirty,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  SummarySharesCompanion copyWith({
+    Value<String>? id,
+    Value<String>? summaryId,
+    Value<String>? language,
+    Value<String>? payload,
+    Value<int>? revision,
+    Value<int>? expiresAt,
+    Value<bool>? protected,
+    Value<bool>? revoking,
+    Value<int>? updatedAt,
+    Value<bool>? deleted,
+    Value<bool>? dirty,
+    Value<int>? rowid,
+  }) {
+    return SummarySharesCompanion(
+      id: id ?? this.id,
+      summaryId: summaryId ?? this.summaryId,
+      language: language ?? this.language,
+      payload: payload ?? this.payload,
+      revision: revision ?? this.revision,
+      expiresAt: expiresAt ?? this.expiresAt,
+      protected: protected ?? this.protected,
+      revoking: revoking ?? this.revoking,
+      updatedAt: updatedAt ?? this.updatedAt,
+      deleted: deleted ?? this.deleted,
+      dirty: dirty ?? this.dirty,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (summaryId.present) {
+      map['summary_id'] = Variable<String>(summaryId.value);
+    }
+    if (language.present) {
+      map['language'] = Variable<String>(language.value);
+    }
+    if (payload.present) {
+      map['payload'] = Variable<String>(payload.value);
+    }
+    if (revision.present) {
+      map['revision'] = Variable<int>(revision.value);
+    }
+    if (expiresAt.present) {
+      map['expires_at'] = Variable<int>(expiresAt.value);
+    }
+    if (protected.present) {
+      map['protected'] = Variable<bool>(protected.value);
+    }
+    if (revoking.present) {
+      map['revoking'] = Variable<bool>(revoking.value);
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<int>(updatedAt.value);
+    }
+    if (deleted.present) {
+      map['deleted'] = Variable<bool>(deleted.value);
+    }
+    if (dirty.present) {
+      map['dirty'] = Variable<bool>(dirty.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SummarySharesCompanion(')
+          ..write('id: $id, ')
+          ..write('summaryId: $summaryId, ')
+          ..write('language: $language, ')
+          ..write('payload: $payload, ')
+          ..write('revision: $revision, ')
+          ..write('expiresAt: $expiresAt, ')
+          ..write('protected: $protected, ')
+          ..write('revoking: $revoking, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('deleted: $deleted, ')
           ..write('dirty: $dirty, ')
@@ -5875,6 +7195,9 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $RecordingsTable recordings = $RecordingsTable(this);
   late final $TranscriptsTable transcripts = $TranscriptsTable(this);
   late final $SummariesTable summaries = $SummariesTable(this);
+  late final $SummaryTranslationsTable summaryTranslations =
+      $SummaryTranslationsTable(this);
+  late final $SummarySharesTable summaryShares = $SummarySharesTable(this);
   late final $ActionItemsTable actionItems = $ActionItemsTable(this);
   late final $SyncedSettingsTable syncedSettings = $SyncedSettingsTable(this);
   late final $VoiceProfilesTable voiceProfiles = $VoiceProfilesTable(this);
@@ -5893,6 +7216,8 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     recordings,
     transcripts,
     summaries,
+    summaryTranslations,
+    summaryShares,
     actionItems,
     syncedSettings,
     voiceProfiles,
@@ -7351,6 +8676,8 @@ typedef $$SummariesTableCreateCompanionBuilder = SummariesCompanion Function({
   Value<String> model,
   Value<String> prompt,
   Value<String> suggestions,
+  Value<String> language,
+  Value<String> pendingActions,
   required int createdAt,
   required int updatedAt,
   Value<bool> deleted,
@@ -7366,6 +8693,8 @@ typedef $$SummariesTableUpdateCompanionBuilder = SummariesCompanion Function({
   Value<String> model,
   Value<String> prompt,
   Value<String> suggestions,
+  Value<String> language,
+  Value<String> pendingActions,
   Value<int> createdAt,
   Value<int> updatedAt,
   Value<bool> deleted,
@@ -7419,6 +8748,16 @@ class $$SummariesTableFilterComposer
 
   ColumnFilters<String> get suggestions => $composableBuilder(
     column: $table.suggestions,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get language => $composableBuilder(
+    column: $table.language,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get pendingActions => $composableBuilder(
+    column: $table.pendingActions,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -7492,6 +8831,16 @@ class $$SummariesTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get language => $composableBuilder(
+    column: $table.language,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get pendingActions => $composableBuilder(
+    column: $table.pendingActions,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<int> get createdAt => $composableBuilder(
     column: $table.createdAt,
     builder: (column) => ColumnOrderings(column),
@@ -7550,6 +8899,14 @@ class $$SummariesTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<String> get language =>
+      $composableBuilder(column: $table.language, builder: (column) => column);
+
+  GeneratedColumn<String> get pendingActions => $composableBuilder(
+    column: $table.pendingActions,
+    builder: (column) => column,
+  );
+
   GeneratedColumn<int> get createdAt =>
       $composableBuilder(column: $table.createdAt, builder: (column) => column);
 
@@ -7599,6 +8956,8 @@ class $$SummariesTableTableManager
                 Value<String> model = const Value.absent(),
                 Value<String> prompt = const Value.absent(),
                 Value<String> suggestions = const Value.absent(),
+                Value<String> language = const Value.absent(),
+                Value<String> pendingActions = const Value.absent(),
                 Value<int> createdAt = const Value.absent(),
                 Value<int> updatedAt = const Value.absent(),
                 Value<bool> deleted = const Value.absent(),
@@ -7613,6 +8972,8 @@ class $$SummariesTableTableManager
                 model: model,
                 prompt: prompt,
                 suggestions: suggestions,
+                language: language,
+                pendingActions: pendingActions,
                 createdAt: createdAt,
                 updatedAt: updatedAt,
                 deleted: deleted,
@@ -7629,6 +8990,8 @@ class $$SummariesTableTableManager
                 Value<String> model = const Value.absent(),
                 Value<String> prompt = const Value.absent(),
                 Value<String> suggestions = const Value.absent(),
+                Value<String> language = const Value.absent(),
+                Value<String> pendingActions = const Value.absent(),
                 required int createdAt,
                 required int updatedAt,
                 Value<bool> deleted = const Value.absent(),
@@ -7643,6 +9006,8 @@ class $$SummariesTableTableManager
                 model: model,
                 prompt: prompt,
                 suggestions: suggestions,
+                language: language,
+                pendingActions: pendingActions,
                 createdAt: createdAt,
                 updatedAt: updatedAt,
                 deleted: deleted,
@@ -7678,6 +9043,634 @@ typedef $$SummariesTableProcessedTableManager =
       $$SummariesTableUpdateCompanionBuilder,
       (Summary, BaseReferences<_$AppDatabase, $SummariesTable, Summary>),
       Summary,
+      PrefetchHooks Function()
+    >;
+typedef $$SummaryTranslationsTableCreateCompanionBuilder =
+    SummaryTranslationsCompanion Function({
+      required String id,
+      required String summaryId,
+      required String language,
+      required String sourceHash,
+      required String content,
+      required int createdAt,
+      required int updatedAt,
+      Value<bool> deleted,
+      Value<bool> dirty,
+      Value<int> rowid,
+    });
+typedef $$SummaryTranslationsTableUpdateCompanionBuilder =
+    SummaryTranslationsCompanion Function({
+      Value<String> id,
+      Value<String> summaryId,
+      Value<String> language,
+      Value<String> sourceHash,
+      Value<String> content,
+      Value<int> createdAt,
+      Value<int> updatedAt,
+      Value<bool> deleted,
+      Value<bool> dirty,
+      Value<int> rowid,
+    });
+
+class $$SummaryTranslationsTableFilterComposer
+    extends Composer<_$AppDatabase, $SummaryTranslationsTable> {
+  $$SummaryTranslationsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get summaryId => $composableBuilder(
+    column: $table.summaryId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get language => $composableBuilder(
+    column: $table.language,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get sourceHash => $composableBuilder(
+    column: $table.sourceHash,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get content => $composableBuilder(
+    column: $table.content,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get deleted => $composableBuilder(
+    column: $table.deleted,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get dirty => $composableBuilder(
+    column: $table.dirty,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$SummaryTranslationsTableOrderingComposer
+    extends Composer<_$AppDatabase, $SummaryTranslationsTable> {
+  $$SummaryTranslationsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get summaryId => $composableBuilder(
+    column: $table.summaryId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get language => $composableBuilder(
+    column: $table.language,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get sourceHash => $composableBuilder(
+    column: $table.sourceHash,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get content => $composableBuilder(
+    column: $table.content,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get deleted => $composableBuilder(
+    column: $table.deleted,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get dirty => $composableBuilder(
+    column: $table.dirty,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$SummaryTranslationsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $SummaryTranslationsTable> {
+  $$SummaryTranslationsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get summaryId =>
+      $composableBuilder(column: $table.summaryId, builder: (column) => column);
+
+  GeneratedColumn<String> get language =>
+      $composableBuilder(column: $table.language, builder: (column) => column);
+
+  GeneratedColumn<String> get sourceHash => $composableBuilder(
+    column: $table.sourceHash,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get content =>
+      $composableBuilder(column: $table.content, builder: (column) => column);
+
+  GeneratedColumn<int> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  GeneratedColumn<int> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+
+  GeneratedColumn<bool> get deleted =>
+      $composableBuilder(column: $table.deleted, builder: (column) => column);
+
+  GeneratedColumn<bool> get dirty =>
+      $composableBuilder(column: $table.dirty, builder: (column) => column);
+}
+
+class $$SummaryTranslationsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $SummaryTranslationsTable,
+          SummaryTranslation,
+          $$SummaryTranslationsTableFilterComposer,
+          $$SummaryTranslationsTableOrderingComposer,
+          $$SummaryTranslationsTableAnnotationComposer,
+          $$SummaryTranslationsTableCreateCompanionBuilder,
+          $$SummaryTranslationsTableUpdateCompanionBuilder,
+          (
+            SummaryTranslation,
+            BaseReferences<
+              _$AppDatabase,
+              $SummaryTranslationsTable,
+              SummaryTranslation
+            >,
+          ),
+          SummaryTranslation,
+          PrefetchHooks Function()
+        > {
+  $$SummaryTranslationsTableTableManager(
+    _$AppDatabase db,
+    $SummaryTranslationsTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$SummaryTranslationsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$SummaryTranslationsTableOrderingComposer(
+                $db: db,
+                $table: table,
+              ),
+          createComputedFieldComposer: () =>
+              $$SummaryTranslationsTableAnnotationComposer(
+                $db: db,
+                $table: table,
+              ),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> summaryId = const Value.absent(),
+                Value<String> language = const Value.absent(),
+                Value<String> sourceHash = const Value.absent(),
+                Value<String> content = const Value.absent(),
+                Value<int> createdAt = const Value.absent(),
+                Value<int> updatedAt = const Value.absent(),
+                Value<bool> deleted = const Value.absent(),
+                Value<bool> dirty = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => SummaryTranslationsCompanion(
+                id: id,
+                summaryId: summaryId,
+                language: language,
+                sourceHash: sourceHash,
+                content: content,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+                deleted: deleted,
+                dirty: dirty,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String summaryId,
+                required String language,
+                required String sourceHash,
+                required String content,
+                required int createdAt,
+                required int updatedAt,
+                Value<bool> deleted = const Value.absent(),
+                Value<bool> dirty = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => SummaryTranslationsCompanion.insert(
+                id: id,
+                summaryId: summaryId,
+                language: language,
+                sourceHash: sourceHash,
+                content: content,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+                deleted: deleted,
+                dirty: dirty,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$SummaryTranslationsTable, SummaryTranslation>(
+                    table,
+                  ),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $SummaryTranslationsTable,
+                    SummaryTranslation
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$SummaryTranslationsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $SummaryTranslationsTable,
+      SummaryTranslation,
+      $$SummaryTranslationsTableFilterComposer,
+      $$SummaryTranslationsTableOrderingComposer,
+      $$SummaryTranslationsTableAnnotationComposer,
+      $$SummaryTranslationsTableCreateCompanionBuilder,
+      $$SummaryTranslationsTableUpdateCompanionBuilder,
+      (
+        SummaryTranslation,
+        BaseReferences<
+          _$AppDatabase,
+          $SummaryTranslationsTable,
+          SummaryTranslation
+        >,
+      ),
+      SummaryTranslation,
+      PrefetchHooks Function()
+    >;
+typedef $$SummarySharesTableCreateCompanionBuilder =
+    SummarySharesCompanion Function({
+      required String id,
+      required String summaryId,
+      required String language,
+      required String payload,
+      required int revision,
+      required int expiresAt,
+      required bool protected,
+      Value<bool> revoking,
+      required int updatedAt,
+      Value<bool> deleted,
+      Value<bool> dirty,
+      Value<int> rowid,
+    });
+typedef $$SummarySharesTableUpdateCompanionBuilder =
+    SummarySharesCompanion Function({
+      Value<String> id,
+      Value<String> summaryId,
+      Value<String> language,
+      Value<String> payload,
+      Value<int> revision,
+      Value<int> expiresAt,
+      Value<bool> protected,
+      Value<bool> revoking,
+      Value<int> updatedAt,
+      Value<bool> deleted,
+      Value<bool> dirty,
+      Value<int> rowid,
+    });
+
+class $$SummarySharesTableFilterComposer
+    extends Composer<_$AppDatabase, $SummarySharesTable> {
+  $$SummarySharesTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get summaryId => $composableBuilder(
+    column: $table.summaryId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get language => $composableBuilder(
+    column: $table.language,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get payload => $composableBuilder(
+    column: $table.payload,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get revision => $composableBuilder(
+    column: $table.revision,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get expiresAt => $composableBuilder(
+    column: $table.expiresAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get protected => $composableBuilder(
+    column: $table.protected,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get revoking => $composableBuilder(
+    column: $table.revoking,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get deleted => $composableBuilder(
+    column: $table.deleted,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get dirty => $composableBuilder(
+    column: $table.dirty,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$SummarySharesTableOrderingComposer
+    extends Composer<_$AppDatabase, $SummarySharesTable> {
+  $$SummarySharesTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get summaryId => $composableBuilder(
+    column: $table.summaryId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get language => $composableBuilder(
+    column: $table.language,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get payload => $composableBuilder(
+    column: $table.payload,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get revision => $composableBuilder(
+    column: $table.revision,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get expiresAt => $composableBuilder(
+    column: $table.expiresAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get protected => $composableBuilder(
+    column: $table.protected,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get revoking => $composableBuilder(
+    column: $table.revoking,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get deleted => $composableBuilder(
+    column: $table.deleted,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get dirty => $composableBuilder(
+    column: $table.dirty,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$SummarySharesTableAnnotationComposer
+    extends Composer<_$AppDatabase, $SummarySharesTable> {
+  $$SummarySharesTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get summaryId =>
+      $composableBuilder(column: $table.summaryId, builder: (column) => column);
+
+  GeneratedColumn<String> get language =>
+      $composableBuilder(column: $table.language, builder: (column) => column);
+
+  GeneratedColumn<String> get payload =>
+      $composableBuilder(column: $table.payload, builder: (column) => column);
+
+  GeneratedColumn<int> get revision =>
+      $composableBuilder(column: $table.revision, builder: (column) => column);
+
+  GeneratedColumn<int> get expiresAt =>
+      $composableBuilder(column: $table.expiresAt, builder: (column) => column);
+
+  GeneratedColumn<bool> get protected =>
+      $composableBuilder(column: $table.protected, builder: (column) => column);
+
+  GeneratedColumn<bool> get revoking =>
+      $composableBuilder(column: $table.revoking, builder: (column) => column);
+
+  GeneratedColumn<int> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+
+  GeneratedColumn<bool> get deleted =>
+      $composableBuilder(column: $table.deleted, builder: (column) => column);
+
+  GeneratedColumn<bool> get dirty =>
+      $composableBuilder(column: $table.dirty, builder: (column) => column);
+}
+
+class $$SummarySharesTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $SummarySharesTable,
+          SummaryShare,
+          $$SummarySharesTableFilterComposer,
+          $$SummarySharesTableOrderingComposer,
+          $$SummarySharesTableAnnotationComposer,
+          $$SummarySharesTableCreateCompanionBuilder,
+          $$SummarySharesTableUpdateCompanionBuilder,
+          (
+            SummaryShare,
+            BaseReferences<_$AppDatabase, $SummarySharesTable, SummaryShare>,
+          ),
+          SummaryShare,
+          PrefetchHooks Function()
+        > {
+  $$SummarySharesTableTableManager(_$AppDatabase db, $SummarySharesTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$SummarySharesTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$SummarySharesTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$SummarySharesTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> summaryId = const Value.absent(),
+                Value<String> language = const Value.absent(),
+                Value<String> payload = const Value.absent(),
+                Value<int> revision = const Value.absent(),
+                Value<int> expiresAt = const Value.absent(),
+                Value<bool> protected = const Value.absent(),
+                Value<bool> revoking = const Value.absent(),
+                Value<int> updatedAt = const Value.absent(),
+                Value<bool> deleted = const Value.absent(),
+                Value<bool> dirty = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => SummarySharesCompanion(
+                id: id,
+                summaryId: summaryId,
+                language: language,
+                payload: payload,
+                revision: revision,
+                expiresAt: expiresAt,
+                protected: protected,
+                revoking: revoking,
+                updatedAt: updatedAt,
+                deleted: deleted,
+                dirty: dirty,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String summaryId,
+                required String language,
+                required String payload,
+                required int revision,
+                required int expiresAt,
+                required bool protected,
+                Value<bool> revoking = const Value.absent(),
+                required int updatedAt,
+                Value<bool> deleted = const Value.absent(),
+                Value<bool> dirty = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => SummarySharesCompanion.insert(
+                id: id,
+                summaryId: summaryId,
+                language: language,
+                payload: payload,
+                revision: revision,
+                expiresAt: expiresAt,
+                protected: protected,
+                revoking: revoking,
+                updatedAt: updatedAt,
+                deleted: deleted,
+                dirty: dirty,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$SummarySharesTable, SummaryShare>(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $SummarySharesTable,
+                    SummaryShare
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$SummarySharesTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $SummarySharesTable,
+      SummaryShare,
+      $$SummarySharesTableFilterComposer,
+      $$SummarySharesTableOrderingComposer,
+      $$SummarySharesTableAnnotationComposer,
+      $$SummarySharesTableCreateCompanionBuilder,
+      $$SummarySharesTableUpdateCompanionBuilder,
+      (
+        SummaryShare,
+        BaseReferences<_$AppDatabase, $SummarySharesTable, SummaryShare>,
+      ),
+      SummaryShare,
       PrefetchHooks Function()
     >;
 typedef $$ActionItemsTableCreateCompanionBuilder =
@@ -8964,6 +10957,10 @@ class $AppDatabaseManager {
       $$TranscriptsTableTableManager(_db, _db.transcripts);
   $$SummariesTableTableManager get summaries =>
       $$SummariesTableTableManager(_db, _db.summaries);
+  $$SummaryTranslationsTableTableManager get summaryTranslations =>
+      $$SummaryTranslationsTableTableManager(_db, _db.summaryTranslations);
+  $$SummarySharesTableTableManager get summaryShares =>
+      $$SummarySharesTableTableManager(_db, _db.summaryShares);
   $$ActionItemsTableTableManager get actionItems =>
       $$ActionItemsTableTableManager(_db, _db.actionItems);
   $$SyncedSettingsTableTableManager get syncedSettings =>

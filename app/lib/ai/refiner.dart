@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import '../audio/wav.dart';
+import '../core/lang.dart';
 import '../core/models.dart';
 import '../l10n/l10n.dart';
 import 'gemini_client.dart';
@@ -22,12 +23,14 @@ class RefineProgress {
     this.totalRetries = 0,
     this.retryAt,
     this.reason,
+    this.activeFallback,
   });
 
   final RefineStage stage;
   final int completed, total, startMs, endMs, retries, totalRetries;
   final DateTime? retryAt;
   final String? reason;
+  final String? activeFallback;
 }
 
 typedef RefineStopped = GeminiStopped;
@@ -38,9 +41,10 @@ typedef RefineControl = GeminiControl;
 /// Diarization works on at most 15 minutes, so longer audio is sent in 14-minute
 /// chunks. Every chunk starts a fresh set of speaker labels.
 class Refiner {
-  Refiner(this.client, {required this.model, this.waitToRetry});
+  Refiner(this.client, {required this.model, this.fallbackModel = '', this.waitToRetry});
   final GeminiClient client;
   final String model;
+  final String fallbackModel;
   final Future<void> Function(Duration)? waitToRetry;
 
   // Inline requests are capped at 20 MB, so they carry 5 minutes (about 13 MB as base64).
@@ -56,10 +60,12 @@ class Refiner {
     int completed = 0,
     List<Segment> previous = const [],
     Future<void> Function()? beforeAttempt,
+    void Function(String model)? onModelUsed,
     Future<void> Function(int done, List<Segment> segments)? onCheckpoint,
     void Function(RefineProgress progress)? onProgress,
   }) async {
     final job = control ?? RefineControl();
+    final models = GeminiModels(model, fallbackModel);
     job.check();
     final chunks = splitPcm(pcm, chunkSize(inline));
     final out = [...previous];
@@ -90,23 +96,31 @@ class Refiner {
         totalRetries: totalRetries,
         retryAt: wait?.retryAt,
         reason: wait?.reason,
+        activeFallback: models.usingFallback ? models.current : null,
       ));
 
       try {
         final segments = await job.run(
-          (abort) async {
+          (active, abort) async {
             if (!inline && file == null) {
               stage = RefineStage.uploading;
               report();
-              file = await client.uploadFile(
-                c.bytes, mimeType: 'audio/wav', displayName: 'meeting-$i', abortTrigger: abort,
-              );
+              try {
+                file = await client.uploadFile(
+                  c.bytes, mimeType: 'audio/wav', displayName: 'meeting-$i', abortTrigger: abort,
+                );
+              } on GeminiException catch (e) {
+                // The Files API has no model to switch.
+                if (e.status != 429) rethrow;
+                job.check();
+                throw GeminiRateLimit(tr('Gemini limited audio uploads (429). Retries stopped.'));
+              }
             }
             job.check();
             stage = RefineStage.transcribing;
             report();
             final res = await client.transcribe(
-              model: model,
+              model: active,
               fileUri: file?.uri,
               data: inline ? c.bytes : null,
               mimeType: file?.mimeType ?? 'audio/wav',
@@ -117,9 +131,10 @@ class Refiner {
             job.check();
             return parseInteraction(res, offsetMs: c.offsetMs);
           },
+          models: models,
           beforeAttempt: beforeAttempt,
           waitToRetry: waitToRetry,
-          onProgress: (count, wait) {
+          onProgress: (count, wait, _) {
             retries = count;
             totalRetries = previousRetries + count;
             if (wait != null) report(wait);
@@ -131,6 +146,7 @@ class Refiner {
           },
         );
         job.check();
+        if (segments.isNotEmpty) onModelUsed?.call(models.current);
         final groups = <String, int>{};
         for (final s in segments) {
           if (s.speaker.isNotEmpty) s.speakerGroup = groups.putIfAbsent(s.speaker, () => nextGroup++);
@@ -148,6 +164,7 @@ class Refiner {
       completed: chunks.length,
       total: chunks.length,
       totalRetries: totalRetries,
+      activeFallback: models.usingFallback ? models.current : null,
     ));
     return out;
   }
@@ -207,6 +224,17 @@ List<Segment> _group(List<Map> words, String text, int offsetMs) {
     return sb.toString().trim();
   }
 
+  // A stray first word should not label the entire utterance.
+  String utteranceLanguage() {
+    final counts = <String, int>{};
+    for (final word in cur) {
+      final code = speechLanguage(word['language_code'] as String? ?? '');
+      if (code.isNotEmpty) counts[code] = (counts[code] ?? 0) + 1;
+    }
+    if (counts.isEmpty) return '';
+    return counts.keys.reduce((a, b) => counts[a]! >= counts[b]! ? a : b);
+  }
+
   void flush() {
     if (cur.isEmpty) return;
     final s = _offset(cur.first['start_offset']);
@@ -217,7 +245,7 @@ List<Segment> _group(List<Map> words, String text, int offsetMs) {
       endMs: offsetMs + (e < 0 ? 0 : e),
       text: join(cur),
       speaker: spk,
-      lang: (cur.first['language_code'] as String?) ?? '',
+      lang: utteranceLanguage(),
     ));
     cur = [];
   }

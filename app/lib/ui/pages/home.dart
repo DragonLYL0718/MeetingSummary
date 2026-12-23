@@ -10,6 +10,8 @@ import '../../core/models.dart';
 import '../../l10n/l10n.dart';
 import '../../settings/settings.dart';
 import '../../state/services.dart';
+import '../../state/summary_sharing.dart';
+import '../add_todo.dart';
 import '../common.dart';
 import '../import_audio.dart';
 import '../lang_picker.dart';
@@ -28,10 +30,15 @@ class HomePage extends ConsumerWidget {
     final recent = ref.watch(allRecordingsProvider).value ?? const [];
     final todos = ref.watch(openTodosProvider).value ?? const [];
     final summaries = ref.watch(recentSummariesProvider).value ?? const [];
+    final shareIssues = ref.watch(shareIssuesProvider).value ?? const {};
     final used = summarizedIds(ref.watch(allSummariesProvider).value ?? const []);
     final filedRecent = recent.where((r) => r.projectId != null).take(6).toList();
 
     final left = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      if (shareIssues.isNotEmpty) ...[
+        Note(tr('Shared links need attention. {0}', [shareIssues.values.first])),
+        const SizedBox(height: 12),
+      ],
       SectionHeader(tr('Unfiled'), count: unfiled.length, trailing: Btn(tr('Sort them'), icon: Icons.folder_open_outlined, kind: BtnKind.ghost, dense: true,
           onPressed: () => ref.read(sectionProvider.notifier).go(const Section(SectionKind.unfiled)))),
       if (unfiled.isEmpty) EmptyHint(tr('No unfiled recordings')),
@@ -54,8 +61,8 @@ class HomePage extends ConsumerWidget {
     final right = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       AppCard(
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          SectionHeader(tr('To-dos'), count: todos.length),
-          if (todos.isEmpty) Text(tr('To-dos taken from summaries show up here.'), style: TStyle.caption(context)),
+          SectionHeader(tr('To-dos'), count: todos.length, trailing: const AddTodoButton(iconOnly: true)),
+          if (todos.isEmpty) Text(tr('Add a to-do here or get one from a meeting summary.'), style: TStyle.caption(context)),
           for (final t in todos.take(5)) TodoTile(t),
         ]),
       ),

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../ai/gemini_retry.dart';
+import '../data/database.dart';
 import '../settings/settings.dart';
 import 'services.dart';
 
@@ -16,8 +17,10 @@ class SummaryJob {
     required this.recordingIds,
     required this.firstTitle,
     required this.templateId,
+    required this.replacing,
     required this.extra,
     required this.model,
+    required this.usingFallback,
     required this.retries,
     required this.wait,
     required this.saving,
@@ -30,8 +33,10 @@ class SummaryJob {
   final List<String> recordingIds;
   final String firstTitle;
   final String templateId;
+  final Summary? replacing;
   final String extra;
   final String model;
+  final bool usingFallback;
   final int retries;
   final RetryWait? wait;
   final bool saving;
@@ -53,11 +58,13 @@ class SummaryJobs extends Notifier<Map<String, SummaryJob>> {
     required String firstTitle,
     required String templateId,
     required String extra,
+    Summary? replacing,
   }) async {
     final key = summaryJobKey(projectId, recordingIds);
     if (state[key]?.running == true) return;
     final ids = List<String>.unmodifiable(recordingIds.toSet());
-    final model = ref.read(settingsProvider).summaryModel;
+    final primary = ref.read(settingsProvider).summaryModel;
+    var model = primary;
     final control = GeminiControl();
     final unregister = ref.onDispose(control.stop);
 
@@ -67,7 +74,8 @@ class SummaryJobs extends Notifier<Map<String, SummaryJob>> {
         ...state,
         key: SummaryJob._(
           projectId: projectId, recordingIds: ids, firstTitle: firstTitle,
-          templateId: templateId, extra: extra, model: model,
+          templateId: templateId, extra: extra, model: model, replacing: replacing,
+          usingFallback: model != primary,
           retries: retries, wait: wait, saving: saving, summaryId: summaryId, error: error,
           control: saving || summaryId != null || error != null ? null : control,
         ),
@@ -80,9 +88,13 @@ class SummaryJobs extends Notifier<Map<String, SummaryJob>> {
         projectId: projectId,
         recordingIds: ids,
         templateId: templateId,
+        replacing: replacing,
         extra: extra,
         control: control,
-        onProgress: (count, next) => publish(retries: count, wait: next),
+        onProgress: (count, next, active) {
+          model = active;
+          publish(retries: count, wait: next);
+        },
         onSaving: () => publish(saving: true),
       );
       publish(summaryId: id);

@@ -43,6 +43,42 @@ void main() {
 
   Future<void> markSynced() => db.update(db.transcripts).write(const TranscriptsCompanion(dirty: Value(false)));
 
+  test('manual to-dos update project and global counts without a summary', () async {
+    final project = await repo.createProject('Test project');
+    final id = (await repo.createActionItem('  Review draft  ', projectId: project, owner: ' Sam ', due: ' Friday '))!;
+    final unfiled = (await repo.createActionItem('Send notes'))!;
+    final task = (await repo.watchActionItems(projectId: project).first).single;
+    expect(task.id, id);
+    expect(task.summaryId, isNull);
+    expect(task.body, 'Review draft');
+    expect(task.owner, 'Sam');
+    expect(task.due, 'Friday');
+    expect(task.dirty, isTrue);
+    expect(task.updatedAt, task.createdAt);
+    expect((await repo.watchProjectActivity().first)[project]!.openTodos, 1);
+    expect(await repo.watchActionItems(openOnly: true).first, hasLength(2));
+
+    await repo.updateActionItem(id, const ActionItemsCompanion(done: Value(true)));
+    expect((await repo.watchProjectActivity().first)[project]!.openTodos, 0);
+    final remaining = (await repo.watchActionItems(openOnly: true).first).single;
+    expect(remaining.id, unfiled);
+    expect(remaining.projectId, isNull);
+    expect(remaining.owner, isEmpty);
+    expect(remaining.due, isEmpty);
+    await repo.deleteActionItem(unfiled);
+    expect(await repo.watchActionItems(openOnly: true).first, isEmpty);
+    expect((await repo.watchActionItems().first).single.done, isTrue);
+  });
+
+  test('manual to-dos reject blank text and unavailable projects', () async {
+    final project = await repo.createProject('Removed project');
+    await repo.deleteProject(project);
+    expect(await repo.createActionItem('  \n '), isNull);
+    expect(await repo.createActionItem('Review draft', projectId: 'missing'), isNull);
+    expect(await repo.createActionItem('Review draft', projectId: project), isNull);
+    expect(await repo.watchActionItems().first, isEmpty);
+  });
+
   test('reviewing suggestions preserves prior decisions and commits edited replacements atomically', () async {
     const memory = '## Progress\n\n- Draft due Monday\n';
     await db.into(db.memoryRevisions).insert(MemoryRevisionsCompanion.insert(
@@ -134,7 +170,7 @@ void main() {
     expect(await repo.refineCheckpoint('a'), isNull);
     final rec = (await repo.recording('a'))!;
     expect(rec.refineStatus, 'done');
-    expect(rec.languages, 'en,zh');
+    expect(rec.languages, 'en'); // The 1 ms outlier stays in the transcript only.
     expect(rec.dirty, isTrue);
     expect(rec.updatedAt, greaterThan(1));
     final transcripts = await repo.watchTranscripts('a').first;
@@ -144,7 +180,25 @@ void main() {
     expect(refined.id, 'a-refined');
     expect(refined.plainText, 'Second\nThird');
     expect(refined.dirty, isTrue);
-    expect(Segment.decodeList(refined.segments).last.startMs, 2000);
+    final last = Segment.decodeList(refined.segments).last;
+    expect(last.startMs, 2000);
+    expect(last.lang, 'zh');
+  });
+
+  test('refinement stores the main languages and only falls back when tags are missing', () async {
+    await addRecording('a', audioPath: draft.audioPath);
+    Future<void> publish(List<Segment> segments) => repo.finishRefinement(
+      recordingId: 'a', audioPath: draft.audioPath, model: draft.model,
+      segments: segments, fallbackLanguage: 'ja-JP',
+    );
+    await publish([Segment(startMs: 0, endMs: 0, text: 'Example')]);
+    expect((await repo.recording('a'))!.languages, 'ja');
+    await publish([
+      Segment(startMs: 0, endMs: 200, text: 'Oh', lang: 'so'),
+      Segment(startMs: 200, endMs: 2200, text: 'Hello', lang: 'en-US'),
+      Segment(startMs: 2200, endMs: 9000, text: '你好', lang: 'cmn-Hans-CN'),
+    ]);
+    expect((await repo.recording('a'))!.languages, 'zh,en');
   });
 
   test('drafts require the same source and transcription settings', () {

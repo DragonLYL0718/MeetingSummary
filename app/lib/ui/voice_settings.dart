@@ -37,11 +37,37 @@ Future<bool> confirmVoiceLearning(BuildContext context, {required bool once}) =>
   ok: once ? tr('Learn once') : tr('Enable learning'),
 );
 
-class VoiceSettingsPage extends ConsumerWidget {
-  const VoiceSettingsPage({super.key});
+class VoiceSettingsPage extends ConsumerStatefulWidget {
+  const VoiceSettingsPage({super.key, this.recordingReview});
+  final Widget? recordingReview;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<VoiceSettingsPage> createState() => _VoiceSettingsPageState();
+}
+
+class _VoiceSettingsPageState extends ConsumerState<VoiceSettingsPage> {
+  bool review = true;
+
+  @override
+  Widget build(BuildContext context) {
+    final recording = widget.recordingReview;
+    return PageFrame(
+      child: PageBody(maxWidth: 820, bottom: 100, children: [
+        PageHeader(back: true, kicker: tr('Speakers').toUpperCase(), title: tr('People and voiceprints')),
+        if (recording != null) ...[
+          Segmented<bool>(
+            options: [(true, tr('This recording')), (false, tr('People and settings'))],
+            value: review,
+            onChanged: (v) => setState(() => review = v),
+          ),
+          const SizedBox(height: 16),
+        ],
+        if (recording != null && review) recording else _settings(context),
+      ]),
+    );
+  }
+
+  Widget _settings(BuildContext context) {
     final library = ref.watch(voiceLibraryProvider).value;
     final options = ref.watch(voiceOptionsProvider).value;
     final service = ref.read(voiceServiceProvider);
@@ -53,9 +79,9 @@ class VoiceSettingsPage extends ConsumerWidget {
       value: value,
       onChanged: change,
     );
-    return PageFrame(
-      child: PageBody(maxWidth: 820, bottom: 100, children: [
-        PageHeader(back: true, kicker: tr('Speakers').toUpperCase(), title: tr('People and voiceprints')),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
         AppCard(
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Text(tr('Speaker recognition'), style: TStyle.title(context)),
@@ -117,7 +143,7 @@ class VoiceSettingsPage extends ConsumerWidget {
           const SizedBox(height: 16),
           _VoiceSync(library),
         ],
-      ]),
+      ],
     );
   }
 }
@@ -756,6 +782,8 @@ class VoicePreview extends ConsumerStatefulWidget {
   const VoicePreview({super.key, required this.recordingId, required this.startMs, required this.endMs});
   final String recordingId;
   final int startMs, endMs;
+
+  static void stop(WidgetRef ref) => ref.read(_previewProvider).stop?.call();
 
   @override
   ConsumerState<VoicePreview> createState() => _VoicePreviewState();

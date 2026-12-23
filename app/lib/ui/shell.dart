@@ -151,7 +151,7 @@ class Sidebar extends ConsumerWidget {
     final sync = ref.watch(syncProvider);
     void go(Section s) => ref.read(sectionProvider.notifier).go(s);
 
-    Widget nav(IconData icon, String label, Section s, {int? count, Widget? lead, Widget? trailing}) {
+    Widget nav(IconData icon, String label, Section s, {int? count, Widget? lead, Widget? menu, Widget? trailing}) {
       final sel = section == s;
       return Padding(
         padding: const EdgeInsets.only(bottom: 2),
@@ -175,10 +175,11 @@ class Sidebar extends ConsumerWidget {
                         fontWeight: sel ? FontWeight.w600 : FontWeight.w400,
                       )),
                 ),
-                if (trailing != null)
-                  trailing
+                if (menu != null)
+                  menu
                 else if (count != null && count > 0)
                   Text('$count', style: TStyle.caption(context).copyWith(color: c.text3)),
+                ?trailing,
               ]),
             ),
           ),
@@ -244,13 +245,14 @@ class Sidebar extends ConsumerWidget {
               padding: const EdgeInsets.all(10),
               child: Text(tr('No projects yet. Tap + to create one, e.g. "Weekly lab meeting".'), style: TStyle.caption(context)),
             ),
-            itemBuilder: (p, activity, menu) => nav(
+            itemBuilder: (p, activity, star, menu) => nav(
               Icons.circle,
               p.name,
               Section(SectionKind.project, p.id),
               count: activity?.recordings,
               lead: Padding(padding: const EdgeInsets.symmetric(horizontal: 4), child: Dot(c.project(p.color))),
-              trailing: menu,
+              menu: menu,
+              trailing: star,
             ),
           ),
         ),

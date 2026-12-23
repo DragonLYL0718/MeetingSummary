@@ -98,7 +98,43 @@ class Summaries extends Table {
   TextColumn get prompt => text().withDefault(const Constant(''))();
   // JSON list of MemorySuggestion (with status).
   TextColumn get suggestions => text().withDefault(const Constant('[]'))();
+  TextColumn get language => text().withDefault(const Constant(''))();
+  TextColumn get pendingActions => text().withDefault(const Constant('[]'))();
   IntColumn get createdAt => integer()();
+  IntColumn get updatedAt => integer()();
+  BoolColumn get deleted => boolean().withDefault(const Constant(false))();
+  BoolColumn get dirty => boolean().withDefault(const Constant(true))();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+// One independently synced translation per (summary id, language code).
+class SummaryTranslations extends Table {
+  TextColumn get id => text()();
+  TextColumn get summaryId => text()();
+  TextColumn get language => text()();
+  TextColumn get sourceHash => text()();
+  TextColumn get content => text()();
+  IntColumn get createdAt => integer()();
+  IntColumn get updatedAt => integer()();
+  BoolColumn get deleted => boolean().withDefault(const Constant(false))();
+  BoolColumn get dirty => boolean().withDefault(const Constant(true))();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+// Only the encrypted capability is replicated. Access requires device approval.
+class SummaryShares extends Table {
+  TextColumn get id => text()();
+  TextColumn get summaryId => text()();
+  TextColumn get language => text()();
+  TextColumn get payload => text()();
+  IntColumn get revision => integer()();
+  IntColumn get expiresAt => integer()();
+  BoolColumn get protected => boolean()();
+  BoolColumn get revoking => boolean().withDefault(const Constant(false))();
   IntColumn get updatedAt => integer()();
   BoolColumn get deleted => boolean().withDefault(const Constant(false))();
   BoolColumn get dirty => boolean().withDefault(const Constant(true))();
@@ -188,6 +224,8 @@ class AudioChunks extends Table {
     Recordings,
     Transcripts,
     Summaries,
+    SummaryTranslations,
+    SummaryShares,
     ActionItems,
     SyncedSettings,
     VoiceProfiles,
@@ -208,7 +246,7 @@ class AppDatabase extends _$AppDatabase {
           ));
 
   @override
-  int get schemaVersion => 5;
+  int get schemaVersion => 6;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -219,6 +257,17 @@ class AppDatabase extends _$AppDatabase {
       if (from < 5) {
         await m.createTable(voiceProfiles);
         await m.createTable(encryptedVoices);
+      }
+      if (from < 6) {
+        final columns = await customSelect('PRAGMA table_info(summaries)').get();
+        if (columns.isEmpty) {
+          await m.createTable(summaries);
+        } else {
+          await m.addColumn(summaries, summaries.language);
+          await m.addColumn(summaries, summaries.pendingActions);
+        }
+        await m.createTable(summaryTranslations);
+        await m.createTable(summaryShares);
       }
     },
   );

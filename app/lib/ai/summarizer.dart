@@ -1,7 +1,9 @@
 import 'dart:convert';
 
 import '../core/format.dart';
+import '../core/lang.dart';
 import '../core/models.dart';
+import '../core/summary_labels.dart';
 import '../data/database.dart';
 import '../l10n/l10n.dart';
 import 'gemini_client.dart';
@@ -24,10 +26,12 @@ List<Template> get templates => [
 Template templateById(String id) => templates.firstWhere((t) => t.id == id, orElse: () => templates.first);
 
 class SummaryResult {
-  SummaryResult(this.content, this.suggestions, this.prompt);
+  SummaryResult(this.content, this.suggestions, this.prompt, this.language, this.labels);
   final SummaryContent content;
   final List<MemorySuggestion> suggestions;
   final String prompt;
+  final Lang? language;
+  final Map<String, String> labels;
 }
 
 class SourceRecording {
@@ -38,6 +42,8 @@ class SourceRecording {
 
 String _system(String language) => '''You are a meeting notes assistant. From the project context, project memory and the transcripts of one or more recordings, write an accurate, concise summary in $language, unless the summary instructions ask for another language.
 Rules:
+- Report the language actually used as a short BCP-47 code (e.g. en, zh-Hans, zh-Hant, ko) and its native name.
+- Translate these short interface labels into that same language, keeping each key: ${jsonEncode(summaryHeadings)}.
 - Only write what the transcripts support; do not invent anything. Put anything uncertain in openQuestions.
 - Give every item in points and decisions a ref: "mm:ss" when there is one recording, "#N mm:ss" when there are several.
 - actions.owner uses a name that appears in the transcript or memory; leave it empty otherwise. due uses "MM/DD", or empty.
@@ -46,9 +52,16 @@ Rules:
   kind is add (a new line) or update (change a sentence already in the memory; put the original in replaces). section is an existing ## heading of the memory.
   Do not repeat what the memory already says. Return an empty array when nothing is worth keeping.''';
 
-const _schema = {
+final _schema = {
   'type': 'OBJECT',
   'properties': {
+    'languageCode': {'type': 'STRING'},
+    'languageName': {'type': 'STRING'},
+    'labels': {
+      'type': 'OBJECT',
+      'properties': {for (final key in summaryHeadings.keys) key: {'type': 'STRING'}},
+      'required': summaryHeadings.keys.toList(),
+    },
     'title': {'type': 'STRING'},
     'tldr': {'type': 'STRING'},
     'points': {
@@ -94,7 +107,7 @@ const _schema = {
       },
     },
   },
-  'required': ['title', 'tldr', 'points', 'decisions', 'actions', 'openQuestions', 'memorySuggestions'],
+  'required': ['languageCode', 'languageName', 'labels', 'title', 'tldr', 'points', 'decisions', 'actions', 'openQuestions', 'memorySuggestions'],
 };
 
 /// Builds the layered prompt: project → memory → instructions → recordings.
@@ -151,9 +164,22 @@ Future<SummaryResult> summarize(
     abortTrigger: abortTrigger,
   );
   final j = jsonDecode(raw) as Map<String, dynamic>;
+  final content = SummaryContent.fromJson(j);
+  if (content.tldr.trim().isEmpty && content.points.isEmpty && content.decisions.isEmpty &&
+      content.openQuestions.isEmpty && content.actions.isEmpty) {
+    throw StateError(tr('Could not read the response from Gemini.'));
+  }
   final suggestions = ((j['memorySuggestions'] as List?) ?? const [])
       .map((e) => MemorySuggestion.fromJson(e as Map<String, dynamic>))
       .where((s) => s.text.trim().isNotEmpty)
       .toList();
-  return SummaryResult(SummaryContent.fromJson(j), suggestions, prompt);
+  final code = j['languageCode'];
+  final name = j['languageName'];
+  Lang? lang;
+  if (code is String && RegExp(r'^[a-zA-Z]{2,3}(-[a-zA-Z0-9]{2,8})*$').hasMatch(code)) {
+    final native = name is String && name.trim().isNotEmpty && name.length <= 64 && !name.contains(RegExp(r'[\r\n|]'))
+        ? name.trim() : code;
+    lang = commonLangs.where((l) => l.code == code).firstOrNull ?? Lang(code, native);
+  }
+  return SummaryResult(content, suggestions, prompt, lang, summaryLabels(lang, j['labels']));
 }

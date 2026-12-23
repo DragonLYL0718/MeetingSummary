@@ -1,12 +1,15 @@
 import 'dart:convert';
+import 'dart:math' show max;
 
 import 'package:drift/drift.dart';
 import 'package:uuid/uuid.dart';
 
 import '../audio/audio_store.dart';
 import '../audio/voice_matching.dart';
+import '../core/lang.dart';
 import '../core/memory.dart';
 import '../core/models.dart';
+import '../l10n/l10n.dart';
 import 'database.dart';
 import 'refine_checkpoint.dart';
 import 'voice_assignments.dart';
@@ -14,6 +17,28 @@ import 'voice_assignments.dart';
 const _uuid = Uuid();
 String newId() => _uuid.v4();
 int nowMs() => DateTime.now().millisecondsSinceEpoch;
+
+/// Match the exact sources, including the unfiled library. A combined summary
+/// does not replace a separate summary of one of its recordings.
+bool matchesSummary(Summary summary, String? projectId, Iterable<String> recordingIds) {
+  if (summary.deleted || summary.projectId != projectId) return false;
+  final ids = recordingIds.toSet();
+  if (ids.isEmpty) return false;
+  try {
+    final decoded = jsonDecode(summary.recordingIds);
+    if (decoded is! List) return false;
+    final sources = decoded.toSet();
+    return ids.length == sources.length && sources.containsAll(ids);
+  } on FormatException {
+    return false;
+  }
+}
+
+List<SummaryAction> pendingSummaryActions(Summary summary) =>
+    (jsonDecode(summary.pendingActions) as List).map((a) => SummaryAction.fromJson(a)).toList();
+
+String _taskKey(String text, String owner, String due) =>
+    jsonEncode([text, owner, due].map((s) => s.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ')).toList());
 
 typedef ProjectActivity = ({int updatedAt, int recordings, int summaries, int openTodos, int durationMs});
 
@@ -239,6 +264,7 @@ class Repo {
     required String audioPath,
     required String model,
     required List<Segment> segments,
+    String? fallbackLanguage,
     Future<Map<int, String>> Function(String? projectId)? identify,
     bool voiceFailed = false,
   }) => db.transaction(() async {
@@ -264,16 +290,36 @@ class Repo {
       plainText: segments.map((s) => s.text).join('\n'),
     );
     await saveHints((await bestTranscript(recordingId))!, rec.projectId, hints, failed: voiceFailed);
-    final langs = segments.map((s) => s.lang).where((l) => l.isNotEmpty).toSet().join(',');
+    final langs = meetingLanguages(segments);
     await updateRecording(recordingId, RecordingsCompanion(
       refineStatus: const Value('done'),
       refineError: const Value(''),
-      languages: langs.isEmpty ? const Value.absent() : Value(langs),
+      languages: Value(langs.isEmpty ? speechLanguage(fallbackLanguage ?? '') : langs.join(',')),
     ));
     await clearRefineCheckpoint(recordingId);
   });
 
   // ---------- transcripts ----------
+
+  /// Older recordings listed every distinct detection, without speech times.
+  /// Watch only the revision so unrelated live saves don't reload long texts.
+  Stream<List<String>> watchRefinedLanguages(String recordingId) {
+    final t = db.transcripts;
+    final latest = db.selectOnly(t)
+      ..addColumns([t.id, t.updatedAt])
+      ..where(t.recordingId.equals(recordingId) & t.kind.equals('refined') & t.deleted.equals(false))
+      ..orderBy([OrderingTerm.desc(t.createdAt)])
+      ..limit(1);
+    return latest.map((row) => (row.read(t.id)!, row.read(t.updatedAt)!))
+        .watchSingleOrNull().distinct().asyncMap((revision) async {
+      if (revision == null) return const <String>[];
+      final query = db.selectOnly(t)
+        ..addColumns([t.segments])
+        ..where(t.id.equals(revision.$1) & t.deleted.equals(false));
+      final raw = await query.map((row) => row.read(t.segments)).getSingleOrNull();
+      return meetingLanguages(Segment.decodeList(raw ?? '[]'));
+    });
+  }
 
   Stream<List<Transcript>> watchTranscripts(String recordingId) => (db.select(db.transcripts)
         ..where((t) => t.recordingId.equals(recordingId) & t.deleted.equals(false))
@@ -336,6 +382,9 @@ class Repo {
   Stream<Summary?> watchSummary(String id) =>
       (db.select(db.summaries)..where((s) => s.id.equals(id))).watchSingleOrNull();
 
+  Future<Summary?> summary(String id) =>
+      (db.select(db.summaries)..where((s) => s.id.equals(id) & s.deleted.equals(false))).getSingleOrNull();
+
   Future<void> insertSummary(SummariesCompanion c) => db.into(db.summaries).insert(c);
 
   Future<bool> summarySourcesExist(String? projectId, List<String> recordingIds) async {
@@ -354,19 +403,54 @@ class Repo {
     required String model,
     required String prompt,
     required List<MemorySuggestion> suggestions,
+    Summary? replacing,
+    String language = '',
+    Map<String, String> labels = const {},
   }) => db.transaction(() async {
     if (!await summarySourcesExist(projectId, recordingIds)) return null;
-    final id = newId();
+    final id = replacing?.id ?? newId();
     final t = nowMs();
+    final encoded = {...content.toJson(), if (labels.isNotEmpty) 'labels': labels};
+    final memory = MemorySuggestion.encodeList(projectId == null ? [] : suggestions);
+    if (replacing != null) {
+      final current = await summary(id);
+      if (current == null || current != replacing.copyWith(dirty: current.dirty) ||
+          !matchesSummary(current, projectId, recordingIds)) {
+        throw StateError(tr('This summary changed or was deleted. Reopen it before trying again.'));
+      }
+      // Include removed tasks in the comparison so another generation cannot
+      // reintroduce them. Preserve every live row, its identity and status.
+      final existing = await (db.select(db.actionItems)..where((a) => a.summaryId.equals(id))).get();
+      final known = {for (final a in existing) _taskKey(a.body, a.owner, a.due)};
+      final pending = [
+        for (final a in content.actions)
+          if (a.text.trim().isNotEmpty && known.add(_taskKey(a.text, a.owner, a.due))) a.toJson(),
+      ];
+      encoded['actions'] = [
+        for (final a in existing)
+          if (!a.deleted) SummaryAction(a.body, owner: a.owner, due: a.due).toJson(),
+      ];
+      await updateSummary(id, SummariesCompanion(
+        title: Value(title),
+        content: Value(jsonEncode(encoded)),
+        model: Value(model),
+        prompt: Value(prompt),
+        language: Value(language),
+        pendingActions: Value(jsonEncode(pending)),
+        suggestions: Value(memory),
+      ));
+      return id;
+    }
     await insertSummary(SummariesCompanion.insert(
       id: id,
       projectId: Value(projectId),
       recordingIds: Value(jsonEncode(recordingIds)),
       title: title,
-      content: Value(jsonEncode(content.toJson())),
+      content: Value(jsonEncode(encoded)),
+      language: Value(language),
       model: Value(model),
       prompt: Value(prompt),
-      suggestions: Value(MemorySuggestion.encodeList(projectId == null ? [] : suggestions)),
+      suggestions: Value(memory),
       createdAt: t,
       updatedAt: t,
     ));
@@ -385,9 +469,58 @@ class Repo {
     return id;
   });
 
-  Future<void> updateSummary(String id, SummariesCompanion c) =>
-      (db.update(db.summaries)..where((s) => s.id.equals(id)))
-          .write(c.copyWith(updatedAt: Value(nowMs()), dirty: const Value(true)));
+  // A shared summary and its tasks publish as one document. Advance past every
+  // related edit, even if the device clock lags behind another device's clock.
+  Future<int> _summaryEditTime(String id) async {
+    final row = await db.customSelect('''
+      SELECT max(stamp) AS latest FROM (
+        SELECT updated_at AS stamp FROM summaries WHERE id = ?1
+        UNION ALL SELECT updated_at FROM action_items WHERE summary_id = ?1
+        UNION ALL SELECT updated_at FROM summary_translations WHERE summary_id = ?1
+      )
+    ''', variables: [Variable.withString(id)]).getSingle();
+    return max(nowMs(), (row.readNullable<int>('latest') ?? 0) + 1);
+  }
+
+  Future<void> updateSummary(String id, SummariesCompanion c) => db.transaction(() async {
+    final t = await _summaryEditTime(id);
+    await (db.update(db.summaries)..where((s) => s.id.equals(id)))
+        .write(c.copyWith(updatedAt: Value(t), dirty: const Value(true)));
+    if (c.deleted.present && c.deleted.value) {
+      await (db.update(db.summaryTranslations)..where((s) => s.summaryId.equals(id))).write(SummaryTranslationsCompanion(
+        deleted: const Value(true), content: const Value('{}'), updatedAt: Value(t), dirty: const Value(true),
+      ));
+    }
+  });
+
+  /// Recheck the exact suggestion before adding an active task. Independent
+  /// devices accepting the same suggestion create the same task identity.
+  Future<bool> reviewSummaryAction(Summary displayed, SummaryAction action, {required bool accept}) =>
+      db.transaction(() async {
+        final s = await summary(displayed.id);
+        if (s == null || displayed.content != s.content) return false;
+        final pending = pendingSummaryActions(s);
+        final key = _taskKey(action.text, action.owner, action.due);
+        final index = pending.indexWhere((a) => _taskKey(a.text, a.owner, a.due) == key);
+        if (index < 0) return false;
+        final item = pending.removeAt(index);
+        if (accept) {
+          final id = _uuid.v5(Namespace.url.value, jsonEncode([s.id, key]));
+          final exists = await (db.select(db.actionItems)..where((a) => a.id.equals(id))).getSingleOrNull();
+          if (exists == null) {
+            final t = nowMs();
+            await insertActionItem(ActionItemsCompanion.insert(
+              id: id, summaryId: Value(s.id), projectId: Value(s.projectId),
+              body: item.text, owner: Value(item.owner), due: Value(item.due),
+              createdAt: t, updatedAt: t,
+            ));
+          }
+        }
+        await updateSummary(s.id, SummariesCompanion(
+          pendingActions: Value(jsonEncode(pending.map((a) => a.toJson()).toList())),
+        ));
+        return true;
+      });
 
   Future<bool> acceptSuggestions(String summaryId, List<int> indexes, {String? editedText}) =>
       _reviewSuggestions(summaryId, indexes, accept: true, editedText: editedText);
@@ -445,9 +578,33 @@ class Repo {
 
   Future<void> insertActionItem(ActionItemsCompanion c) => db.into(db.actionItems).insert(c);
 
-  Future<void> updateActionItem(String id, ActionItemsCompanion c) =>
-      (db.update(db.actionItems)..where((a) => a.id.equals(id)))
-          .write(c.copyWith(updatedAt: Value(nowMs()), dirty: const Value(true)));
+  /// Manual to-dos can be unfiled and are independent of generated summaries.
+  Future<String?> createActionItem(String body, {String? projectId, String owner = '', String due = ''}) =>
+      db.transaction(() async {
+        final text = body.trim();
+        if (text.isEmpty) return null;
+        if (projectId != null && (await project(projectId))?.deleted != false) return null;
+        final id = newId();
+        final t = nowMs();
+        await insertActionItem(ActionItemsCompanion.insert(
+          id: id,
+          projectId: Value(projectId),
+          body: text,
+          owner: Value(owner.trim()),
+          due: Value(due.trim()),
+          createdAt: t,
+          updatedAt: t,
+        ));
+        return id;
+      });
+
+  Future<void> updateActionItem(String id, ActionItemsCompanion c) => db.transaction(() async {
+    final item = await (db.select(db.actionItems)..where((a) => a.id.equals(id))).getSingleOrNull();
+    if (item == null) return;
+    final t = item.summaryId == null ? max(nowMs(), item.updatedAt + 1) : await _summaryEditTime(item.summaryId!);
+    await (db.update(db.actionItems)..where((a) => a.id.equals(id)))
+        .write(c.copyWith(updatedAt: Value(t), dirty: const Value(true)));
+  });
 
   Future<void> deleteActionItem(String id) =>
       updateActionItem(id, const ActionItemsCompanion(deleted: Value(true)));

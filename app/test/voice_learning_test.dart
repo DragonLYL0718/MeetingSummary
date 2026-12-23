@@ -165,6 +165,13 @@ void main() {
     expect((await repo.voices()).samples.single.learned, isTrue);
     expect(find.text('Unnamed person 1 · automatic'), findsOneWidget);
     expect((await service.options()).autoLearn, isFalse);
+    await tester.tap(find.text('Manage voiceprints'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Play sample'), findsOneWidget);
+    expect(find.text('Unnamed person 1 · automatic'), findsOneWidget);
+    await tester.tap(find.text('Review'));
+    await tester.pumpAndSettle();
+    expect(find.text('Name or merge this person'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     await tester.pumpAndSettle();
   });

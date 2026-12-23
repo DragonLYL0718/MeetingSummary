@@ -43,14 +43,23 @@ class FirestoreSync {
     db.transcripts,
     db.summaries,
     db.actionItems,
+    db.summaryTranslations,
+    db.summaryShares,
     db.syncedSettings,
     db.voiceProfiles,
     db.encryptedVoices,
   ];
 
-  // Voice IDs are never reused. A stale device with a fast clock must not
-  // restore a deleted sample or a retired person.
-  bool _permanentDeletes(TableInfo t) => t == db.voiceProfiles || t == db.encryptedVoices;
+  // These IDs are never reused. Even a fast clock cannot resurrect them.
+  bool _permanentDeletes(TableInfo t) => t == db.voiceProfiles || t == db.encryptedVoices || t == db.summaryShares;
+
+  // An offline revocation must survive a newer edit from another device.
+  // Confirmed deletion outranks revocation, which outranks an active link.
+  int _retirement(TableInfo t, Map<String, Object?> row) {
+    if (!_permanentDeletes(t)) return 0;
+    if (row['deleted'] == 1) return 2;
+    return t == db.summaryShares && row['revoking'] == 1 ? 1 : 0;
+  }
 
   String get _root => 'projects/$projectId/databases/(default)/documents';
   String get _api => 'https://firestore.googleapis.com/v1';
@@ -180,8 +189,9 @@ class FirestoreSync {
         if (doc != null) {
           final data = _decode(t, doc['fields'] as _Json);
           final newer = (data['updated_at'] as int) >= (row['updated_at'] as int);
-          final differentDeletion = _permanentDeletes(t) && data['deleted'] != row['deleted'];
-          if (differentDeletion ? data['deleted'] == 1 : newer) {
+          final remoteState = _retirement(t, data);
+          final localState = _retirement(t, row);
+          if (remoteState != localState ? remoteState > localState : newer) {
             winners[name] = data;
             continue;
           }
@@ -327,7 +337,9 @@ class FirestoreSync {
       if (_localOnly.contains(c.name)) continue;
       final f = fields[c.name] as Map<String, dynamic>?;
       if (f == null || f.containsKey('nullValue')) {
-        row[c.name] = null;
+        // Pre-v6 summaries have no recorded language or pending actions.
+        row[c.name] = t == db.summaries && c.name == 'language' ? ''
+            : t == db.summaries && c.name == 'pending_actions' ? '[]' : null;
       } else if (f.containsKey('booleanValue')) {
         row[c.name] = f['booleanValue'] == true ? 1 : 0;
       } else if (f.containsKey('integerValue')) {
@@ -347,8 +359,11 @@ class FirestoreSync {
     // On a tie, converge on the cloud copy without rewriting identical rows in overlapping pages.
     final changed = fields.map((c) => '$name.$c IS NOT excluded.$c').join(' OR ');
     final newer = 'excluded.updated_at >= $name.updated_at';
+    final withinState = t == db.summaryShares
+        ? '(excluded.revoking > $name.revoking OR (excluded.revoking = $name.revoking AND $newer))'
+        : newer;
     final wins = _permanentDeletes(t)
-        ? '(excluded.deleted > $name.deleted OR (excluded.deleted = $name.deleted AND $newer))'
+        ? '(excluded.deleted > $name.deleted OR (excluded.deleted = $name.deleted AND $withinState))'
         : newer;
     final applied = await db.customUpdate(
       'INSERT INTO $name (${cols.join(', ')}, dirty) VALUES (${List.filled(cols.length, '?').join(', ')}, 0) '

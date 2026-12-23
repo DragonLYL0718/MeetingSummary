@@ -1,19 +1,51 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:meeting_summary/ai/gemini_client.dart';
+import 'package:meeting_summary/ai/gemini_retry.dart';
 import 'package:meeting_summary/ai/refiner.dart';
 import 'package:meeting_summary/audio/wav.dart';
 
 void main() {
-  Refiner setup(Future<http.Response> Function(http.Request) handle, {Future<void> Function(Duration)? waitToRetry}) {
+  Refiner setup(Future<http.Response> Function(http.Request) handle, {Future<void> Function(Duration)? waitToRetry, String fallback = ''}) {
     final client = GeminiClient('test', client: MockClient(handle));
     addTearDown(client.close);
-    return Refiner(client, model: 'test', waitToRetry: waitToRetry);
+    return Refiner(client, model: 'test', fallbackModel: fallback, waitToRetry: waitToRetry);
   }
+
+  test('inline refinement uses the fallback for the limited chunk and all later chunks', () async {
+    final calls = <String>[];
+    final progress = <RefineProgress>[];
+    final refiner = setup((request) async {
+      calls.add(jsonDecode(request.body)['model'] as String);
+      if (calls.length == 1) {
+        return http.Response('{"status":"failed","error":{"code":"rate_limit_exceeded"}}', 200);
+      }
+      return http.Response('{"output_text":"Test"}', 200);
+    }, fallback: 'backup', waitToRetry: (_) async => fail('A model switch should not wait'));
+    final pcm = Uint8List((Refiner.chunkSize(true).inMilliseconds + 1) * bytesPerMs);
+    final result = await refiner.refine(pcm, inline: true, onProgress: progress.add);
+    expect(result, hasLength(2));
+    expect(calls, ['test', 'backup', 'backup']);
+    expect(progress.first.activeFallback, isNull);
+    expect(progress.skip(1).map((p) => p.activeFallback), everyElement('backup'));
+    expect(progress.last.totalRetries, 1);
+  });
+
+  test('a Files API rate limit does not retry the same upload under another model', () async {
+    var calls = 0;
+    final refiner = setup((request) async {
+      expect(request.url.path, '/upload/v1beta/files');
+      calls++;
+      return http.Response('limited', 429);
+    }, fallback: 'backup', waitToRetry: (_) async => fail('Unexpected retry'));
+    await expectLater(refiner.refine(Uint8List(32)), throwsA(isA<GeminiRateLimit>()));
+    expect(calls, 1);
+  });
 
   test('inline retries only the current chunk and reports its range and retry counts', () async {
     var calls = 0;
@@ -78,7 +110,7 @@ void main() {
           return http.Response('{"file":{"name":"files/$uploads","uri":"test","state":"$state"}}', 200);
         case '/v1beta/interactions':
           return switch (++transcriptions) {
-            2 => http.Response('busy', 429, headers: {'retry-after': '12'}),
+            2 => http.Response('busy', 503, headers: {'retry-after': '12'}),
             7 => http.Response('busy', 503, headers: {'retry-after': '180'}),
             >= 8 => http.Response('{"output_text":"Recovered"}', 200),
             _ => http.Response('unavailable', 503),
@@ -96,7 +128,7 @@ void main() {
     expect(waits.first.stage, RefineStage.uploading);
     expect(waits.skip(1).map((p) => p.stage), everyElement(RefineStage.transcribing));
     expect(waits[1].reason, contains('503'));
-    expect(waits[2].reason, contains('429'));
+    expect(waits[2].reason, contains('503'));
     expect(waits.map((p) => p.retries), [0, 1, 2, 3, 4, 5, 6, 7]);
     expect(progress.last.totalRetries, 8);
     // Cleanup runs independently, so the user can save before DELETE returns.

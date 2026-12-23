@@ -27,8 +27,8 @@ Future<void> showDeviceSignIn(BuildContext context) =>
     showAppDialog<void>(context, (_) => const _DeviceSignInDialog(), dismissible: false);
 
 /// Scans with the camera where there is one, otherwise asks for the pasted code.
-Future<String?> _readCode(BuildContext context, {required bool scan}) async {
-  if (!scan) return promptText(context, title: tr('Paste the sign-in code'), hint: 'MSLOGIN1.…', lines: 3);
+Future<String?> readDeviceCode(BuildContext context, {required bool scan, String prefix = 'MSLOGIN1.', String? title}) async {
+  if (!scan) return promptText(context, title: title ?? tr('Paste the sign-in code'), hint: '$prefix…', lines: 3);
   var done = false;
   return showAppDialog<String>(
     context,
@@ -41,7 +41,7 @@ Future<String?> _readCode(BuildContext context, {required bool scan}) async {
           borderRadius: BorderRadius.circular(18),
           child: MobileScanner(
             onDetect: (cap) {
-              final v = cap.barcodes.map((b) => b.rawValue).whereType<String>().where((v) => v.contains('MSLOGIN1.'));
+              final v = cap.barcodes.map((b) => b.rawValue).whereType<String>().where((v) => v.contains(prefix));
               if (done || v.isEmpty) return;
               done = true;
               Navigator.pop(ctx, v.first);
@@ -61,10 +61,11 @@ Future<String?> _readCode(BuildContext context, {required bool scan}) async {
 }
 
 /// QR code on a white tile, with its countdown and a copy button.
-class _CodeTile extends StatelessWidget {
-  const _CodeTile({required this.code, required this.expires});
+class DeviceCodeTile extends StatelessWidget {
+  const DeviceCodeTile({super.key, required this.code, required this.expires, this.copyLabel});
   final String code;
   final DateTime expires;
+  final String? copyLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -80,13 +81,12 @@ class _CodeTile extends StatelessWidget {
         ),
       ),
       const SizedBox(height: 10),
-      Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+      Wrap(alignment: WrapAlignment.center, crossAxisAlignment: WrapCrossAlignment.center, spacing: 12, children: [
         Text(
           expired ? tr('Expired') : tr('Expires in {0}', ['${left.inMinutes}:${(left.inSeconds % 60).toString().padLeft(2, '0')}']),
           style: TStyle.mono(context, color: expired ? context.c.record : context.c.text2),
         ),
-        const SizedBox(width: 12),
-        Btn(tr('Copy code'), icon: Icons.copy_rounded, dense: true, kind: BtnKind.ghost, onPressed: expired
+        Btn(copyLabel ?? tr('Copy code'), icon: Icons.copy_rounded, dense: true, kind: BtnKind.ghost, onPressed: expired
             ? null
             : () async {
                 await Clipboard.setData(ClipboardData(text: code));
@@ -112,8 +112,8 @@ class _OrDivider extends StatelessWidget {
 }
 
 /// Big confirmation digits shown on both devices.
-class _ConfirmDigits extends StatelessWidget {
-  const _ConfirmDigits(this.code);
+class DeviceConfirmDigits extends StatelessWidget {
+  const DeviceConfirmDigits(this.code, {super.key});
   final String code;
 
   @override
@@ -126,7 +126,7 @@ class _ConfirmDigits extends StatelessWidget {
 }
 
 /// Ticks every second so countdowns move; polls on every other tick.
-mixin _Ticker<T extends StatefulWidget> on State<T> {
+mixin DeviceCodeTicker<T extends StatefulWidget> on State<T> {
   Timer? _tick;
   bool _polling = false;
   int _n = 0;
@@ -159,7 +159,7 @@ class _AddDeviceDialog extends ConsumerStatefulWidget {
   ConsumerState<_AddDeviceDialog> createState() => _AddDeviceDialogState();
 }
 
-class _AddDeviceDialogState extends ConsumerState<_AddDeviceDialog> with _Ticker {
+class _AddDeviceDialogState extends ConsumerState<_AddDeviceDialog> with DeviceCodeTicker {
   LoginOffer? offer;
   String? error;
   bool sendKey = true;
@@ -197,7 +197,7 @@ class _AddDeviceDialogState extends ConsumerState<_AddDeviceDialog> with _Ticker
   }
 
   Future<void> _scan(bool camera) async {
-    final text = await _readCode(context, scan: camera);
+    final text = await readDeviceCode(context, scan: camera);
     if (text == null || text.trim().isEmpty || !mounted) return;
     try {
       final code = LoginCode.parse(text);
@@ -249,7 +249,7 @@ class _AddDeviceDialogState extends ConsumerState<_AddDeviceDialog> with _Ticker
               Text(tr('On the new device open Settings → Account and sync → Sign in with QR code, and scan this code.'), style: TStyle.body(context)),
               const SizedBox(height: 16),
               if (o == null && error == null) const Center(child: Padding(padding: EdgeInsets.all(40), child: CircularProgressIndicator())),
-              if (o != null) _CodeTile(code: o.code.encode(), expires: o.expires),
+              if (o != null) DeviceCodeTile(code: o.code.encode(), expires: o.expires),
               if (o != null && DateTime.now().isAfter(o.expires))
                 Center(child: Padding(padding: const EdgeInsets.only(top: 8), child: Btn(tr('New code'), icon: Icons.refresh, onPressed: _newOffer))),
               const _OrDivider(),
@@ -266,7 +266,7 @@ class _AddDeviceDialogState extends ConsumerState<_AddDeviceDialog> with _Ticker
                     : tr('Check that the new device shows the same digits, then allow it.'),
                 style: TStyle.body(context),
               ),
-              if (p.confirm != null) ...[const SizedBox(height: 14), _ConfirmDigits(p.confirm!)],
+              if (p.confirm != null) ...[const SizedBox(height: 14), DeviceConfirmDigits(p.confirm!)],
               if (hasKey) ...[
                 const SizedBox(height: 8),
                 CheckboxListTile(
@@ -299,7 +299,7 @@ class _DeviceSignInDialog extends ConsumerStatefulWidget {
   ConsumerState<_DeviceSignInDialog> createState() => _DeviceSignInDialogState();
 }
 
-class _DeviceSignInDialogState extends ConsumerState<_DeviceSignInDialog> with _Ticker {
+class _DeviceSignInDialogState extends ConsumerState<_DeviceSignInDialog> with DeviceCodeTicker {
   /// This device's own code, shown when its Firebase settings are filled in.
   LoginRequest? own;
 
@@ -363,7 +363,7 @@ class _DeviceSignInDialogState extends ConsumerState<_DeviceSignInDialog> with _
   }
 
   Future<void> _scan(bool camera) async {
-    final text = await _readCode(context, scan: camera);
+    final text = await readDeviceCode(context, scan: camera);
     if (text == null || text.trim().isEmpty || !mounted) return;
     setState(() => error = null);
     try {
@@ -389,7 +389,7 @@ class _DeviceSignInDialogState extends ConsumerState<_DeviceSignInDialog> with _
             if (c != null) ...[
               Text(tr('On the signed-in device, check that it shows these digits and tap Allow.'), style: TStyle.body(context)),
               const SizedBox(height: 14),
-              _ConfirmDigits(c.confirm),
+              DeviceConfirmDigits(c.confirm),
               const SizedBox(height: 14),
               Row(mainAxisAlignment: MainAxisAlignment.center, children: [
                 const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)),
@@ -410,7 +410,7 @@ class _DeviceSignInDialogState extends ConsumerState<_DeviceSignInDialog> with _
                 const _OrDivider(),
                 Text(tr('Or let the signed-in device scan this code (Add a device → Scan QR code):'), style: TStyle.caption(context)),
                 const SizedBox(height: 12),
-                _CodeTile(code: o.code!.encode(), expires: o.expires),
+                DeviceCodeTile(code: o.code!.encode(), expires: o.expires),
                 if (DateTime.now().isAfter(o.expires))
                   Center(child: Padding(padding: const EdgeInsets.only(top: 8), child: Btn(tr('New code'), icon: Icons.refresh, onPressed: _newRequest))),
                 if (finishing) ...[const SizedBox(height: 10), Text(tr('Signing in…'), style: TStyle.caption(context), textAlign: TextAlign.center)],
