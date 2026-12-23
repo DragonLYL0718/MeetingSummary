@@ -1,0 +1,28 @@
+name = "meeting-summary-shares"
+main = "worker.mjs"
+compatibility_date = "2025-10-01"
+workers_dev = true
+
+[observability]
+enabled = false
+
+[vars]
+ALLOWED_ORIGINS = "https://meeting.rayleigh-lin.top"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "meeting-summary-shares"
+database_id = "REPLACE_WITH_D1_DATABASE_ID"
+
+[triggers]
+crons = ["*/10 * * * *"]
+
+[[ratelimits]]
+name = "CREATES"
+namespace_id = "8141"
+simple = { limit = 10, period = 60 }
+
+[[ratelimits]]
+name = "REQUESTS"
+namespace_id = "8142"
+simple = { limit = 120, period = 60 }

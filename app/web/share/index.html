@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex,nofollow,noarchive">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta name="share-api" content="/api/shares/">
+  <title>MeetingSummary</title>
+  <link rel="stylesheet" href="/share/reader.css">
+  <script type="module" src="/share/reader.js"></script>
+</head>
+<body>
+  <header>
+    <span class="wordmark">
+      <svg viewBox="0 0 36 36" aria-hidden="true">
+        <rect x="0" y="0" width="36" height="36" rx="11"/>
+        <path d="M8 16v4m5-10v16m5-13v10m5-15v20m5-13v6"/>
+      </svg>
+      MeetingSummary
+    </span>
+    <span class="readonly" id="readonly" hidden></span>
+  </header>
+  <main>
+    <div id="gate" role="status" aria-live="polite">
+      <svg class="lock" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M7 10V7a5 5 0 0 1 10 0v3M12 14v3"/>
+        <rect x="4" y="10" width="16" height="11" rx="3"/>
+      </svg>
+      <h1 id="status">MeetingSummary</h1>
+      <p id="message"></p>
+      <noscript>Enable JavaScript to open the encrypted summary.</noscript>
+      <form hidden autocomplete="off">
+        <label for="password" id="prompt"></label>
+        <input type="password" id="password" maxlength="1024" required autocomplete="off" spellcheck="false">
+        <p id="error" role="alert"></p>
+        <button type="submit" id="open"></button>
+      </form>
+      <button type="button" id="retry" hidden></button>
+    </div>
+    <article hidden></article>
+  </main>
+</body>
+</html>

@@ -17,6 +17,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.x'
+      - run: node --test ../sharing/test/*.test.mjs
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
@@ -34,6 +38,10 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
       - run: flutter build web --release
+      - name: Configure the share API proxy
+        env:
+          SHARE_WORKER_ORIGIN: ${{ vars.SHARE_WORKER_ORIGIN }}
+        run: node tool/configure_share_proxy.mjs
       - uses: actions/upload-artifact@v5
         with:
           name: MeetingSummary-web
