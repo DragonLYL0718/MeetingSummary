@@ -39,16 +39,6 @@ class GeminiClient {
     throw GeminiException(msg, r.statusCode, int.tryParse(r.headers['retry-after'] ?? ''));
   }
 
-  // Some endpoints report a failed operation inside a successful HTTP response.
-  int? _errorCode(Object? error) {
-    if (error is! Map) return null;
-    const limits = {'429', 'resource_exhausted', 'rate_limit_exceeded', 'quota_exceeded', 'too_many_requests'};
-    for (final field in ['code', 'status', 'type']) {
-      if (limits.contains(error[field]?.toString().toLowerCase())) return 429;
-    }
-    return int.tryParse('${error['code']}');
-  }
-
   /// Returns the text of the first candidate. With [schema], the reply is JSON.
   Future<String> generate({
     required String model,
@@ -80,9 +70,6 @@ class GeminiClient {
     );
     if (r.statusCode != 200) _fail(r);
     final j = jsonDecode(utf8.decode(r.bodyBytes)) as Map<String, dynamic>;
-    if (j['error'] case final Map error) {
-      throw GeminiException(error['message']?.toString() ?? tr('Could not read the response from Gemini.'), _errorCode(error));
-    }
     final parts = (((j['candidates'] as List?)?.firstOrNull as Map?)?['content'] as Map?)?['parts'] as List?;
     if (parts == null || parts.isEmpty) {
       throw GeminiException(tr('The model returned nothing ({0})', [j['promptFeedback'] ?? 'empty']));
@@ -273,7 +260,7 @@ class GeminiClient {
     final status = result['status']?.toString().toLowerCase();
     if (error != null || const {'failed', 'cancelled', 'canceled', 'incomplete', 'in_progress'}.contains(status)) {
       final message = error is Map ? error['message'] : error;
-      final code = _errorCode(error);
+      final code = error is Map ? int.tryParse('${error['code']}') : null;
       throw GeminiException(message?.toString() ?? tr('Gemini did not finish transcribing this segment.'), code);
     }
     return result;

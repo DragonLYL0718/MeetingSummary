@@ -52,7 +52,7 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  Finder project(String name) => find.descendant(of: find.byType(SliverReorderableList), matching: find.text(name));
+  Finder project(String name) => find.descendant(of: find.byType(ReorderableListView), matching: find.text(name));
 
   void expectOrder(WidgetTester tester, List<String> names) {
     final positions = [for (final name in names) tester.getCenter(project(name)).dy];
@@ -109,97 +109,6 @@ void main() {
     await sort(tester, 'Created (oldest first)');
     await sort(tester, 'Manual order');
     expectOrder(tester, ['Gamma', 'Alpha', 'Beta']);
-    await tester.pumpWidget(const SizedBox());
-    await tester.pumpAndSettle();
-  });
-
-  testWidgets('starred projects keep their own order across sorts, activity and drags', (tester) async {
-    await showShell(tester);
-    await move(tester, 'Beta', 'Alpha', PointerDeviceKind.mouse);
-    await action(tester, 'Alpha', 'Star project');
-    await action(tester, 'Gamma', 'Star project');
-    expectOrder(tester, ['Alpha', 'Gamma', 'Beta']);
-    final repo = container.read(repoProvider);
-    await repo.createProject('Delta');
-    await sort(tester, 'Created (newest first)');
-    expectOrder(tester, ['Alpha', 'Gamma', 'Delta', 'Beta']);
-    await sort(tester, 'Created (oldest first)');
-    expectOrder(tester, ['Alpha', 'Gamma', 'Beta', 'Delta']);
-    await sort(tester, 'Recently updated');
-    await repo.updateProject('c', const ProjectsCompanion());
-    await tester.pumpAndSettle();
-    expectOrder(tester, ['Alpha', 'Gamma', 'Delta', 'Beta']);
-
-    await move(tester, 'Gamma', 'Alpha', PointerDeviceKind.mouse);
-    expectOrder(tester, ['Gamma', 'Alpha', 'Delta', 'Beta']);
-    final saved = await container.read(settingsStoreProvider).load();
-    expect(saved.starredProjectIds, ['c', 'a']);
-    expect(saved.projectSort, ProjectSort.updated);
-    expect(saved.projectOrder, ['b', 'a', 'c']);
-    await action(tester, 'Alpha', 'Unstar project');
-    expectOrder(tester, ['Gamma', 'Delta', 'Beta', 'Alpha']);
-    await move(tester, 'Beta', 'Delta', PointerDeviceKind.mouse);
-    expectOrder(tester, ['Gamma', 'Beta', 'Delta', 'Alpha']);
-    expect(container.read(settingsProvider).projectSort, ProjectSort.manual);
-    expect(container.read(settingsProvider).starredProjectIds, ['c']);
-    await tester.pumpWidget(const SizedBox());
-    await tester.pumpAndSettle();
-  });
-
-  testWidgets('the sidebar star button pins without opening and archived stars retain their slots', (tester) async {
-    await showShell(tester);
-    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
-    await mouse.addPointer(location: tester.getCenter(project('Gamma')));
-    await tester.pumpAndSettle();
-    await mouse.down(tester.getCenter(find.byTooltip('Star project')));
-    await mouse.up();
-    await mouse.removePointer();
-    await tester.pumpAndSettle();
-    expect(container.read(sectionProvider), const Section(SectionKind.home));
-    expectOrder(tester, ['Gamma', 'Alpha', 'Beta']);
-    expect(find.byTooltip('Unstar project'), findsOneWidget);
-    await action(tester, 'Alpha', 'Star project');
-    await action(tester, 'Beta', 'Star project');
-    await action(tester, 'Alpha', 'Archive project');
-    expect(project('Alpha'), findsNothing);
-    await move(tester, 'Beta', 'Gamma', PointerDeviceKind.mouse);
-    await tap(tester, find.byTooltip('Archived projects'));
-    await tap(tester, find.byTooltip('Unarchive project'));
-    expectOrder(tester, ['Beta', 'Alpha', 'Gamma']);
-    expect(container.read(settingsProvider).starredProjectIds, ['b', 'a', 'c']);
-    await tester.pumpWidget(const SizedBox());
-    await tester.pumpAndSettle();
-  });
-
-  testWidgets('phone stars support touch reordering and unstar without changing the sort', (tester) async {
-    await showShell(tester, phone: true);
-    await sort(tester, 'Created (newest first)');
-    await tap(tester, find.byTooltip('Star project').last);
-    await tap(tester, find.byTooltip('Project actions').last);
-    await tap(tester, find.text('Star project'));
-    expectOrder(tester, ['Alpha', 'Beta', 'Gamma']);
-    await move(tester, 'Beta', 'Alpha', PointerDeviceKind.touch);
-    expectOrder(tester, ['Beta', 'Alpha', 'Gamma']);
-    await tap(tester, find.byTooltip('Unstar project').last);
-    expectOrder(tester, ['Beta', 'Gamma', 'Alpha']);
-    expect(container.read(settingsProvider).projectSort, ProjectSort.newest);
-    expect(container.read(settingsProvider).starredProjectIds, ['b']);
-    await tester.pumpWidget(const SizedBox());
-    await tester.pumpAndSettle();
-  });
-
-  testWidgets('a drag past the divider stays in its group and keeps pending synced stars', (tester) async {
-    await showShell(tester);
-    await container.read(settingsProvider.notifier).update(
-      (s) => s.copyWith(projectSort: ProjectSort.newest, starredProjectIds: ['a', 'pending', 'b']),
-    );
-    await tester.pumpAndSettle();
-    expectOrder(tester, ['Alpha', 'Beta', 'Gamma']);
-    await move(tester, 'Alpha', 'Gamma', PointerDeviceKind.mouse);
-    expectOrder(tester, ['Beta', 'Alpha', 'Gamma']);
-    expect(container.read(settingsProvider).starredProjectIds, ['b', 'pending', 'a']);
-    expect(container.read(settingsProvider).projectSort, ProjectSort.newest);
-    expect((await db.select(db.projects).get()).every((p) => !p.dirty), isTrue);
     await tester.pumpWidget(const SizedBox());
     await tester.pumpAndSettle();
   });

@@ -8,7 +8,6 @@ import '../../data/repo.dart';
 import '../../l10n/l10n.dart';
 import '../../state/services.dart';
 import '../../state/summary_jobs.dart';
-import '../add_todo.dart';
 import '../common.dart';
 import '../import_audio.dart';
 import '../shell.dart';
@@ -56,15 +55,12 @@ class _ProjectPageState extends ConsumerState<ProjectPage> {
             ],
           ),
           Row(children: [
-            Expanded(child: Segmented<String>(
+            Segmented<String>(
               options: [('rec', tr('Recordings {0}', [recs.length])), ('sum', tr('Summaries {0}', [summaries.length])), ('todo', tr('To-dos {0}', [todos.where((t) => !t.done).length]))],
               value: tab,
               onChanged: (v) => setState(() => tab = v),
-            )),
-            if (tab == 'todo') ...[
-              const SizedBox(width: 8),
-              AddTodoButton(projectId: project.id, iconOnly: !context.isDesktop),
-            ],
+            ),
+            const Spacer(),
             if (tab == 'rec' && recs.isNotEmpty)
               Btn(sel.selected.isEmpty ? tr('Select') : tr('Select all'), kind: BtnKind.ghost, dense: true,
                   onPressed: () => sel.selectAll(recs.map((r) => r.id))),
@@ -91,7 +87,7 @@ class _ProjectPageState extends ConsumerState<ProjectPage> {
           ],
           if (tab == 'todo') ...[
             if (todos.isEmpty)
-              EmptyHint(tr('Add a to-do here or get one from a meeting summary.'), icon: Icons.checklist_rounded)
+              EmptyHint(tr('To-dos taken from summaries show up here.'), icon: Icons.checklist_rounded)
             else
               AppCard(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8), child: Column(children: [
                 for (final t in todos) TodoTile(t, showProject: false),

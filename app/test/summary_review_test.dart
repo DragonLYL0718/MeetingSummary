@@ -13,10 +13,7 @@ import 'package:meeting_summary/data/database.dart';
 import 'package:meeting_summary/data/repo.dart';
 import 'package:meeting_summary/l10n/l10n.dart';
 import 'package:meeting_summary/l10n/zh.dart';
-import 'package:meeting_summary/settings/settings.dart';
 import 'package:meeting_summary/state/services.dart';
-import 'package:meeting_summary/ui/pages/home.dart';
-import 'package:meeting_summary/ui/pages/lists.dart';
 import 'package:meeting_summary/ui/pages/project.dart';
 import 'package:meeting_summary/ui/pages/summary.dart';
 import 'package:meeting_summary/ui/theme.dart';
@@ -68,7 +65,7 @@ void main() {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = size;
     await tester.pumpWidget(ProviderScope(
-      overrides: [dbProvider.overrideWithValue(db), initialSettingsProvider.overrideWithValue(const AppSettings())],
+      overrides: [dbProvider.overrideWithValue(db)],
       child: MaterialApp(
         theme: buildTheme(Brightness.light),
         home: Scaffold(body: page),
@@ -123,73 +120,8 @@ void main() {
       await tap(tester, find.text('移除'));
       expect(find.text('待办 $count'), findsOneWidget);
     }
-    expect(find.text('可以手动添加待办，也可以从会议总结中提取。'), findsOneWidget);
+    expect(find.text('总结里提取的待办会出现在这里。'), findsOneWidget);
     expect(find.byType(AppCard), findsNothing);
-    expect(find.byTooltip('添加待办'), findsOneWidget);
-    await tester.pumpWidget(const SizedBox());
-    await tester.pumpAndSettle();
-  });
-
-  testWidgets('project to-dos can be added without a summary and survive a layout change', (tester) async {
-    L10n.use('zh-Hans', '简体中文', zh);
-    final empty = (await tester.runAsync(() => repo.createProject('New project')))!;
-    await showPage(tester, const Size(360, 720), page: ProjectPage(projectId: empty));
-    await tap(tester, find.text('待办 0'));
-    await tap(tester, find.byTooltip('添加待办'));
-    final fields = find.byType(TextField);
-    expect(find.text('保存到'), findsNothing);
-    await tester.enterText(fields.first, '  ');
-    await tester.pump();
-    expect(tester.widget<Btn>(find.widgetWithText(Btn, '添加')).onPressed, isNull);
-    await tester.enterText(fields.first, 'Discard this');
-    await tap(tester, find.text('取消'));
-    expect(find.text('待办 0'), findsOneWidget);
-
-    await tap(tester, find.byTooltip('添加待办'));
-    await tester.enterText(fields.first, '  Review draft  ');
-    await tester.enterText(fields.at(1), '  Sam ');
-    await tester.enterText(fields.last, ' 01/07 ');
-    tester.view.physicalSize = const Size(1200, 900);
-    await tester.pumpAndSettle();
-    await tap(tester, find.text('添加'));
-    expect(find.text('待办 1'), findsOneWidget);
-    expect(find.text('添加待办'), findsOneWidget);
-    expect(find.text('Review draft'), findsOneWidget);
-    expect(find.text('Sam · 01/07'), findsOneWidget);
-    final added = await (db.select(db.actionItems)..where((a) => a.projectId.equals(empty))).getSingle();
-    expect(added.summaryId, isNull);
-    await tap(tester, find.byType(Checkbox));
-    expect(find.text('待办 0'), findsOneWidget);
-    await tester.pumpWidget(const SizedBox());
-    await tester.pumpAndSettle();
-  });
-
-  testWidgets('all to-dos can add to a project alongside its summary items', (tester) async {
-    await showPage(tester, const Size(375, 720), page: const TodosPage());
-    await tap(tester, find.text('Add to-do'));
-    await tester.enterText(find.byType(TextField).first, 'Book a room');
-    await tap(tester, find.text('Unfiled'));
-    await tap(tester, find.text('Test project').last);
-    await tap(tester, find.text('Add'));
-    expect(find.text('3 open'), findsOneWidget);
-    expect(find.text('Book a room'), findsOneWidget);
-    final added = await (db.select(db.actionItems)..where((a) => a.body.equals('Book a room'))).getSingle();
-    expect(added.projectId, project);
-    expect(added.summaryId, isNull);
-    await tester.pumpWidget(const SizedBox());
-    await tester.pumpAndSettle();
-  });
-
-  testWidgets('Home accepts a text-only unfiled to-do from the keyboard', (tester) async {
-    await showPage(tester, const Size(1440, 900), page: const HomePage());
-    await tap(tester, find.byTooltip('Add to-do'));
-    await tester.enterText(find.byType(TextField).first, 'Send invite');
-    await tester.testTextInput.receiveAction(TextInputAction.done);
-    await tester.pumpAndSettle();
-    expect(find.text('Send invite'), findsOneWidget);
-    final added = await (db.select(db.actionItems)..where((a) => a.body.equals('Send invite'))).getSingle();
-    expect(added.projectId, isNull);
-    expect(added.summaryId, isNull);
     await tester.pumpWidget(const SizedBox());
     await tester.pumpAndSettle();
   });

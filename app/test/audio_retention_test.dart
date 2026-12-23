@@ -13,7 +13,6 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:meeting_summary/ai/gemini_client.dart';
-import 'package:meeting_summary/ai/gemini_retry.dart';
 import 'package:meeting_summary/ai/refiner.dart';
 import 'package:meeting_summary/audio/audio_store.dart';
 import 'package:meeting_summary/audio/audio_store_web.dart';
@@ -44,7 +43,6 @@ void main() {
   ProviderContainer setup(
     AudioPolicy policy, {
     bool hasKey = true,
-    String fallback = '',
     Future<void> Function(Duration)? wait,
     Future<List<double>> Function(Uint8List)? encode,
   }) {
@@ -76,7 +74,7 @@ void main() {
       overrides: [
         dbProvider.overrideWithValue(db),
         audioStoreProvider.overrideWithValue(audio),
-        initialSettingsProvider.overrideWithValue(AppSettings(audioPolicy: policy, geminiKey: hasKey ? 'test' : '', refineFallbackModel: fallback)),
+        initialSettingsProvider.overrideWithValue(AppSettings(audioPolicy: policy, geminiKey: hasKey ? 'test' : '')),
         geminiProvider.overrideWithValue(hasKey ? client : null),
         if (encode != null) voiceServiceProvider.overrideWith((ref) => VoiceService(ref.watch(repoProvider), encode)),
         jobsProvider.overrideWith((ref) => Jobs(ref, waitToRetry: (delay) async {
@@ -322,8 +320,8 @@ void main() {
     expect(jobs.busy, isFalse);
   });
 
-  test('refinement stays running and reuses the upload after switching models', () async {
-    setup(AudioPolicy.afterRefine, fallback: 'backup');
+  test('refinement stays running and reuses the upload until a retry succeeds', () async {
+    setup(AudioPolicy.afterRefine);
     await record(text: 'Original', kind: 'refined');
     var attempts = 0;
     transcribe = () async {
@@ -340,7 +338,7 @@ void main() {
     };
 
     await jobs.refine('a');
-    expect(retries, [const Duration(seconds: 5)]);
+    expect(retries, [const Duration(seconds: 12), const Duration(seconds: 5)]);
     expect(requests, [
       '/upload/v1beta/files',
       '/upload',
@@ -351,39 +349,7 @@ void main() {
     ]);
     expect((await repo.recording('a'))!.refineStatus, 'done');
     expect((await repo.bestTranscript('a'))!.plainText, 'Recovered');
-    expect((await repo.bestTranscript('a'))!.model, 'backup');
     expect(await audio.exists('db:a'), isFalse);
-  });
-
-  test('both models limited keeps the audio, transcript and completed chunks for manual resume', () async {
-    setup(AudioPolicy.afterRefine, fallback: 'backup');
-    final offset = Refiner.chunkSize(false).inMilliseconds;
-    await record(text: 'Original', kind: 'refined', durationMs: offset + 1000);
-    var calls = 0;
-    transcribe = () async => switch (++calls) {
-      1 => http.Response('{"output_text":"First"}', 200),
-      <= 4 => http.Response('limited', 429),
-      _ => http.Response('{"output_text":"Last"}', 200),
-    };
-    await expectLater(jobs.refine('a'), throwsA(isA<GeminiRateLimit>()));
-    expect(calls, 3);
-    expect(retries, isEmpty);
-    expect(jobs.busy, isFalse);
-    final rec = (await repo.recording('a'))!;
-    expect(rec.refineStatus, 'failed');
-    expect(rec.refineError, contains('429'));
-    expect(await audio.exists(rec.audioPath), isTrue);
-    expect((await repo.bestTranscript('a'))!.plainText, 'Original');
-    final checkpoint = (await repo.refineCheckpoint('a'))!;
-    expect(checkpoint.completed, 1);
-    expect(checkpoint.modelsUsed, [Models.refine]);
-    await jobs.refine('a');
-    expect(calls, 5);
-    final result = (await repo.bestTranscript('a'))!;
-    expect(result.plainText, 'First\nLast');
-    expect(result.model, '${Models.refine} + backup');
-    expect(await repo.refineCheckpoint('a'), isNull);
-    expect(await audio.exists(rec.audioPath), isFalse);
   });
 
   test('a rejected key fails immediately without deleting the local recording', () async {

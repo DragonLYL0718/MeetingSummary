@@ -31,14 +31,6 @@ Use `flutter run -d <device-id>` to launch the app. For macOS window changes, ch
 
 The native runners handle platform-specific audio. Start with [iOS](ios/Runner/), [macOS](macos/Runner/), [Windows](windows/runner/), or [Android](android/app/src/main/kotlin/top/rayleighlin/meeting_summary/). The [web shell](web/) loads the browser database worker and Google sign-in helper.
 
-## Summary sharing
-
-Use Node 22.13 or newer for the Dart-to-reader interoperability test and the [Worker tests](../sharing/README.md). Run `node --test ../sharing/test/*.test.mjs` from this directory. The tests use synthetic meetings, an in-memory SQLite database and the browser reader's Web Crypto module.
-
-The [sharing controller](lib/state/summary_sharing.dart) publishes updates for active links. The [language controller](lib/state/summary_languages.dart) reuses saved translations. The [device authorization service](lib/state/share_authority.dart) stores the management key in secure storage scoped to the library. Check link creation, translation, offline retries and revocation using the [local service](../sharing/README.md#local-verification).
-
-The web build includes the standalone reader in `build/web/share/`. On Vercel, run `node tool/configure_share_proxy.mjs` after building with `SHARE_WORKER_ORIGIN` set to the HTTPS Worker origin. CI reads this from the corresponding repository variable. The generated `vercel.json` contains no rewrite when the variable is unset.
-
 ## iOS development
 
 Use Xcode 26 or later with the iOS SDK and Swift Package Manager. The app and [share extension](ios/ShareExtension/) target iOS 15. The [recording widget](ios/RecordingWidget/) targets iOS 16.2. Both Apple runners compile [SystemLive.swift](macos/Runner/SystemLive.swift) and [SystemTranscriber.swift](macos/Runner/SystemTranscriber.swift) for on-device services on supported OS versions.

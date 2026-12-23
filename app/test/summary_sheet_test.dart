@@ -45,7 +45,7 @@ void main() {
     addTearDown(client.close);
     container = ProviderContainer(overrides: [
       dbProvider.overrideWithValue(db),
-      initialSettingsProvider.overrideWithValue(const AppSettings(geminiKey: 'test', summaryFallbackModel: 'backup')),
+      initialSettingsProvider.overrideWithValue(const AppSettings(geminiKey: 'test')),
       geminiProvider.overrideWithValue(client),
     ]);
     addTearDown(container.dispose);
@@ -122,34 +122,6 @@ void main() {
     pending.complete(success);
     await Future<void>.delayed(Duration.zero);
     expect(await db.select(db.summaries).get(), isEmpty);
-  });
-
-  testWidgets('both models limited stops a background summary and keeps the draft for another attempt', (tester) async {
-    final backup = Completer<http.Response>();
-    respond = () async => attempts == 1 ? http.Response('limited', 429) : backup.future;
-    await openSheet(tester, const Size(1100, 900));
-    await tester.enterText(find.byType(TextField), 'Focus on decisions');
-    await tester.tap(find.text('Generate'));
-    await tester.pump();
-    expect(attempts, 2);
-    expect(find.textContaining('Using fallback model · backup'), findsWidgets);
-    await tester.tap(find.text('Run in background'));
-    await tester.pumpAndSettle();
-    backup.complete(http.Response('limited', 429));
-    await tester.pumpAndSettle();
-    await tester.pump(const Duration(minutes: 5));
-    expect(attempts, 2);
-    expect(container.read(jobsProvider).busy, isFalse);
-    await tester.tap(find.text('Summary failed · Review'));
-    await tester.pumpAndSettle();
-    expect(find.textContaining('Both ${Models.summary} and backup'), findsOneWidget);
-    expect(find.text('Focus on decisions'), findsOneWidget);
-    expect(find.text('Stop generation'), findsNothing);
-    respond = () async => success;
-    await tester.tap(find.text('Generate'));
-    await tester.pumpAndSettle();
-    expect(attempts, 3);
-    expect((await db.select(db.summaries).getSingle()).model, Models.summary);
   });
 
   testWidgets('stopping summary retries keeps the draft for a fresh generation', (tester) async {
@@ -304,20 +276,6 @@ void main() {
     expect(await db.select(db.summaries).get(), hasLength(1));
     await tester.pumpWidget(const SizedBox());
     await tester.pumpAndSettle();
-  });
-
-  testWidgets('Chinese summary shows both rate-limited models without a retry timer', (tester) async {
-    L10n.use('zh-Hans', '简体中文', zh);
-    addTearDown(() => L10n.use('en', 'English', const {}));
-    respond = () async => http.Response('limited', 429);
-    await openSheet(tester, const Size(375, 800));
-    await tester.tap(find.text('生成'));
-    await tester.pumpAndSettle();
-    await tester.pump(const Duration(minutes: 5));
-    expect(find.text('主模型 ${Models.summary} 和备用模型 backup 均已限流（429），已停止重试。'), findsOneWidget);
-    expect(find.text('生成').hitTestable(), findsOneWidget);
-    expect(find.text('后台运行'), findsNothing);
-    expect(attempts, 2);
   });
 
   testWidgets('the Chinese stop button remains available during a retry after resizing', (tester) async {

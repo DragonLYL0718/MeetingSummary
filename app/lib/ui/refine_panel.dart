@@ -97,10 +97,6 @@ class RefinePanel extends ConsumerWidget {
               Text(tr('Stopped at segment {0} of {1}', [done + 1, total]), style: TStyle.caption(context)),
           ]),
         ],
-        if (live?.activeFallback case final model?) ...[
-          const SizedBox(height: 8),
-          Text(tr('Using fallback model · {0}', [model]), style: TStyle.caption(context)),
-        ],
         if (live != null && waiting) ...[
           const SizedBox(height: 10),
           RetryNotice(reason: live.reason!, retryAt: live.retryAt!, number: live.retries + 1),

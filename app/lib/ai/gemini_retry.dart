@@ -9,59 +9,10 @@ class GeminiStopped implements Exception {
   const GeminiStopped();
 }
 
-/// A terminal quota error. Never pass the server response or request URL to the UI.
-class GeminiRateLimit implements Exception {
-  const GeminiRateLimit(this.message);
-  final String message;
-
-  @override
-  String toString() => message;
-}
-
-/// One selection per job, shared by its chunks, captions or translation batches.
-class GeminiModels {
-  GeminiModels(String primary, String fallback)
-      : primary = primary.trim(), _fallback = fallback.trim();
-
-  final String primary;
-  final String _fallback;
-  bool _switched = false;
-  bool _exhausted = false;
-
-  String get current => _switched ? _fallback : primary;
-  bool get usingFallback => _switched;
-  bool get exhausted => _exhausted;
-
-  GeminiRateLimit get _limit => GeminiRateLimit(_switched
-      ? tr('Both {0} and {1} reached their rate limits (429). Retries stopped.', [primary, _fallback])
-      : tr('{0} reached its rate limit (429). No fallback model is set. Retries stopped.', [primary]));
-
-  void switchOrThrow() {
-    if (!_switched && _fallback.isNotEmpty && _fallback != primary) {
-      _switched = true;
-      return;
-    }
-    _exhausted = true;
-    throw _limit;
-  }
-
-  Future<T> run<T>(Future<T> Function(String model) request) async {
-    if (_exhausted) throw _limit;
-    while (true) {
-      try {
-        return await request(current);
-      } on GeminiException catch (e) {
-        if (e.status != 429) rethrow;
-        switchOrThrow();
-      }
-    }
-  }
-}
-
 typedef RetryWait = ({DateTime retryAt, String reason});
 
 /// Counts retries already started. A null wait means the request is in flight.
-typedef RetryProgress = void Function(int retries, RetryWait? wait, String model);
+typedef RetryProgress = void Function(int retries, RetryWait? wait);
 
 /// One stop signal per job. Rotate it on each attempt so a long outage does
 /// not keep old requests and their audio or prompt buffers alive.
@@ -79,11 +30,10 @@ class GeminiControl {
     if (stopped) throw const GeminiStopped();
   }
 
-  /// Retry transient failures until stopped. A rate limit switches models
-  /// immediately and runs the same cancellation and source checks again.
+  /// Retry transient failures until stopped. Keep local writes outside this
+  /// loop. A caller can also request a bounded retry for an unusable result.
   Future<T> run<T>(
-    Future<T> Function(String model, Future<void> abortTrigger) request, {
-    required GeminiModels models,
+    Future<T> Function(Future<void> abortTrigger) request, {
     Future<void> Function()? beforeAttempt,
     String? Function(T result)? retryResult,
     RetryProgress? onProgress,
@@ -95,30 +45,26 @@ class GeminiControl {
       await beforeAttempt?.call();
       check();
       _abort = Completer<void>();
-      if (retries > 0) onProgress?.call(retries, null, models.current);
+      if (retries > 0) onProgress?.call(retries, null);
       var seconds = _delays[retries.clamp(0, _delays.length - 1)];
       String reason;
       try {
-        final result = await request(models.current, _abort.future);
+        final result = await request(_abort.future);
         check();
         final retry = retryResult?.call(result);
         if (retry == null) return result;
         reason = retry;
       } on GeminiException catch (e) {
         final status = e.status;
-        if (status == 429) {
-          check();
-          models.switchOrThrow();
-          continue;
-        }
         if (status == null) {
           if (++invalidResults >= 3) rethrow;
-        } else if (status < 500 && status != 408) {
+        } else if (status < 500 && status != 408 && status != 429) {
           rethrow;
         }
         if ((e.retryAfterSeconds ?? 0) > seconds) seconds = e.retryAfterSeconds!;
         reason = switch (status) {
           503 => tr('Gemini is busy (503).'),
+          429 => tr('Gemini rate limit reached (429).'),
           _ => e.toString(),
         };
       } on TimeoutException {
@@ -132,7 +78,7 @@ class GeminiControl {
       }
       check();
       final delay = Duration(seconds: seconds);
-      onProgress?.call(retries, (retryAt: DateTime.now().add(delay), reason: reason), models.current);
+      onProgress?.call(retries, (retryAt: DateTime.now().add(delay), reason: reason));
       await _wait(delay, waitToRetry);
     }
   }

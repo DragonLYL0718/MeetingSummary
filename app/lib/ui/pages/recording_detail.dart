@@ -10,6 +10,7 @@ import '../../ai/refiner.dart';
 import '../../audio/audio_store.dart';
 import '../../core/format.dart';
 import '../../core/models.dart';
+import '../../core/voice.dart';
 import '../../data/database.dart';
 import '../../data/repo.dart';
 import '../../l10n/l10n.dart';
@@ -19,8 +20,8 @@ import '../../state/summary_jobs.dart';
 import '../../state/voices.dart';
 import '../common.dart';
 import '../player.dart';
-import '../recording_speakers.dart';
 import '../refine_panel.dart';
+import '../speaker_dialog.dart';
 import '../theme.dart';
 import '../voice_settings.dart';
 import '../widgets.dart';
@@ -114,17 +115,29 @@ class _RecordingDetailPageState extends ConsumerState<RecordingDetailPage> {
     final transcripts = (ref.watch(transcriptsProvider(widget.recordingId)).value ?? const [])
         .where((t) => t.plainText.trim().isNotEmpty)
         .toList();
+    final project = rec.projectId == null ? null : ref.watch(projectProvider(rec.projectId!)).value;
+    final names = speakerNames(project);
     final bilingual = ref.watch(settingsProvider.select((s) => s.bilingual));
     final current = transcripts.where((t) => t.id == version).firstOrNull ??
         transcripts.where((t) => t.kind == 'refined').firstOrNull ??
         transcripts.firstOrNull;
-    final speakers = RecordingSpeakers(ref, rec, current);
-    final project = speakers.project;
-    final segs = speakers.segments;
-    final voices = speakers.library;
+    final segs = current == null ? const <Segment>[] : Segment.decodeList(current.segments);
+    final voices = ref.watch(voiceLibraryProvider).value ?? const VoiceLibrary();
+    final options = ref.watch(voiceOptionsProvider).value;
+    final people = voices.names;
+    final hints = ref.watch(voiceHintsProvider(rec.id)).value;
+    final showHints = options?.enabled == true && current != null && hints?.applies(current, rec) == true;
+    final suggestions = <int, VoicePerson>{};
+    if (showHints) {
+      final samples = {for (final sample in voices.samples) sample.id: sample.personId};
+      for (final e in hints!.samples.entries) {
+        final p = voices.person(samples[e.value]);
+        if (p != null && (p.global || p.projects.contains(rec.projectId))) suggestions[e.key] = p;
+      }
+    }
     final marks = Mark.decodeList(rec.marks);
     final start = fromMs(rec.startedAt);
-    final hasAudio = speakers.hasAudio;
+    final hasAudio = ref.watch(audioExistsProvider(rec.audioPath)).value ?? false;
     final file = hasAudio ? ref.read(audioStoreProvider).filePath(rec.audioPath!) : null;
     final os = kIsWeb ? null : defaultTargetPlatform;
     final refining = ref.watch(refinementsProvider.select((all) => all.containsKey(rec.id)));
@@ -138,18 +151,29 @@ class _RecordingDetailPageState extends ConsumerState<RecordingDetailPage> {
     final job = ref.watch(summaryJobsProvider)[summaryJobKey(rec.projectId, [rec.id])];
 
     Widget speaker(int index, Segment s) {
-      final label = speakers.matchLabel(s) ?? speakers.name(s);
+      final suggestion = suggestions[s.speakerGroup];
+      final person = voices.person(s.personId);
+      final label = segmentSpeaker(s, names, people);
       return InkWell(
         onTap: () async {
           if (playback?.playing == true) await playback!.toggle();
-          if (context.mounted) await speakers.identify(context, index);
+          if (!context.mounted) return;
+          final profileId = await showAppDialog<String>(context, (_) => SpeakerDialog(
+            recording: rec, transcript: current!, index: index, hasAudio: hasAudio,
+            initial: person ?? suggestion, suggestion: suggestion != null,
+            legacyName: s.speakerGroup == null ? names[s.speaker] : null,
+          ), dismissible: false);
+          if (context.mounted && profileId != null) await openPage(context, VoicePersonPage(profileId));
         },
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 4),
           child: Text(
-            label.isEmpty ? tr('Identify speaker') : label,
-            style: TStyle.caption(context).copyWith(
-              color: speakers.suggestions.containsKey(s.speakerGroup) ? c.amber : c.brand, fontWeight: FontWeight.w600),
+            suggestion != null
+                ? tr('Possibly {0}', [suggestion.name])
+                : s.automatic && person != null
+                    ? tr('{0} · automatic', [label])
+                    : label.isEmpty ? tr('Identify speaker') : label,
+            style: TStyle.caption(context).copyWith(color: suggestion == null ? c.brand : c.amber, fontWeight: FontWeight.w600),
           ),
         ),
       );
@@ -175,7 +199,7 @@ class _RecordingDetailPageState extends ConsumerState<RecordingDetailPage> {
               ),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  if (s.speaker.isNotEmpty || s.speakerGroup != null || (speakers.enabled && s.endMs > s.startMs))
+                  if (s.speaker.isNotEmpty || s.speakerGroup != null || (options?.enabled == true && s.endMs > s.startMs))
                     speaker(index, s),
                   if (bilingual || (s.translation ?? '').isEmpty) Text(s.text, style: TStyle.transcript(context)),
                   if ((s.translation ?? '').isNotEmpty)
@@ -248,7 +272,7 @@ class _RecordingDetailPageState extends ConsumerState<RecordingDetailPage> {
                     }
                   case 'copy':
                     await Clipboard.setData(ClipboardData(
-                      text: segs.map((s) => '[${clock(s.startMs)}] ${speakers.name(s)} ${s.text}'.trim()).join('\n'),
+                      text: segs.map((s) => '[${clock(s.startMs)}] ${segmentSpeaker(s, names, people)} ${s.text}'.trim()).join('\n'),
                     ));
                     if (context.mounted) toast(context, tr('Copied'));
                   case 'reveal':
@@ -294,7 +318,7 @@ class _RecordingDetailPageState extends ConsumerState<RecordingDetailPage> {
           PlayerBar(playback: playback, totalMs: rec.durationMs, marks: [for (final m in marks) m.ms]),
           const SizedBox(height: 18),
         ],
-        Wrap(alignment: WrapAlignment.spaceBetween, crossAxisAlignment: WrapCrossAlignment.center, spacing: 12, runSpacing: 6, children: [
+        Row(children: [
           if (transcripts.length > 1)
             Segmented<String>(
               options: [for (final t in transcripts) (t.id, t.kind == 'refined' ? tr('Refined version') : tr('Live version'))],
@@ -303,6 +327,7 @@ class _RecordingDetailPageState extends ConsumerState<RecordingDetailPage> {
             )
           else
             Text(current == null ? tr('No transcript') : (current.kind == 'refined' ? tr('Refined transcript') : tr('Live transcript')), style: TStyle.heading(context)),
+          const Spacer(),
           if (current != null) Text(current.model, style: TStyle.mono(context, size: 11)),
         ]),
         const SizedBox(height: 12),
@@ -315,7 +340,7 @@ class _RecordingDetailPageState extends ConsumerState<RecordingDetailPage> {
         if (_learning || segs.any((s) => s.speaker.isNotEmpty || s.speakerGroup != null)) ...[
           Wrap(spacing: 10, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
             Text(tr('Tap a speaker to confirm, correct or save their voice.'), style: TStyle.caption(context)),
-            if (current?.kind == 'refined' && hasAudio && speakers.enabled && voices.samples.isNotEmpty)
+            if (current?.kind == 'refined' && hasAudio && options?.enabled == true && voices.samples.isNotEmpty)
               Btn(tr('Match unnamed speakers'), dense: true, icon: Icons.person_search_outlined, busy: _matching,
                   onPressed: refining || _voiceBusy ? null : () => _matchRemaining(rec, current!)),
             if (_learning) ...[
@@ -324,20 +349,14 @@ class _RecordingDetailPageState extends ConsumerState<RecordingDetailPage> {
             ] else if (current?.kind == 'refined' && hasAudio)
               Btn(tr('Extract and learn voiceprints'), dense: true, icon: Icons.auto_awesome_outlined,
                   onPressed: refining || _voiceBusy || voices.hasLockedVault ? null : () => _learn(rec, current!)),
-            Btn(tr('Manage voiceprints'), dense: true, icon: Icons.record_voice_over_outlined, onPressed: () async {
-              if (playback?.playing == true) await playback!.toggle();
-              if (!context.mounted) return;
-              await openPage(context, VoiceSettingsPage(
-                recordingReview: current == null ? null : RecordingSpeakerReview(recordingId: rec.id, transcriptId: current.id),
-              ));
-            }),
-            if (speakers.pending.isNotEmpty) Tag(tr('Groups to review ({0})', [speakers.pending.length]), tone: Tone.amber),
+            Btn(tr('Manage voiceprints'), dense: true, icon: Icons.record_voice_over_outlined,
+                onPressed: () => openPage(context, const VoiceSettingsPage())),
           ]),
           if (current?.kind == 'refined' && hasAudio && voices.hasLockedVault)
             Note(tr('Unlock all voiceprints in People and voiceprints to resume learning.'), icon: Icons.lock_outline),
           const SizedBox(height: 10),
         ],
-        if (speakers.failed)
+        if (showHints && hints!.failed)
           Note(tr('Speaker recognition failed. The transcript was saved.'), tone: Tone.amber),
         AppCard(
           padding: const EdgeInsets.fromLTRB(10, 14, 10, 8),

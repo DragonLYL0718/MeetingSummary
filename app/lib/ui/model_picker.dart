@@ -41,45 +41,26 @@ String limitsText(FreeLimits? l) => l == null
 
 const _custom = '\u0000custom';
 
-/// A pipeline step with a primary model and an optional fallback.
+/// One pipeline step: what it does and the model's free quota on the left, the model menu on the right.
 class ModelRow extends ConsumerWidget {
-  const ModelRow({
-    super.key,
-    required this.slot,
-    required this.label,
-    required this.hint,
-    required this.value,
-    required this.fallback,
-    required this.onChanged,
-    required this.onFallbackChanged,
-  });
+  const ModelRow({super.key, required this.slot, required this.label, required this.hint, required this.value, required this.onChanged});
   final ModelSlot slot;
   final String label;
   final String hint;
   final String value;
-  final String fallback;
   final ValueChanged<String> onChanged;
-  final ValueChanged<String> onFallbackChanged;
 
-  Future<void> _pick(BuildContext context, String id, {required bool isFallback}) async {
-    if (id == _custom) {
-      final input = await promptText(context, title: tr('Custom model ID'), initial: isFallback ? fallback : value, hint: 'gemini-…');
-      if (!context.mounted || input == null || input.trim().isEmpty) return;
-      id = input.trim();
-      if (isFallback && id == value) {
-        toast(context, tr('Choose a different model for the fallback.'));
-        return;
-      }
-    }
-    (isFallback ? onFallbackChanged : onChanged)(id);
+  Future<void> _pick(BuildContext context, String v) async {
+    if (v != _custom) return onChanged(v);
+    final id = await promptText(context, title: tr('Custom model ID'), initial: value, hint: 'gemini-…');
+    if (id != null && id.trim().isNotEmpty) onChanged(id.trim());
   }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final c = context.c;
     final options = modelOptions(slot, ref.watch(availableModelsProvider)?.value);
-    ModelOption option(String id) => options.where((o) => o.id == id).firstOrNull ?? ModelOption(id, modelName(id), freeLimits(id));
-    final current = option(value);
+    final current = options.where((o) => o.id == value).firstOrNull ?? ModelOption(value, modelName(value), freeLimits(value));
     final info = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(children: [
         Flexible(child: Text(label, style: TStyle.bodyStrong(context))),
@@ -90,55 +71,37 @@ class ModelRow extends ConsumerWidget {
       const SizedBox(height: 4),
       Text(limitsText(current.limits), style: TStyle.mono(context, size: 11, color: c.text3)),
     ]);
-    Widget menu({required bool isFallback}) {
-      final id = isFallback ? fallback : value;
-      final role = isFallback ? tr('Fallback') : tr('Primary');
-      return SelectionContainer.disabled(
-        child: Material(
-          color: c.glassStrong,
-          shape: StadiumBorder(side: BorderSide(color: c.glassEdge)),
-          clipBehavior: Clip.antiAlias,
-          child: PopupMenuButton<String>(
-            tooltip: '$label · $role',
-            constraints: const BoxConstraints(minWidth: 280, maxWidth: 400),
-            onSelected: (v) => _pick(context, v, isFallback: isFallback),
-            itemBuilder: (_) => [
-              if (isFallback)
-                PopupMenuItem(value: '', child: Row(children: [
-                  Expanded(child: Text(tr('No fallback'), style: TStyle.body(context))),
-                  if (id.isEmpty) Icon(Icons.check, size: 16, color: c.brand),
-                ])),
-              for (final o in options)
-                if (!isFallback || o.id != value)
-                  PopupMenuItem(value: o.id, child: _Option(o, selected: o.id == id)),
-              const PopupMenuDivider(),
-              PopupMenuItem(value: _custom, child: Text(tr('Custom model ID…'), style: TStyle.body(context))),
-            ],
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-              child: Row(children: [
-                ConstrainedBox(constraints: const BoxConstraints(maxWidth: 88), child: Text(role, style: TStyle.caption(context))),
-                const SizedBox(width: 8),
-                Expanded(child: Text(
-                  id.isEmpty ? tr('Disabled') : option(id).name,
-                  textAlign: TextAlign.end,
-                  style: TextStyle(fontSize: 13, color: id.isEmpty ? c.text3 : c.text1),
-                )),
-                const SizedBox(width: 4),
-                Icon(Icons.expand_more, size: 16, color: c.text3),
-              ]),
-            ),
+    final menu = SelectionContainer.disabled(
+      child: Material(
+        color: c.glassStrong,
+        shape: StadiumBorder(side: BorderSide(color: c.glassEdge)),
+        clipBehavior: Clip.antiAlias,
+        child: PopupMenuButton<String>(
+          tooltip: '',
+          constraints: const BoxConstraints(minWidth: 280, maxWidth: 400),
+          onSelected: (v) => _pick(context, v),
+          itemBuilder: (_) => [
+            for (final o in options) PopupMenuItem(value: o.id, child: _Option(o, selected: o.id == current.id)),
+            const PopupMenuDivider(),
+            PopupMenuItem(value: _custom, child: Text(tr('Custom model ID…'), style: TStyle.body(context))),
+          ],
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              Flexible(child: Text(current.name, style: TextStyle(fontSize: 13, color: c.text1))),
+              const SizedBox(width: 4),
+              Icon(Icons.expand_more, size: 16, color: c.text3),
+            ]),
           ),
         ),
-      );
-    }
-    final menus = Column(children: [menu(isFallback: false), const SizedBox(height: 6), menu(isFallback: true)]);
+    ),
+    );
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 12),
       child: LayoutBuilder(
         builder: (context, box) => context.isDesktop && box.maxWidth >= 560
-            ? Row(children: [Expanded(child: info), const SizedBox(width: 16), Expanded(child: menus)])
-            : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [info, const SizedBox(height: 10), menus]),
+            ? Row(children: [Expanded(child: info), const SizedBox(width: 16), Flexible(child: menu)])
+            : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [info, const SizedBox(height: 10), menu]),
       ),
     );
   }

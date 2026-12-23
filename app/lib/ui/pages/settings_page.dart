@@ -174,6 +174,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       AsyncError() => tr('Could not load the model list'),
       AsyncData(:final value) => tr('{0} models available to this key', [value.length]),
     };
+    Widget modelRow(ModelSlot slot, String label, String hint, String value, AppSettings Function(AppSettings, String) set) =>
+        ModelRow(slot: slot, label: label, hint: hint, value: value, onChanged: (v) => _n.update((a) => set(a, v)));
     final divider = Divider(height: 1, color: c.border);
 
     return PageFrame(
@@ -285,53 +287,20 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               ),
           ]),
           const SizedBox(height: 4),
-          Text(
-            tr('When the primary model reaches a rate limit (429), the app switches to the fallback for this task. If the fallback is off or also rate limited, the app stops retrying.'),
-            style: TStyle.caption(context),
-          ),
           if (!s.systemTranscription) ...[
-            ModelRow(
-              slot: ModelSlot.live,
-              label: tr('Live transcript'),
-              hint: tr('Detects the language; each connection lasts 10 minutes and the app reconnects automatically'),
-              value: s.liveModel,
-              fallback: s.liveFallbackModel,
-              onChanged: (v) => _n.update((a) => a.copyWith(liveModel: v)),
-              onFallbackChanged: (v) => _n.update((a) => a.copyWith(liveFallbackModel: v)),
-            ),
+            modelRow(ModelSlot.live, tr('Live transcript'), tr('Detects the language; each connection lasts 10 minutes and the app reconnects automatically'), s.liveModel,
+                (a, v) => a.copyWith(liveModel: v)),
             divider,
           ],
-          ModelRow(
-            slot: ModelSlot.refine,
-            label: tr('Refine transcript'),
-            hint: tr('Processes the whole audio after you stop: speakers and timestamps'),
-            value: s.refineModel,
-            fallback: s.refineFallbackModel,
-            onChanged: (v) => _n.update((a) => a.copyWith(refineModel: v)),
-            onFallbackChanged: (v) => _n.update((a) => a.copyWith(refineFallbackModel: v)),
-          ),
+          modelRow(ModelSlot.refine, tr('Refine transcript'), tr('Processes the whole audio after you stop: speakers and timestamps'), s.refineModel,
+              (a, v) => a.copyWith(refineModel: v)),
           divider,
-          ModelRow(
-            slot: ModelSlot.translate,
-            label: s.systemTranslation ? tr('Interface translation') : tr('Live translation'),
-            hint: s.systemTranslation
-                ? tr('Translates the interface and recognizes language names. Live translation stays on this device.')
-                : tr('Translates each line in context. Also translates the interface and recognizes language names.'),
-            value: s.translateModel,
-            fallback: s.translateFallbackModel,
-            onChanged: (v) => _n.update((a) => a.copyWith(translateModel: v)),
-            onFallbackChanged: (v) => _n.update((a) => a.copyWith(translateFallbackModel: v)),
-          ),
-          divider,
-          ModelRow(
-            slot: ModelSlot.summary,
-            label: tr('Summary'),
-            hint: tr('Recordings + project memory + template'),
-            value: s.summaryModel,
-            fallback: s.summaryFallbackModel,
-            onChanged: (v) => _n.update((a) => a.copyWith(summaryModel: v)),
-            onFallbackChanged: (v) => _n.update((a) => a.copyWith(summaryFallbackModel: v)),
-          ),
+          if (!s.systemTranslation) ...[
+            modelRow(ModelSlot.translate, tr('Live translation'), tr('Line by line, with the previous lines as context'), s.translateModel,
+                (a, v) => a.copyWith(translateModel: v)),
+            divider,
+          ],
+          modelRow(ModelSlot.summary, tr('Summary'), tr('Recordings + project memory + template'), s.summaryModel, (a, v) => a.copyWith(summaryModel: v)),
           const SizedBox(height: 8),
           Note(
             tr('Free-tier limits are per Google Cloud project, and the daily count resets at midnight Pacific time. Google does not publish the figures marked "approx."; they come from AI Studio readings in November 2026. Your project\'s actual limits are at aistudio.google.com/rate-limit.'),

@@ -114,15 +114,13 @@ bool usableAudio(Uint8List pcm) {
 
 /// Old recordings do not store the source chunk size. Split at all possible
 /// boundaries rather than carrying an old name into a different speaker's turn.
-(String, int, int) legacySpeakerKey(Segment s) => (s.speaker, s.startMs ~/ (5 * 60000), s.startMs ~/ (14 * 60000));
-
 void scopeLegacySpeaker(List<Segment> segments, Segment selected) {
   if (selected.speakerGroup != null) return;
   final next = segments.fold<int>(0, (n, s) => max(n, (s.speakerGroup ?? -1) + 1));
-  final key = legacySpeakerKey(selected);
+  bool sameChunk(int minutes, Segment s) => s.startMs ~/ (minutes * 60000) == selected.startMs ~/ (minutes * 60000);
   for (final s in segments) {
-    if (s.speakerGroup != null) continue;
-    if (identical(s, selected) || (s.speaker.isNotEmpty && legacySpeakerKey(s) == key)) {
+    if (s.speakerGroup != null || s.speaker != selected.speaker) continue;
+    if (identical(s, selected) || (s.speaker.isNotEmpty && sameChunk(5, s) && sameChunk(14, s))) {
       s.speakerGroup = next;
     }
   }

@@ -67,7 +67,7 @@ void main() {
     expect((await db.select(db.localKv).getSingle()).value, 'local');
   });
 
-  test('manual and starred orders stay in their own library without writing credentials', () async {
+  test('local sorting keeps the manual order in its own library without writing credentials', () async {
     final store = await SettingsStore.open();
     final local = ProviderContainer(overrides: [
       initialSettingsProvider.overrideWithValue(await store.load()),
@@ -76,66 +76,24 @@ void main() {
     addTearDown(local.dispose);
     final edit = local.read(settingsProvider.notifier);
     await edit.update((s) => s.copyWith(projectOrder: ['b', 'c', 'a']));
-    await edit.update((s) => s.copyWith(starredProjectIds: ['a', 'c']));
     await edit.update((s) => s.copyWith(projectSort: ProjectSort.newest));
     final restored = await store.load();
     expect(restored.projectSort, ProjectSort.newest);
     expect(restored.projectOrder, ['b', 'c', 'a']);
-    expect(restored.starredProjectIds, ['a', 'c']);
     expect(await SettingsStore.secure.read(key: 'gemini_key'), isNull);
     final other = await store.forLibrary('other').load();
     expect(other.projectSort, ProjectSort.manual);
     expect(other.projectOrder, isEmpty);
-    expect(other.starredProjectIds, isEmpty);
   });
 
   test('invalid project preferences do not prevent opening a library', () async {
-    SharedPreferences.setMockInitialValues({
-      'project_sort': 'unknown',
-      'project_order': 'broken',
-      'starred_project_ids': 'broken',
-    });
+    SharedPreferences.setMockInitialValues({'project_sort': 'unknown', 'project_order': 'broken'});
     final store = await SettingsStore.open();
     final settings = await store.load();
     expect(settings.projectSort, ProjectSort.manual);
     expect(settings.projectOrder, isEmpty);
-    expect(settings.starredProjectIds, isEmpty);
     await store.prefs.setString('project_order', '["b",null,"a","b",""]');
-    await store.prefs.setString('starred_project_ids', '["c",null,"a","c",""]');
     expect((await store.load()).projectOrder, ['b', 'a']);
-    expect((await store.load()).starredProjectIds, ['c', 'a']);
-  });
-
-  test('fallback models start disabled and persist independently in the local library', () async {
-    final store = await SettingsStore.open();
-    final defaults = await store.load();
-    expect(defaults.liveFallbackModel, isEmpty);
-    expect(defaults.refineFallbackModel, isEmpty);
-    expect(defaults.translateFallbackModel, isEmpty);
-    expect(defaults.summaryFallbackModel, isEmpty);
-    await store.save(defaults.copyWith(
-      liveFallbackModel: 'live-alt',
-      refineFallbackModel: 'refine-alt',
-      translateFallbackModel: 'translate-alt',
-      summaryFallbackModel: 'summary-alt',
-    ), previous: defaults);
-    final saved = await store.load();
-    expect(saved.liveFallbackModel, 'live-alt');
-    expect(saved.refineFallbackModel, 'refine-alt');
-    expect(saved.translateFallbackModel, 'translate-alt');
-    expect(saved.summaryFallbackModel, 'summary-alt');
-    expect((await store.forLibrary('other').load()).summaryFallbackModel, isEmpty);
-    await store.save(saved.copyWith(
-      liveModel: 'live-alt',
-      refineFallbackModel: Models.refine,
-      translateFallbackModel: '',
-    ), previous: saved);
-    final restored = await store.load();
-    expect(restored.liveModel, 'live-alt');
-    expect(restored.liveFallbackModel, isEmpty);
-    expect(restored.refineFallbackModel, isEmpty);
-    expect(restored.translateFallbackModel, isEmpty);
-    expect(restored.summaryFallbackModel, 'summary-alt');
   });
 
   test('only portable preferences enter the queue and resetting one survives an offline reopen', () async {
@@ -173,10 +131,6 @@ void main() {
         refineModel: 'refine',
         translateModel: 'translate',
         summaryModel: 'summary',
-        liveFallbackModel: 'live-alt',
-        refineFallbackModel: 'refine-alt',
-        translateFallbackModel: 'translate-alt',
-        summaryFallbackModel: 'summary-alt',
         languageCodes: 'zh-Hans|中文,en|English',
         translateTo: 'ja|日本語',
         liveTranslate: true,
@@ -187,7 +141,6 @@ void main() {
         themeMode: ThemeMode.dark,
         projectSort: ProjectSort.oldest,
         projectOrder: ['b', 'a'],
-        starredProjectIds: ['a', 'b'],
       ),
     );
     final rows = await db.select(db.syncedSettings).get();
@@ -199,10 +152,6 @@ void main() {
         'refine_model': 'refine',
         'translate_model': 'translate',
         'summary_model': 'summary',
-        'live_fallback_model': 'live-alt',
-        'refine_fallback_model': 'refine-alt',
-        'translate_fallback_model': 'translate-alt',
-        'summary_fallback_model': 'summary-alt',
         'language_codes': 'zh-Hans|中文,en|English',
         'translate_to': 'ja|日本語',
         'live_translate': 'true',
@@ -213,7 +162,6 @@ void main() {
         'theme_mode': 'dark',
         'project_sort': 'oldest',
         'project_order': '["b","a"]',
-        'starred_project_ids': '["a","b"]',
       },
     );
     await edit.update((s) => s.copyWith(bilingual: true, languageCodes: ''));
@@ -225,14 +173,9 @@ void main() {
     expect(restored.bilingual, isTrue);
     expect(restored.languageCodes, isEmpty);
     expect(restored.summaryModel, 'summary');
-    expect(restored.liveFallbackModel, 'live-alt');
-    expect(restored.refineFallbackModel, 'refine-alt');
-    expect(restored.translateFallbackModel, 'translate-alt');
-    expect(restored.summaryFallbackModel, 'summary-alt');
     expect(restored.themeMode, ThemeMode.dark);
     expect(restored.projectSort, ProjectSort.oldest);
     expect(restored.projectOrder, ['b', 'a']);
-    expect(restored.starredProjectIds, ['a', 'b']);
     expect(restored.audioPolicy, AudioPolicy.afterRefine);
     expect(restored.geminiKey, 'test-secret');
     expect(restored.systemTranscription, isTrue);
@@ -293,8 +236,6 @@ void main() {
       'firebase_project_id': _document('firebase_project_id', 'unexpected', 6),
       'project_sort': _document('project_sort', 'updated', 7),
       'project_order': _document('project_order', '["a","b"]', 8),
-      'starred_project_ids': _document('starred_project_ids', '["b"]', 9),
-      'summary_fallback_model': _document('summary_fallback_model', 'remote-alt', 10),
     };
     final uploads = <String>[];
     Future<http.Response> respond(http.Request request) async {
@@ -347,10 +288,8 @@ void main() {
       expect(downloaded.firebaseProjectId, 'demo');
       expect(downloaded.systemTranslation, isTrue);
       expect(downloaded.summaryModel, 'remote-summary');
-      expect(downloaded.summaryFallbackModel, 'remote-alt');
       expect(downloaded.projectSort, ProjectSort.updated);
       expect(downloaded.projectOrder, ['a', 'b']);
-      expect(downloaded.starredProjectIds, ['b']);
       expect(account.read(uiLangProvider).lang.code, 'zh-Hans');
       expect(find.text('首页'), findsWidgets);
       expect(tester.widget<MaterialApp>(find.byType(MaterialApp)).themeMode, ThemeMode.dark);
@@ -366,27 +305,18 @@ void main() {
       expect(cloud['ui_language']!['fields']['value']['stringValue'], 'en|English');
 
       uploads.clear();
-      cloud['theme_mode'] = _document('theme_mode', 'light', 11);
+      cloud['theme_mode'] = _document('theme_mode', 'light', 10);
       await account.read(settingsProvider.notifier).update(
-        (s) => s.copyWith(
-          liveModel: Models.live,
-          summaryFallbackModel: '',
-          projectSort: ProjectSort.manual,
-          projectOrder: ['b', 'a'],
-          starredProjectIds: [],
-        ),
+        (s) => s.copyWith(liveModel: Models.live, projectSort: ProjectSort.manual, projectOrder: ['b', 'a']),
       );
       final syncing = account.read(syncProvider.notifier).syncNow();
       await tester.pumpAndSettle();
       await syncing;
       expect(account.read(syncProvider).error, isNull);
-      expect(uploads, unorderedEquals(['live_model', 'summary_fallback_model', 'project_sort', 'project_order', 'starred_project_ids']));
+      expect(uploads, unorderedEquals(['live_model', 'project_sort', 'project_order']));
       expect(cloud['live_model']!['fields']['value']['stringValue'], Models.live);
-      expect(cloud['summary_fallback_model']!['fields']['value']['stringValue'], '');
       expect(cloud['project_sort']!['fields']['value']['stringValue'], 'manual');
       expect(cloud['project_order']!['fields']['value']['stringValue'], '["b","a"]');
-      expect(cloud['starred_project_ids']!['fields']['value']['stringValue'], '[]');
-      expect(account.read(settingsProvider).starredProjectIds, isEmpty);
       expect(account.read(settingsProvider).themeMode, ThemeMode.light);
       final db = account.read(dbProvider);
       expect((await db.select(db.syncedSettings).get()).any((r) => r.dirty), isFalse);

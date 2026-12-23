@@ -61,20 +61,15 @@ Future<List<Lang>?> askLanguages(BuildContext context, WidgetRef ref, {required 
     (ctx) => StatefulBuilder(builder: (ctx, setState) {
       final client = ref.read(geminiProvider);
       Future<void> resolve() async {
-        if (busy || ctl.text.trim().isEmpty || client == null) return;
-        final settings = ref.read(settingsProvider);
+        if (ctl.text.trim().isEmpty || client == null) return;
         setState(() => busy = true);
         try {
-          found = await resolveLanguages(client, ctl.text.trim(),
-              model: settings.translateModel,
-              fallbackModel: settings.translateFallbackModel,
-              speech: speech,
-              isCurrent: () => ctx.mounted && ModalRoute.isCurrentOf(ctx) == true && context.mounted && ref.read(geminiProvider) == client);
+          found = await resolveLanguages(client, ctl.text.trim(), model: ref.read(settingsProvider).translateModel, speech: speech);
           error = found.isEmpty ? tr('No language recognised. Try another wording.') : null;
         } catch (e) {
           error = '$e';
         }
-        if (ctx.mounted) setState(() => busy = false);
+        setState(() => busy = false);
       }
 
       return AlertDialog(
@@ -92,7 +87,7 @@ Future<List<Lang>?> askLanguages(BuildContext context, WidgetRef ref, {required 
             TextField(
               controller: ctl,
               autofocus: true,
-              enabled: client != null && !busy,
+              enabled: client != null,
               decoration: InputDecoration(hintText: tr('Language'), suffixIcon: busy ? const Padding(padding: EdgeInsets.all(12), child: SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2))) : null),
               onSubmitted: (_) => resolve(),
             ),

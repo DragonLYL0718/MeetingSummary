@@ -7,13 +7,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:meeting_summary/audio/audio_store_web.dart';
-import 'package:meeting_summary/core/lang.dart';
 import 'package:meeting_summary/core/models.dart';
 import 'package:meeting_summary/data/database.dart';
 import 'package:meeting_summary/data/refine_checkpoint.dart';
 import 'package:meeting_summary/data/repo.dart';
-import 'package:meeting_summary/data/summary_shares.dart';
-import 'package:meeting_summary/data/summary_translations.dart';
 import 'package:meeting_summary/sync/firebase_auth.dart';
 import 'package:meeting_summary/sync/firestore_sync.dart';
 
@@ -51,7 +48,7 @@ Json _doc(String id, int edited, {String stamp = _time}) => {
   },
 };
 
-http.Response _reply(Object body, [int code = 200]) => http.Response.bytes(utf8.encode(jsonEncode(body)), code);
+http.Response _reply(Object body, [int code = 200]) => http.Response(jsonEncode(body), code);
 
 http.Response _page(List<Json> docs) => _reply([
   for (final doc in docs) {'document': doc, 'readTime': _time},
@@ -177,7 +174,7 @@ void main() {
     expect(row.dirty, isFalse);
   });
 
-  ({FirestoreSync sender, FirestoreSync receiver, Repo repo, Repo remote, Map<String, Json> cloud}) devices() {
+  test('edited memory and a removed to-do reach a second device with the original summary', () async {
     // Each simulated device has its own SQLite connection.
     final previous = driftRuntimeOptions.dontWarnAboutMultipleDatabases;
     driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
@@ -213,11 +210,6 @@ void main() {
     final receiver = FirestoreSync(db: other, auth: auth, projectId: 'test', client: client);
     final repo = Repo(db, createAudioStore(db));
     final remote = Repo(other, createAudioStore(other));
-    return (sender: sender, receiver: receiver, repo: repo, remote: remote, cloud: cloud);
-  }
-
-  test('edited memory, removed and manual to-dos reach a second device with the original summary', () async {
-    final (:sender, :receiver, :repo, :remote, cloud: _) = devices();
     final project = await repo.createProject('Test project');
     await repo.insertSummary(SummariesCompanion.insert(
       id: 's',
@@ -247,7 +239,6 @@ void main() {
 
     await repo.acceptSuggestions('s', [0], editedText: 'Sam leads research');
     await repo.deleteActionItem('remove');
-    final manual = (await repo.createActionItem('Review draft', projectId: project, owner: 'Sam', due: 'Friday'))!;
     await sender.syncOnce();
     await receiver.syncOnce();
     final summary = (await remote.watchSummary('s').first)!;
@@ -260,95 +251,8 @@ void main() {
     final remaining = await remote.watchActionItems(summaryId: 's').first;
     expect(remaining.single.id, 'keep');
     expect(remaining.single.done, isFalse);
-    final projectTodos = await remote.watchActionItems(projectId: project).first;
-    expect(projectTodos.map((t) => t.id), unorderedEquals(['keep', manual]));
-    final added = projectTodos.singleWhere((t) => t.id == manual);
-    expect(added.summaryId, isNull);
-    expect(added.body, 'Review draft');
-    expect(added.owner, 'Sam');
-    expect(added.due, 'Friday');
-    expect(added.dirty, isFalse);
-    expect((await remote.watchActionItems(openOnly: true).first).map((t) => t.id), unorderedEquals(['keep', manual]));
-  });
-
-  test('legacy summaries gain independent translations and a revoked share stays retired across devices', () async {
-    final (:sender, :receiver, :repo, :remote, :cloud) = devices();
-    await repo.insertSummary(SummariesCompanion.insert(id: 's', title: '原文', createdAt: 1, updatedAt: 1));
-    await sender.syncOnce();
-    // Simulate a summary uploaded by a client before schema version 6.
-    final fields = cloud.values.single['fields'] as Json;
-    fields.remove('language');
-    fields.remove('pending_actions');
-    await receiver.syncOnce();
-    final original = await remote.originalSummary('s');
-    expect(original.summary.language, '');
-    expect(original.summary.pendingActions, '[]');
-    expect(original.summary.title, '原文');
-
-    // Both devices work offline on the same summary before either uploads.
-    const en = Lang('en', 'English');
-    const ko = Lang('ko', '한국어');
-    final source = await repo.originalSummary('s');
-    await repo.saveTranslation(source, en, source.encodeTranslation(SummaryContent(title: 'Notes'), const {}));
-    await remote.saveTranslation(original, ko, original.encodeTranslation(SummaryContent(title: '회의록'), const {}));
-    await repo.saveShare(
-      SummaryShare(
-        id: 'link',
-        summaryId: 's',
-        language: en.encode(),
-        payload: 'synthetic-ciphertext',
-        revision: 1,
-        expiresAt: 0,
-        protected: true,
-        revoking: false,
-        updatedAt: 2,
-        deleted: false,
-        dirty: true,
-      ),
-    );
-    await sender.syncOnce();
-    await receiver.syncOnce();
-    await sender.syncOnce();
-    for (final device in [repo, remote]) {
-      final copies = await device.watchSummaryTranslations('s').first;
-      expect(copies.every((t) => !t.dirty), isTrue);
-      expect(
-        {for (final t in copies) t.language: SummaryVersion.saved(source.summary, const [], t)?.content.title},
-        {en.encode(): 'Notes', ko.encode(): '회의록'},
-      );
-      final share = (await device.activeShares()).single;
-      expect(share.payload, 'synthetic-ciphertext');
-      expect(share.language, en.encode());
-      expect(share.protected, isTrue);
-      expect(share.dirty, isFalse);
-    }
-
-    await repo.changeShare('link', const SummarySharesCompanion(revoking: Value(true)));
-    await sender.syncOnce();
-    await remote.changeShare('link', const SummarySharesCompanion(expiresAt: Value(9999999999999)));
-    await receiver.syncOnce();
-    expect((await remote.activeShares()).single.revoking, isTrue);
-    await repo.retireShare('link');
-    await sender.syncOnce();
-    final tombstone = await db.select(db.summaryShares).getSingle();
-    expect(tombstone.deleted, isTrue);
-    expect(tombstone.payload, isEmpty);
-    // Simulate a disconnected device with a fast clock and an outstanding edit.
-    await remote.db
-        .update(remote.db.summaryShares)
-        .write(
-          SummarySharesCompanion(
-            revision: const Value(2),
-            updatedAt: Value(tombstone.updatedAt + 10000),
-            dirty: const Value(true),
-          ),
-        );
-    expect((await receiver.syncOnce()).pushed, 0);
-    expect(await remote.db.select(remote.db.summaryShares).getSingle(), tombstone);
-    expect(await remote.activeShares(), isEmpty);
-    expect(cloud.values.singleWhere((doc) => doc['name'].endsWith('/summary_shares/link'))['fields']['payload'], {
-      'stringValue': '',
-    });
+    expect((await remote.watchActionItems(projectId: project).first).single.id, 'keep');
+    expect((await remote.watchActionItems(openOnly: true).first).single.id, 'keep');
   });
 
   test('sync never uploads partial text and only an accepted deletion clears it', () async {

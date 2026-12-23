@@ -132,7 +132,6 @@ void main() {
     expect(calls.first.arguments, {'language': 'cmn-Hans-CN', 'vocabulary': ['Sample', 'Meeting']});
 
     final id = (await ctl.stop())!;
-    expect((await repo.recording(id))!.languages, 'zh');
     expect(calls.singleWhere((call) => call.method == 'translate').arguments,
         {'text': '你好', 'source': 'cmn-Hans-CN', 'target': 'fr'});
     expect(calls.last.method, 'endTranslation');

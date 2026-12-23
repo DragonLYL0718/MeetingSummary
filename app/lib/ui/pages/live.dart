@@ -134,14 +134,6 @@ class _LivePageState extends ConsumerState<LivePage> {
                         onChanged: (v) => ref.read(settingsProvider.notifier).update((a) => a.copyWith(bilingual: v)),
                       ),
                     ],
-                    if (s.usingLiveFallback && s.problem == null) ...[
-                      const SizedBox(height: 8),
-                      Text(tr('Live transcription fallback · {0}', [s.liveModel]), style: TStyle.caption(context)),
-                    ],
-                    if (s.translate && s.translationFallback != null && s.translationProblem == null) ...[
-                      const SizedBox(height: 8),
-                      Text(tr('Live translation fallback · {0}', [s.translationFallback]), style: TStyle.caption(context)),
-                    ],
                     if (s.captureProblem != null) ...[const SizedBox(height: 12), Note(s.captureProblem!)],
                     if (s.problem != null) ...[const SizedBox(height: 12), Note(s.problem!)],
                     if (s.translate && s.translationProblem != null) ...[const SizedBox(height: 12), Note(s.translationProblem!)],

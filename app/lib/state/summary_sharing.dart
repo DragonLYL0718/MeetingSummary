@@ -5,7 +5,7 @@ import 'package:drift/drift.dart' show Value;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 
-import '../ai/gemini_retry.dart';
+import '../ai/gemini_client.dart';
 import '../core/lang.dart';
 import '../data/database.dart';
 import '../data/repo.dart';
@@ -71,7 +71,7 @@ class StaleSharePreview extends StateError {
 }
 
 String shareError(Object error) {
-  if (error is GeminiRateLimit) return error.message;
+  if (error is GeminiException && error.status == 429) return tr('Gemini rate limit reached (429).');
   if (error is AuthException) return error.toString();
   if (error is StateError) return error.message;
   if (error is ShareFailure) return error.toString();

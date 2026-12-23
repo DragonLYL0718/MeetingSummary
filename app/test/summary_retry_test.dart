@@ -19,7 +19,6 @@ void main() {
   late Jobs jobs;
   late GeminiControl control;
   late List<String> bodies;
-  late List<String> models;
   late List<int> delays;
 
   final success = http.Response(jsonEncode({
@@ -28,23 +27,21 @@ void main() {
     ],
   }), 200);
 
-  Future<void> setup(Future<http.Response> Function(int attempt) respond, {Future<void> Function()? wait, String fallback = ''}) async {
+  Future<void> setup(Future<http.Response> Function(int attempt) respond, {Future<void> Function()? wait}) async {
     db = AppDatabase(NativeDatabase.memory());
     addTearDown(db.close);
     control = GeminiControl();
     bodies = [];
-    models = [];
     delays = [];
     final client = GeminiClient('test', client: MockClient((request) async {
-      expect(request.url.path, matches(r'^/v1beta/models/(test|backup):generateContent$'));
-      models.add(request.url.pathSegments.last.split(':').first);
+      expect(request.url.path, '/v1beta/models/test:generateContent');
       bodies.add(request.body);
       return respond(bodies.length);
     }));
     addTearDown(client.close);
     final container = ProviderContainer(overrides: [
       dbProvider.overrideWithValue(db),
-      initialSettingsProvider.overrideWithValue(AppSettings(geminiKey: 'test', summaryModel: 'test', summaryFallbackModel: fallback)),
+      initialSettingsProvider.overrideWithValue(const AppSettings(geminiKey: 'test', summaryModel: 'test')),
       geminiProvider.overrideWithValue(client),
       jobsProvider.overrideWith((ref) => Jobs(ref, waitToRetry: (delay) async {
         delays.add(delay.inSeconds);
@@ -73,7 +70,7 @@ void main() {
   test('summary retries past the backoff cap and saves the summary and to-do once', () async {
     await setup((attempt) async => switch (attempt) {
       <= 7 => http.Response('busy', 503),
-      8 => http.Response('busy', 503, headers: {'retry-after': '180'}),
+      8 => http.Response('rate limited', 429, headers: {'retry-after': '180'}),
       9 => throw TimeoutException('timeout'),
       10 => throw http.ClientException('offline'),
       _ => success,
@@ -90,43 +87,6 @@ void main() {
     expect(action.summaryId, id);
     expect(action.body, 'Send draft');
     expect(jobs.busy, isFalse);
-  });
-
-  test('a rate limit switches immediately, keeps the same input and saves only the successful model', () async {
-    await setup((attempt) async => switch (attempt) {
-      1 => http.Response('rate limited', 429, headers: {'retry-after': '180'}),
-      2 => http.Response('busy', 503),
-      _ => success,
-    }, fallback: 'backup');
-    await generate();
-    expect(models, ['test', 'backup', 'backup']);
-    expect(delays, hasLength(1));
-    expect(bodies, everyElement(bodies.first));
-    expect((await db.select(db.summaries).getSingle()).model, 'backup');
-    expect(await db.select(db.actionItems).get(), hasLength(1));
-    expect(jobs.busy, isFalse);
-  });
-
-  for (final fallback in ['', 'test', 'backup']) {
-    test('429 stops after exhausting distinct models (fallback "$fallback")', () async {
-      await setup((attempt) async => attempt <= 2 ? http.Response('quota', 429) : success, fallback: fallback);
-      await expectLater(generate(), throwsA(isA<GeminiRateLimit>().having((e) => e.message, 'message', contains('429'))));
-      expect(models, ['test', if (fallback == 'backup') 'backup']);
-      expect(delays, isEmpty);
-      expect(jobs.busy, isFalse);
-      expect(await db.select(db.summaries).get(), isEmpty);
-      expect(await db.select(db.actionItems).get(), isEmpty);
-    });
-  }
-
-  test('deleting a recording before a 429 arrives prevents sending it to the fallback', () async {
-    await setup((attempt) async {
-      await repo.deleteRecording('r');
-      return http.Response('quota', 429);
-    }, fallback: 'backup');
-    await expectLater(generate(), throwsStateError);
-    expect(delays, isEmpty);
-    await expectNoPublication();
   });
 
   test('deleting a recording during backoff prevents resending its prompt', () async {
@@ -165,7 +125,7 @@ void main() {
 
   for (final code in [400, 403]) {
     test('summary fails immediately on HTTP $code', () async {
-      await setup((attempt) async => attempt == 1 ? http.Response('invalid', code) : success, fallback: 'backup');
+      await setup((attempt) async => attempt == 1 ? http.Response('invalid', code) : success);
       await expectLater(generate(), throwsA(isA<GeminiException>().having((e) => e.status, 'status', code)));
       expect(bodies, hasLength(1));
       expect(delays, isEmpty);

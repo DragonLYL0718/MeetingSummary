@@ -35,8 +35,6 @@ class RecState {
     this.interim = '',
     this.marks = const [],
     this.liveModel = '',
-    this.usingLiveFallback = false,
-    this.translationFallback,
     this.languages = const [],
     this.systemTranslation = false,
     this.translationProblem,
@@ -57,8 +55,6 @@ class RecState {
   final String interim;
   final List<Mark> marks;
   final String liveModel;
-  final bool usingLiveFallback;
-  final String? translationFallback;
   final List<Lang> languages;
   final bool systemTranslation;
   final String? translationProblem;
@@ -80,9 +76,6 @@ class RecState {
     List<Segment>? segments,
     String? interim,
     List<Mark>? marks,
-    String? liveModel,
-    bool? usingLiveFallback,
-    String? translationFallback,
     List<Lang>? languages,
     String? Function()? translationProblem,
     bool? translate,
@@ -100,9 +93,7 @@ class RecState {
     segments: segments ?? this.segments,
     interim: interim ?? this.interim,
     marks: marks ?? this.marks,
-    liveModel: liveModel ?? this.liveModel,
-    usingLiveFallback: usingLiveFallback ?? this.usingLiveFallback,
-    translationFallback: translationFallback ?? this.translationFallback,
+    liveModel: liveModel,
     languages: languages ?? this.languages,
     systemTranslation: systemTranslation,
     translationProblem: translationProblem == null ? this.translationProblem : translationProblem(),
@@ -121,7 +112,6 @@ class RecordingController extends Notifier<RecState> {
   Future<void> _writes = Future.value();
   Timer? _saveTimer;
   String _transcriptId = '';
-  final _transcriptModels = <String>{};
   int _captureVersion = 0;
 
   @override
@@ -163,7 +153,6 @@ class RecordingController extends Notifier<RecState> {
         updatedAt: now.millisecondsSinceEpoch,
       ));
       _transcriptId = newId();
-      _transcriptModels.clear();
       _wav = sink;
 
       final languages = transcriptionLanguages(project, settings);
@@ -183,8 +172,6 @@ class RecordingController extends Notifier<RecState> {
         _stt = LiveTranscriber(
           apiKey: settings.geminiKey.trim(),
           model: settings.liveModel,
-          fallbackModel: settings.liveFallbackModel,
-          onModelChanged: (model) => state = state.copyWith(liveModel: model, usingLiveFallback: true),
           languageCodes: languages.map((l) => l.code).toList(),
           vocabulary: vocabulary,
           onInterim: interim,
@@ -201,15 +188,7 @@ class RecordingController extends Notifier<RecState> {
         );
       } else if (settings.hasGemini) {
         final client = ref.read(geminiProvider);
-        if (client != null) {
-          _translator = LiveTranslator.gemini(
-            client,
-            model: settings.translateModel,
-            fallbackModel: settings.translateFallbackModel,
-            onModelChanged: (model) => state = state.copyWith(translationFallback: model),
-            onStatus: (problem) => state = state.copyWith(translationProblem: () => problem),
-          );
-        }
+        if (client != null) _translator = LiveTranslator.gemini(client, model: settings.translateModel);
       }
 
       state = state.copyWith(
@@ -259,7 +238,6 @@ class RecordingController extends Notifier<RecState> {
   }
 
   void _onFinal(String text, int startMs, int endMs) {
-    _transcriptModels.add(state.liveModel);
     final seg = Segment(startMs: startMs, endMs: endMs, text: text);
     state = state.copyWith(segments: [...state.segments, seg]);
     if (state.translate) {
@@ -286,7 +264,7 @@ class RecordingController extends Notifier<RecState> {
       id: _transcriptId,
       recordingId: id,
       kind: 'live',
-      model: _transcriptModels.isEmpty ? state.liveModel : _transcriptModels.join(' + '),
+      model: state.liveModel,
       segments: Segment.encodeList(state.segments),
       plainText: state.segments.map((s) => s.text).join('\n'),
     );
@@ -340,13 +318,9 @@ class RecordingController extends Notifier<RecState> {
     await _finishCaptions();
     _saveTimer?.cancel();
     await _saveTranscript();
-    // Live captions have no per-word language tags. Only a single source
-    // language is unambiguous, and system speech uses the first one.
-    final source = state.systemTranscription || state.languages.length == 1 ? state.languages.firstOrNull : null;
     await _repo.updateRecording(id, RecordingsCompanion(
       endedAt: Value(DateTime.now().millisecondsSinceEpoch),
       durationMs: Value(durationMs),
-      languages: Value(state.segments.isEmpty ? '' : speechLanguage(source?.code ?? '')),
       marks: Value(Mark.encodeList(state.marks)),
     ));
     await _teardown();
