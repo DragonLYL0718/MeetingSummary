@@ -54,6 +54,7 @@ void main() {
             const AppSettings(
               liveModel: 'custom-live',
               translateModel: 'custom-translation',
+              translateFallbackModel: 'custom-translation-alt',
               languageCodes: 'cmn-Hans-CN|中文,en-US|English',
               liveTranslate: true,
             ),
@@ -92,12 +93,15 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text(os).last);
       await tester.pumpAndSettle();
-      expect(find.text('custom-translation'), findsNothing);
+      expect(find.text('Interface translation'), findsOneWidget);
+      expect(find.text('custom-translation'), findsOneWidget);
+      expect(find.text('custom-translation-alt'), findsOneWidget);
       final saved = await store.load();
       expect(saved.systemTranscription, isTrue);
       expect(saved.systemTranslation, isTrue);
       expect(saved.liveModel, 'custom-live');
       expect(saved.translateModel, 'custom-translation');
+      expect(saved.translateFallbackModel, 'custom-translation-alt');
       expect(saved.languages, hasLength(2));
       expect(
         (await store.forLibrary('other').load()).systemTranscription,

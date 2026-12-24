@@ -236,8 +236,9 @@ class Jobs {
       control.check();
       final project = rec.projectId == null ? null : await repo.project(rec.projectId!);
       final client = _client();
-      final model = _settings.refineModel;
-      final languages = refineLanguages(project, _settings);
+      final settings = _settings;
+      final model = settings.refineModel;
+      final languages = refineLanguages(project, settings);
       final vocabulary = vocabularyOf(project);
       final chunkMs = Refiner.chunkSize(kIsWeb).inMilliseconds;
       final pcm = await audio.readPcm(path);
@@ -251,6 +252,7 @@ class Jobs {
         languageCodes: languages,
         vocabulary: vocabulary,
       );
+      final modelsUsed = <String>{if (resume) ...saved.modelsUsed};
       Future<void> checkpoint(int done, List<Segment> segments) => repo.saveRefineCheckpoint(
         recordingId,
         RefineCheckpoint(
@@ -258,6 +260,7 @@ class Jobs {
           pcmBytes: pcm.length,
           chunkMs: chunkMs,
           model: model,
+          modelsUsed: modelsUsed.toList(),
           languageCodes: languages,
           vocabulary: vocabulary,
           completed: done,
@@ -267,7 +270,7 @@ class Jobs {
 
       control.check();
       if (!resume) await checkpoint(0, const []);
-      final refiner = Refiner(client, model: model, waitToRetry: waitToRetry);
+      final refiner = Refiner(client, model: model, fallbackModel: settings.refineFallbackModel, waitToRetry: waitToRetry);
       final segs = await refiner.refine(
         pcm,
         inline: kIsWeb,
@@ -275,6 +278,7 @@ class Jobs {
         vocabulary: vocabulary,
         completed: resume ? saved.completed : 0,
         previous: resume ? saved.segments : const [],
+        onModelUsed: modelsUsed.add,
         onCheckpoint: checkpoint,
         onProgress: (value) => progress.set(recordingId, value),
         beforeAttempt: () async {
@@ -300,7 +304,8 @@ class Jobs {
       }
       control.check();
       await repo.finishRefinement(
-        recordingId: recordingId, audioPath: path, model: model, segments: segs,
+        recordingId: recordingId, audioPath: path, model: modelsUsed.join(' + '), segments: segs,
+        fallbackLanguage: languages.length == 1 ? languages.single : null,
         identify: identify, voiceFailed: voiceFailed,
       );
     } catch (e) {
@@ -369,7 +374,8 @@ class Jobs {
     control.check();
     final repo = _repo;
     final client = _client();
-    final model = _settings.summaryModel;
+    final settings = _settings;
+    final models = GeminiModels(settings.summaryModel, settings.summaryFallbackModel);
     final language = Lang.decode(replacing?.language) ?? Lang(L10n.code, L10n.name);
     StateError missingSource() => StateError(tr('A recording or its project was deleted. Summary generation stopped.'));
     final prompt = await buildSummaryPrompt(
@@ -381,10 +387,11 @@ class Jobs {
     control.check();
     final unregister = ref.onDispose(control.stop);
     final result = await control.run(
-      (abort) {
+      (model, abort) {
         if (client != _client()) throw StateError(tr('The API key changed. Please generate the summary again.'));
         return summarize(client, model: model, prompt: prompt, language: language.name, abortTrigger: abort);
       },
+      models: models,
       beforeAttempt: () async {
         if (!await repo.summarySourcesExist(projectId, recordingIds)) throw missingSource();
       },
@@ -400,7 +407,7 @@ class Jobs {
       recordingIds: recordingIds,
       title: c.title.isEmpty ? tr('Summary') : c.title,
       content: c,
-      model: model,
+      model: models.current,
       prompt: prompt,
       suggestions: result.suggestions,
       replacing: replacing,
@@ -456,9 +463,19 @@ final orderedProjectsProvider = Provider<List<Project>>((ref) {
   return projects;
 });
 
-final projectsProvider = Provider<List<Project>>(
-  (ref) => ref.watch(orderedProjectsProvider).where((p) => !p.archived).toList(),
-);
+// Keep the underlying sort intact so unstarred projects return to their usual place.
+final projectGroupsProvider = Provider<({List<Project> starred, List<Project> others})>((ref) {
+  final ordered = ref.watch(orderedProjectsProvider);
+  final ids = ref.watch(settingsProvider.select((s) => s.starredProjectIds));
+  final visible = {for (final p in ordered) if (!p.archived) p.id: p};
+  final starred = [for (final id in ids) ?visible.remove(id)];
+  return (starred: starred, others: visible.values.toList());
+});
+
+final projectsProvider = Provider<List<Project>>((ref) {
+  final groups = ref.watch(projectGroupsProvider);
+  return [...groups.starred, ...groups.others];
+});
 
 final allRecordingsProvider =
     StreamProvider<List<Recording>>((ref) => ref.watch(repoProvider).watchRecordings());
@@ -486,6 +503,9 @@ final memoryProvider = StreamProvider.family<List<MemoryRevision>, String>(
 );
 final recordingProvider = StreamProvider.family<Recording?, String>(
   (ref, id) => ref.watch(repoProvider).watchRecording(id),
+);
+final refinedLanguagesProvider = StreamProvider.autoDispose.family<List<String>, String>(
+  (ref, id) => ref.watch(repoProvider).watchRefinedLanguages(id),
 );
 final transcriptsProvider = StreamProvider.family<List<Transcript>, String>(
   (ref, id) => ref.watch(repoProvider).watchTranscripts(id),

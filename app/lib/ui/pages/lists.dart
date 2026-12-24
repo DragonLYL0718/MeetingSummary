@@ -6,6 +6,7 @@ import '../../core/format.dart';
 import '../../data/database.dart';
 import '../../l10n/l10n.dart';
 import '../../state/services.dart';
+import '../add_todo.dart';
 import '../common.dart';
 import '../import_audio.dart';
 import '../project_list.dart';
@@ -66,7 +67,7 @@ class ProjectsPage extends ConsumerWidget {
         padding: const EdgeInsets.fromLTRB(20, 12, 20, 120),
         header: header,
         empty: EmptyHint(tr('No projects yet. Tap + at the top right to create one.'), icon: Icons.folder_outlined),
-        itemBuilder: (p, activity, menu) => Padding(
+        itemBuilder: (p, activity, star, menu) => Padding(
           padding: const EdgeInsets.only(bottom: 10),
           child: AppCard(
             padding: const EdgeInsets.all(16),
@@ -92,6 +93,7 @@ class ProjectsPage extends ConsumerWidget {
                   ),
                 ]),
               ),
+              ?star,
               ?menu,
             ]),
           ),
@@ -146,7 +148,12 @@ class TodosPage extends ConsumerWidget {
     }
     return PageFrame(
       child: PageBody(bottom: 120, children: [
-        PageHeader(kicker: 'ACTION ITEMS', title: tr('To-dos'), subtitle: tr('{0} open, from all summaries.', [todos.length])),
+        PageHeader(
+          kicker: 'ACTION ITEMS',
+          title: tr('To-dos'),
+          subtitle: tr('{0} open', [todos.length]),
+          actions: const [AddTodoButton()],
+        ),
         if (todos.isEmpty) EmptyHint(tr('No to-dos'), icon: Icons.checklist_rounded),
         for (final e in groups.entries) ...[
           SectionHeader(projects.where((p) => p.id == e.key).firstOrNull?.name ?? tr('Unfiled'), count: e.value.length),

@@ -13,6 +13,8 @@ Record or import a meeting, follow the transcript as people speak, and turn one 
 
 The [default models](app/lib/settings/settings.dart) are `gemini-transcribe-live-1` for live transcription, `gemini-transcribe-1` for refinement, `gemini-3.5-flash-lite` for translation, and `gemini-3.8-flash` for summaries.
 
+In **Settings → Models and API key**, each step has an optional **Fallback** model. Choose **No fallback** (the default) to stop that step on a rate limit (429). With a fallback selected, the app switches once and uses it for the rest of the task. If it also reaches its limit, requests stop. Audio capture continues even if live captions or translation stop. A new task starts with the primary model. Interface translation and language lookup share the translation settings.
+
 ## Platforms and downloads
 
 Open a successful [Build run on main](https://github.com/DragonLYL0718/MeetingSummary/actions/workflows/build.yml?query=branch%3Amain) and download the artifact for your platform. These are development builds.
@@ -43,23 +45,39 @@ On a supported Mac running macOS 26 or later, open **Settings → Live services*
 
 ## Working with projects
 
-- **Sort projects.** Use the sort menu next to **Projects** to show recently updated projects first or sort by creation date in either direction. Recent activity includes saved recordings, transcripts, summaries, to-dos, and project memory. Press and hold a project, then drag it to switch to **Manual order**. Switching to a date sort keeps your manual order for later. Both preferences sync with your account.
+- **Star projects.** Click the star that appears when you hover over a project, tap the star on its card, or choose **Star project** from its menu. New stars go at the end of the pinned group. Drag starred projects to arrange them independently of the sort menu. Their order syncs with your account. Click the star again to return a project to the regular list.
+- **Sort projects.** Use the sort menu next to **Projects** to show recently updated projects first or sort by creation date in either direction. Recent activity includes saved recordings, transcripts, summaries, to-dos, and project memory. Press and hold an unstarred project, then drag it to switch to **Manual order**. Switching to a date sort keeps your manual order for later. Both preferences sync with your account.
 - **Manage a project.** Right-click a project or use its **…** menu to check activity and recording totals, rename it, open its settings, or archive it. Archiving keeps the project's data. Open **Archived projects** beside the sort menu to view or restore it.
+- **Add a to-do.** Open a project's **To-dos** tab and select **Add to-do** or **+**. Enter the task and optionally an owner and due date. From **Home** or the main **To-dos** page, you can choose a project or leave the task **Unfiled**. No recording or summary is required.
 - **Review a transcript.** The live transcript can show the original text alongside a translation. After saving, refinement adds speaker labels and timestamps. Long recordings are processed in 14-minute chunks on native apps and 5-minute chunks on the web. Speaker numbers can change between chunks.
 - **Retry refinement.** Open the recording to see the current time range, completed chunks, retry counts, and countdown. While the app is running, temporary service and network errors retry the current chunk until it succeeds or you choose **Stop refinement**. Delays grow from 2 seconds to 1 minute, or longer if Gemini requests it. Invalid credentials and requests fail immediately. An empty response gets two retries because a chunk may be silent.
-- **Resume refinement.** Completed chunks stay on this device. After stopping or reopening the app, choose **Resume refinement** to continue from the unfinished chunk. Changing the model, transcription languages, or vocabulary starts a new pass. The previous transcript stays available until the full pass succeeds. Deleting the audio also clears saved progress.
+- **Resume refinement.** Completed chunks stay on this device. After stopping or reopening the app, choose **Resume refinement** to continue from the unfinished chunk. Changing the primary model, transcription languages, or vocabulary starts a new pass. You can change the fallback and keep completed chunks. The previous transcript stays available until the full pass succeeds. Deleting the audio also clears saved progress.
 - **Combine recordings.** Select the parts of an interrupted meeting and summarize them together. Choose a template for a meeting, interview, or lecture, or supply your own instructions.
 - **Keep project context.** Set the project's languages, custom terms, speakers, and summary instructions. Review suggested changes to project memory, accept or dismiss each change, and restore earlier versions.
 - **Choose a language.** English and Simplified Chinese are built in. Gemini can translate the interface into other languages and the app caches the result. You can enter speech and translation languages by name.
+
+## Update, translate and share a summary
+
+Open the same recording or select the same set of recordings in a project. **Summarize again** lets you update a specific summary or save a separate one. Updating replaces that summary after generation succeeds. Existing to-dos keep their status. Review the new suggestions to add any you want.
+
+Choose **Add language** on the summary page to translate the summary and its current to-dos with Gemini. Use the language menu to switch between saved copies. The app keeps one current copy per language. A stale translation refreshes when you open it or when a shared link needs it. Translating uses your Gemini quota.
+
+**Share link** requires a [configured sharing service](sharing/README.md). Pick a language and expiration, preview the content, then create the invitation. Readers can open it without an account. They see only that summary in the selected language, including its current to-dos. Check the preview for sensitive details.
+
+- **Password protection** generates an editable password. The invitation puts the password on a separate line. Clear **Include password when copying** to copy only the URL and send the password separately. Anyone with the complete invitation can read the summary.
+- **Shared links** lets you copy an invitation again, change its expiration or revoke it. Each link follows updates to its own summary. An authorized device must run the app online to publish changes. If translation or publishing fails, readers see the last successful copy. Revocation takes effect when the service confirms it and cannot erase downloaded copies.
+- **Settings → Account and sync → Authorize link management** lets a second device request access on the same Firebase account. Scan or paste its code on an authorized device, compare the digits and approve it. Keep at least one authorized device. Losing all local keys prevents management of existing links. Links created in a local library stay under that device's control.
 
 ## Recognize speakers across meetings
 
 Get permission from everyone whose voiceprints you plan to save. Recognition and automatic learning both start off on each device.
 
 1. **Try one recording.** Open a refined transcript with speaker labels and audio on this device. Select **Extract and learn voiceprints → Learn once**. This works with an empty library, runs locally without another transcription request and leaves your settings unchanged.
-2. **Name a speaker.** Open **Manage voiceprints** and select the pencil next to a profile marked **Needs a name**. You can also tap a speaker in the transcript and choose **Name or merge this person**. Listen to the samples before merging profiles. A changed name applies to all turns linked to that profile.
-3. **Learn from future meetings.** Open **Settings → People and voiceprints → Manage voiceprints**. Turn on **Recognize speakers on this device** and **Automatically learn voiceprints after refinement**. Learning runs before the audio retention policy removes a recording. Unlock all encrypted voiceprints to resume learning after a restart. Turning learning off keeps saved samples.
-4. **Review results.** Live names are provisional. Tap a name to confirm a suggestion, correct the speaker or mark them unknown. Correcting an assignment removes available samples learned automatically from those turns. **Match unnamed speakers** checks existing voiceprints without adding samples.
+2. **Review one recording.** Open **Manage voiceprints → This recording** to see unassigned speakers, suggestions and automatic matches for the selected transcript. Expand a group to read its turns and play excerpts if the original audio is on this device. Choose **Assign speaker** or **Review** to confirm, correct or mark the whole group unknown. Each saved decision clears that group from the list.
+3. **Name a speaker.** In **People and settings**, select the pencil next to a profile marked **Needs a name**. You can also tap a speaker in the transcript and choose **Name or merge this person**. Listen to the samples before merging profiles. A changed name applies to all turns linked to that profile.
+4. **Learn from future meetings.** Open **Settings → People and voiceprints → Manage voiceprints**. Turn on **Recognize speakers on this device** and **Automatically learn voiceprints after refinement**. Learning runs before the audio retention policy removes a recording. Unlock all encrypted voiceprints to resume learning after a restart. Turning learning off keeps saved samples.
+
+Live names are provisional. You can revisit any decision by tapping the speaker in the transcript. Correcting an assignment removes available samples learned automatically from those turns. **Match unnamed speakers** checks existing voiceprints without adding samples.
 
 Learning looks for clear 5–10 second excerpts, skips likely noise and overlapping voices, and avoids near duplicates. It creates unnamed profiles for new voices and adds samples to existing profiles only when the evidence agrees. Automatic learning adds up to three samples per person from one recording and stops at ten per person. Short, noisy or ambiguous speech can produce no new samples. A speaker may have more than one profile if the match is uncertain.
 
@@ -76,6 +94,7 @@ Names, project memberships and assigned speakers sync with your account. Voicepr
 MeetingSummary stores your library locally. Native apps save audio as WAV files. The web app stores audio in the browser, so clearing site data removes local recordings. Budget about 115 MB per hour of audio.
 
 - **Gemini** receives audio for transcription and the relevant text for translation and summaries. Summary requests can include project memory, instructions, and transcripts. Review your provider's data settings before processing sensitive meetings.
+- **Link sharing** sends an encrypted copy in the chosen language to Cloudflare D1. The sharing service stores expiry and update metadata. It does not receive the reader key, password, source recordings, transcripts, project memory or generation prompt. The browser decrypts the copy locally. Optional Firebase sync stores your private summaries, translations and encrypted link management credentials separately.
 - **Audio retention** can be set globally or per project. Keep audio, delete it after successful refinement, or keep only text. In text-only mode, saving a nonempty live transcript removes the audio. If there is no text, choose **Keep audio for retry** or **Discard**. Imports and retries keep the audio if transcription fails or returns no text. A successful retry applies the current project’s retention setting.
 - **Firebase sync** is optional. It copies projects, recording metadata, transcripts, summaries, project memory, to-dos, and account settings. Routine sync excludes audio files, the Gemini API key, Firebase configuration, the audio source, on-device live service choices, and cached interface translations. Device sign-in can transfer the Gemini key separately.
 

@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 import '../l10n/l10n.dart';
+import 'gemini_retry.dart';
 
 abstract interface class Transcriber {
   Future<void> start();
@@ -21,17 +22,23 @@ abstract interface class Transcriber {
 class LiveTranscriber implements Transcriber {
   LiveTranscriber({
     required this.apiKey,
-    required this.model,
+    required String model,
+    String fallbackModel = '',
+    this.onModelChanged,
     required this.onInterim,
     required this.onFinal,
     required this.onStatus,
     this.languageCodes = const [],
     this.vocabulary = const [],
     this.rotateAfter = const Duration(minutes: 9),
-  });
+    this.connect = WebSocketChannel.connect,
+  }) : _models = GeminiModels(model, fallbackModel);
 
   final String apiKey;
-  final String model;
+  final GeminiModels _models;
+  String get model => _models.current;
+  final void Function(String model)? onModelChanged;
+  final WebSocketChannel Function(Uri) connect;
   final List<String> languageCodes;
   final List<String> vocabulary;
   final Duration rotateAfter;
@@ -50,8 +57,11 @@ class LiveTranscriber implements Transcriber {
   int _audioMs = 0;
   int? _utteranceStart;
   bool _closed = false;
+  Future<void>? _finishing;
+  bool _announcedFallback = false;
   int _retries = 0;
   Timer? _rotateTimer;
+  Timer? _reconnectTimer;
 
   @override
   Future<void> start() => _open();
@@ -59,6 +69,7 @@ class LiveTranscriber implements Transcriber {
   /// Feed one chunk (ideally 100 ms) of PCM16 mono audio.
   @override
   void addAudio(Uint8List chunk, int chunkMs) {
+    if (_closed) return;
     _audioMs += chunkMs;
     final s = _active;
     if (s != null && s.ready) {
@@ -72,34 +83,41 @@ class LiveTranscriber implements Transcriber {
 
   /// Flushes the current utterance and closes all sessions.
   @override
-  Future<void> finish() async {
+  Future<void> finish() => _finishing ??= _finish();
+
+  Future<void> _finish() async {
     _closed = true;
     _rotateTimer?.cancel();
+    _reconnectTimer?.cancel();
+    _pending.clear();
+    _connecting?.close();
+    _connecting = null;
     final s = _active;
     _active = null;
     if (s != null) await s.drain();
-    _connecting?.close();
   }
 
   Future<void> _open() async {
-    if (_closed) return;
-    final session = _Session(this);
+    if (_closed || _connecting != null) return;
+    _rotateTimer?.cancel();
+    _reconnectTimer?.cancel();
+    final session = _Session(this, model);
     _connecting = session;
     try {
       await session.connect();
     } catch (e) {
-      _connecting = null;
-      _scheduleReconnect(tr('Could not connect to the transcription service: {0}', [e]));
+      _onSessionLost(session, tr('Could not connect to the transcription service: {0}', [e]));
       return;
     }
-    if (_closed) {
-      session.close();
-      return;
-    }
+    if (_closed || !identical(_connecting, session)) return;
     _connecting = null;
     final old = _active;
     _active = session;
     _retries = 0;
+    if (_models.usingFallback && !_announcedFallback) {
+      _announcedFallback = true;
+      onModelChanged?.call(model);
+    }
     onStatus(null);
     for (final c in _pending) {
       session.sendAudio(c);
@@ -116,20 +134,53 @@ class LiveTranscriber implements Transcriber {
   }
 
   void _scheduleReconnect(String problem) {
-    if (_closed) return;
+    if (_closed || _connecting != null) return;
     onStatus(problem);
     _retries++;
     final delay = Duration(seconds: (_retries * 2).clamp(1, 15));
-    Timer(delay, () {
-      if (!_closed && _connecting == null) unawaited(_open());
-    });
+    _rotateTimer?.cancel();
+    _reconnectTimer?.cancel();
+    _reconnectTimer = Timer(delay, _rotate);
   }
 
+  // A rejected upgrade, an error frame and a remote close can all report
+  // quota exhaustion. A policy-violation close code alone is ambiguous.
+  static final _rateLimit = RegExp(
+    r'\b(429|resource[ _-]exhausted|too[ _-]many[ _-]requests|rate[ _-]limit(?:ed|ing|[ _-]exceeded)?|'
+    r'quota[ _-](?:exceeded|exhausted)|exceeded (?:your )?(?:current )?quota)\b',
+    caseSensitive: false,
+  );
+
   void _onSessionLost(_Session s, String reason) {
+    if (_closed) return;
     if (identical(s, _active)) {
       _active = null;
-      _scheduleReconnect(reason);
+    } else if (identical(s, _connecting)) {
+      _connecting = null;
+    } else {
+      return;
     }
+    s.close();
+    // The old primary may disconnect while a replacement is connecting.
+    if (s.model != model) return;
+    // A failed WebSocket upgrade may include the full request URI.
+    final safe = apiKey.isEmpty ? reason : reason.replaceAll(apiKey, '…');
+    if (!_rateLimit.hasMatch(safe)) {
+      _scheduleReconnect(safe);
+      return;
+    }
+    // A rotation already in progress must not bring back a limited model.
+    _connecting?.close();
+    _connecting = null;
+    try {
+      _models.switchOrThrow();
+    } on GeminiRateLimit catch (e) {
+      unawaited(finish());
+      onInterim('');
+      onStatus(tr('Audio recording continues without live transcription. {0}', [e.message]));
+      return;
+    }
+    unawaited(_open());
   }
 
   void _handleInterim(String text) {
@@ -146,8 +197,9 @@ class LiveTranscriber implements Transcriber {
 }
 
 class _Session {
-  _Session(this.owner);
+  _Session(this.owner, this.model);
   final LiveTranscriber owner;
+  final String model;
   WebSocketChannel? _ch;
   StreamSubscription? _sub;
   bool ready = false;
@@ -160,16 +212,17 @@ class _Session {
       'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.'
       'GenerativeService.BidiGenerateContent?key=${owner.apiKey}',
     );
-    final ch = WebSocketChannel.connect(uri);
+    final ch = owner.connect(uri);
     _ch = ch;
     await ch.ready.timeout(const Duration(seconds: 15));
+    if (_ch == null) return;
     _sub = ch.stream.listen(_onMessage, onError: (e) => _lost(tr('Transcription connection error: {0}', [e])), onDone: () {
       final reason = ch.closeReason;
       _lost(reason == null || reason.isEmpty ? tr('Transcription disconnected') : tr('Transcription disconnected: {0}', [reason]));
     });
     ch.sink.add(jsonEncode({
       'setup': {
-        'model': 'models/${owner.model}',
+        'model': 'models/$model',
         'generationConfig': {'responseModalities': ['TEXT']},
         'inputAudioTranscription': {
           'languageCodes': owner.languageCodes,
@@ -203,13 +256,13 @@ class _Session {
   }
 
   void close() {
+    if (_sub != null && !_setup.isCompleted) _setup.complete();
     _sub?.cancel();
-    _ch?.sink.close();
+    _ch?.sink.close().ignore();
     _ch = null;
   }
 
   void _lost(String reason) {
-    if (!_setup.isCompleted) _setup.completeError(reason);
     if (_draining) {
       if (_drained?.isCompleted == false) _drained!.complete();
       return;
@@ -225,12 +278,16 @@ class _Session {
     } catch (_) {
       return;
     }
+    if (msg['error'] case final error?) {
+      _lost(tr('Transcription connection error: {0}', [error]));
+      return;
+    }
     if (msg.containsKey('setupComplete')) {
       if (!_setup.isCompleted) _setup.complete();
       return;
     }
     if (msg.containsKey('goAway')) {
-      owner._rotate();
+      if (!_draining) owner._rotate();
       return;
     }
     final sc = msg['serverContent'] as Map<String, dynamic>?;

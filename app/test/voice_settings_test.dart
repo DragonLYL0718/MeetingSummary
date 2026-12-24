@@ -1,3 +1,4 @@
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -5,9 +6,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:meeting_summary/audio/audio_store_io.dart';
+import 'package:meeting_summary/core/models.dart';
 import 'package:meeting_summary/core/voice.dart';
 import 'package:meeting_summary/data/database.dart';
 import 'package:meeting_summary/data/repo.dart';
+import 'package:meeting_summary/data/voice_assignments.dart';
 import 'package:meeting_summary/data/voice_store.dart';
 import 'package:meeting_summary/l10n/l10n.dart';
 import 'package:meeting_summary/l10n/zh.dart';
@@ -223,6 +226,128 @@ void main() {
     expect(library.samples.singleWhere((sample) => sample.id == 'sample').personId, person.id);
     await tap(tester, find.text('小明'));
     expect(find.textContaining('自动学习'), findsOneWidget);
+    await close(tester);
+  });
+
+  testWidgets('voice review groups pending turns in the selected recording and version without audio', (tester) async {
+    for (final id in ['r', 'other']) {
+      await repo.insertRecording(
+        RecordingsCompanion.insert(id: id, title: id, startedAt: 1, createdAt: 1, updatedAt: 1),
+      );
+    }
+    Future<void> save(String recording, String kind, List<Segment> turns) => repo.saveTranscript(
+      id: '$recording-$kind', recordingId: recording, kind: kind, model: 'test',
+      segments: Segment.encodeList(turns), plainText: turns.map((s) => s.text).join('\n'),
+    );
+    await save('other', 'refined', [Segment(startMs: 0, endMs: 3000, text: 'Other meeting', speakerGroup: 0)]);
+    await save('r', 'live', [Segment(startMs: 0, endMs: 3000, text: 'Live turn', speakerGroup: 0)]);
+    await save('r', 'refined', [
+      Segment(startMs: 0, endMs: 3000, text: 'First turn', speakerGroup: 0),
+      Segment(startMs: 3000, endMs: 5000, text: 'Automatic turn', speakerGroup: 1, personId: 'a', automatic: true),
+      Segment(startMs: 5000, endMs: 9000, text: 'Later turn', speakerGroup: 0),
+      Segment(startMs: 9000, endMs: 12000, text: 'Confirmed turn', speakerGroup: 2, personId: 'b'),
+      Segment(startMs: 12000, endMs: 15000, text: 'Rejected turn', speakerGroup: 3, rejected: true),
+    ]);
+
+    await show(tester, page: const RecordingDetailPage(recordingId: 'r'));
+    expect(find.text('Groups to review (2)'), findsOneWidget);
+    await tap(tester, find.text('Manage voiceprints'));
+    expect(find.text('Assign speaker'), findsOneWidget);
+    expect(find.text('Review'), findsOneWidget);
+    expect(find.textContaining('Alex · automatic'), findsOneWidget);
+    expect(find.byTooltip('Play sample'), findsNothing);
+    expect(find.text('Later turn'), findsNothing);
+    await tap(tester, find.text('Show all 2 turns'));
+    expect(find.text('Later turn'), findsOneWidget);
+    expect(find.text('00:05 – 00:09'), findsOneWidget);
+    await tap(tester, find.text('Show less'));
+    expect(find.text('Later turn'), findsNothing);
+    for (final text in ['Confirmed turn', 'Rejected turn', 'Other meeting', 'Live turn']) {
+      expect(find.textContaining(text), findsNothing);
+    }
+
+    await tap(tester, find.text('Review'));
+    await tap(tester, find.text('Save'));
+    expect(find.textContaining('Automatic turn'), findsNothing);
+    await tap(tester, find.text('Assign speaker'));
+    expect(find.text('Applies to 2 turns in this recording.'), findsOneWidget);
+    await tap(tester, find.text('Mark unknown'));
+    expect(find.text('No speakers left to review.'), findsOneWidget);
+    final saved = Segment.decodeList((await repo.bestTranscript('r'))!.segments);
+    expect(saved[0].rejected && saved[2].rejected, isTrue);
+    expect(saved[1].personId, 'a');
+    expect(saved[1].automatic, isFalse);
+
+    await tap(tester, find.byIcon(Icons.arrow_back));
+    await tap(tester, find.text('Live version'));
+    await tap(tester, find.text('Manage voiceprints'));
+    expect(find.textContaining('Live turn'), findsOneWidget);
+    expect(find.text('Assign speaker'), findsOneWidget);
+    await close(tester);
+  });
+
+  testWidgets('voice review respects legacy names and both possible chunk boundaries', (tester) async {
+    L10n.use('zh-Hans', '简体中文', zh);
+    await repo.updateProject(project, const ProjectsCompanion(speakers: Value('{"spk:1":"Lee"}')));
+    await repo.insertRecording(RecordingsCompanion.insert(
+      id: 'old', title: 'Example', projectId: Value(project), startedAt: 1, createdAt: 1, updatedAt: 1,
+    ));
+    final turns = [
+      Segment(startMs: 0, endMs: 2000, text: 'Existing name', speaker: 'spk:1'),
+      Segment(startMs: 2000, endMs: 4000, text: 'Untagged'),
+      for (final minute in [4, 5, 13, 14])
+        Segment(startMs: minute * 60000, endMs: minute * 60000 + 3000, text: 'Minute $minute', speaker: 'spk:0'),
+    ];
+    await repo.saveTranscript(
+      id: 't', recordingId: 'old', kind: 'refined', model: 'test',
+      segments: Segment.encodeList(turns), plainText: turns.map((s) => s.text).join('\n'),
+    );
+    await show(tester, page: const RecordingDetailPage(recordingId: 'old'));
+    await tap(tester, find.text('管理声纹'));
+    expect(find.textContaining('待分配或确认（4 组）'), findsOneWidget);
+    expect(find.text('Existing name'), findsNothing);
+    expect(find.text('Untagged'), findsNothing);
+    await tap(tester, find.text('人物与设置'));
+    expect(find.text('说话人识别'), findsOneWidget);
+    await tap(tester, find.text('本次录音'));
+    await tap(tester, find.text('Minute 13'));
+    await tap(tester, find.text('标为未知'));
+    expect(find.textContaining('待分配或确认（3 组）'), findsOneWidget);
+    expect(find.text('Minute 14'), findsOneWidget);
+    final saved = Segment.decodeList((await repo.bestTranscript('old'))!.segments);
+    expect(saved.where((s) => s.speakerGroup != null).single.text, 'Minute 13');
+    await close(tester);
+  });
+
+  testWidgets('voice review accepts an eligible suggestion and allows naming an unmatched speaker', (tester) async {
+    await repo.insertRecording(RecordingsCompanion.insert(
+      id: 'r', title: 'Example', projectId: Value(project), startedAt: 1, createdAt: 1, updatedAt: 1,
+    ));
+    await repo.saveTranscript(
+      id: 't', recordingId: 'r', kind: 'refined', model: 'test',
+      segments: Segment.encodeList([
+        Segment(startMs: 0, endMs: 3000, text: 'Opening', speakerGroup: 0),
+        Segment(startMs: 3000, endMs: 6000, text: 'Response', speakerGroup: 1),
+      ]),
+      plainText: 'Opening\nResponse',
+    );
+    await VoiceService(repo, (_) async => [0, 1]).saveOptions(const VoiceOptions(enabled: true));
+    await repo.saveHints((await repo.bestTranscript('r'))!, project, {0: 'first', 1: 'other'});
+    await show(tester, page: const RecordingDetailPage(recordingId: 'r'), width: 1100);
+    await tap(tester, find.text('Manage voiceprints'));
+    expect(find.textContaining('Possibly Alex'), findsOneWidget);
+    expect(find.textContaining('Possibly Lee'), findsNothing);
+    await tap(tester, find.text('Review'));
+    await tap(tester, find.text('Save'));
+    expect(find.textContaining('Opening'), findsNothing);
+    expect(find.textContaining('Response'), findsOneWidget);
+    await tap(tester, find.text('Assign speaker'));
+    await tester.enterText(find.byType(TextField), 'Casey');
+    await tap(tester, find.text('Save'));
+    expect(find.text('No speakers left to review.'), findsOneWidget);
+    final saved = Segment.decodeList((await repo.bestTranscript('r'))!.segments);
+    expect(saved.first.personId, 'a');
+    expect((await repo.voices()).person(saved.last.personId)?.name, 'Casey');
     await close(tester);
   });
 

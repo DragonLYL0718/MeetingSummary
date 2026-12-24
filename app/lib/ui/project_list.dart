@@ -43,7 +43,13 @@ class ProjectListControls extends ConsumerWidget {
         const PopupMenuDivider(),
         PopupMenuItem(
           enabled: false,
-          child: SizedBox(width: 200, child: Text(tr('Press and hold a project to drag it.'), style: TStyle.caption(context))),
+          child: SizedBox(
+            width: 200,
+            child: Text(
+              tr('Starred projects stay on top. Press and hold to reorder within each group.'),
+              style: TStyle.caption(context),
+            ),
+          ),
         ),
       ],
       child: Padding(
@@ -87,7 +93,7 @@ class ProjectList extends ConsumerStatefulWidget {
     this.padding = EdgeInsets.zero,
   });
 
-  final Widget Function(Project, ProjectActivity?, Widget?) itemBuilder;
+  final Widget Function(Project project, ProjectActivity? activity, Widget? star, Widget? menu) itemBuilder;
   final Widget empty;
   final Widget? header;
   final EdgeInsets padding;
@@ -101,23 +107,41 @@ class _ProjectListState extends ConsumerState<ProjectList> {
 
   @override
   Widget build(BuildContext context) {
-    final ordered = ref.watch(orderedProjectsProvider);
-    final projects = ref.watch(projectsProvider);
-    final activity = ref.watch(projectActivityProvider).value;
-    final desktop = context.isDesktop;
-    return ReorderableListView.builder(
-      padding: widget.padding,
-      header: widget.header,
-      footer: projects.isNotEmpty
-          ? null
-          : ordered.isEmpty
+    final groups = ref.watch(projectGroupsProvider);
+    final slivers = <Widget>[
+      if (widget.header != null) SliverToBoxAdapter(child: widget.header),
+      if (groups.starred.isNotEmpty) _group(groups.starred, starred: true),
+      if (groups.starred.isNotEmpty && groups.others.isNotEmpty)
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: EdgeInsets.only(bottom: context.isDesktop ? 2 : 10),
+            child: Divider(height: 10, color: context.c.border),
+          ),
+        ),
+      if (groups.others.isNotEmpty) _group(groups.others, starred: false),
+      if (groups.starred.isEmpty && groups.others.isEmpty)
+        SliverToBoxAdapter(
+          child: ref.watch(orderedProjectsProvider).isEmpty
               ? widget.empty
               : TextButton.icon(
                   icon: const Icon(Icons.archive_outlined, size: 18),
                   label: Text(tr('Archived projects')),
                   onPressed: () => _showArchive(context),
                 ),
-      buildDefaultDragHandles: false,
+        ),
+    ];
+    return CustomScrollView(slivers: [
+      SliverPadding(padding: widget.padding, sliver: SliverMainAxisGroup(slivers: slivers)),
+    ]);
+  }
+
+  // Separate reorderable lists keep both drag targets and accessibility moves
+  // inside their group while sharing one scroll position.
+  Widget _group(List<Project> projects, {required bool starred}) {
+    final activity = ref.watch(projectActivityProvider).value;
+    final desktop = context.isDesktop;
+    return SliverReorderableList(
+      key: ValueKey(starred),
       itemCount: projects.length,
       proxyDecorator: (child, index, animation) => Material(
         color: context.c.canvas,
@@ -133,10 +157,16 @@ class _ProjectListState extends ConsumerState<ProjectList> {
         _dragOrder = null;
         if (before != null && !listEquals(before, ids)) return;
         ids.insert(to, ids.removeAt(from));
-        // Only move visible rows. Archived slots stay available for restoration.
+        // Leave slots for archived, starred or not-yet-synced projects intact.
+        final slots = starred
+            ? ref.read(settingsProvider).starredProjectIds
+            : ref.read(orderedProjectsProvider).map((p) => p.id);
+        final visible = ids.toSet();
         var i = 0;
-        final order = [for (final p in ordered) p.archived ? p.id : ids[i++]];
-        ref.read(settingsProvider.notifier).update((s) => s.copyWith(projectSort: ProjectSort.manual, projectOrder: order));
+        final order = [for (final id in slots) visible.contains(id) ? ids[i++] : id];
+        ref.read(settingsProvider.notifier).update((s) => starred
+            ? s.copyWith(starredProjectIds: order)
+            : s.copyWith(projectSort: ProjectSort.manual, projectOrder: order));
       },
       itemBuilder: (itemContext, index) {
         final p = projects[index];
@@ -155,13 +185,21 @@ class _ProjectListState extends ConsumerState<ProjectList> {
             );
           },
           child: _ProjectRow(
-            builder: (menu) => widget.itemBuilder(p, activity?[p.id], menu),
+            builder: (star, menu) => widget.itemBuilder(p, activity?[p.id], star, menu),
+            starred: starred,
+            onStar: () => _setStarred(p.id, !starred),
             onMenu: (position) => _showActions(p.id, position),
           ),
         );
       },
     );
   }
+
+  Future<void> _setStarred(String id, bool starred) => ref.read(settingsProvider.notifier).update((s) {
+    final ids = s.starredProjectIds;
+    if (ids.contains(id) == starred) return s;
+    return s.copyWith(starredProjectIds: starred ? [...ids, id] : (ids.toList()..remove(id)));
+  });
 
   Future<void> _showActions(String projectId, Offset globalPosition) async {
     // A two-finger click can end with a trackpad pan. Keep the popup independent
@@ -181,6 +219,10 @@ class _ProjectListState extends ConsumerState<ProjectList> {
       useRootNavigator: true,
       position: RelativeRect.fromSize(point & Size.zero, overlay.size),
       items: [
+        if (ref.read(settingsProvider).starredProjectIds.contains(projectId))
+          item(_Action.unstar, Icons.star_rounded, tr('Unstar project'))
+        else
+          item(_Action.star, Icons.star_outline_rounded, tr('Star project')),
         item(_Action.info, Icons.info_outline, tr('Project info')),
         item(_Action.rename, Icons.edit_outlined, tr('Rename')),
         item(_Action.settings, Icons.tune_rounded, tr('Project settings')),
@@ -197,6 +239,9 @@ class _ProjectListState extends ConsumerState<ProjectList> {
   Future<void> _act(Project p, _Action action) async {
     final repo = ref.read(repoProvider);
     switch (action) {
+      case _Action.star:
+      case _Action.unstar:
+        await _setStarred(p.id, action == _Action.star);
       case _Action.info:
         await _showProjectInfo(context, p);
       case _Action.rename:
@@ -223,11 +268,13 @@ class _ProjectListState extends ConsumerState<ProjectList> {
   }
 }
 
-enum _Action { info, rename, settings, archive }
+enum _Action { star, unstar, info, rename, settings, archive }
 
 class _ProjectRow extends StatefulWidget {
-  const _ProjectRow({required this.builder, required this.onMenu});
-  final Widget Function(Widget?) builder;
+  const _ProjectRow({required this.builder, required this.starred, required this.onStar, required this.onMenu});
+  final Widget Function(Widget? star, Widget? menu) builder;
+  final bool starred;
+  final VoidCallback onStar;
   final ValueChanged<Offset> onMenu;
 
   @override
@@ -258,6 +305,18 @@ class _ProjectRowState extends State<_ProjectRow> {
   @override
   Widget build(BuildContext context) {
     final desktop = context.isDesktop;
+    final showActions = !desktop || hovered;
+    final star = IconButton(
+      tooltip: widget.starred ? tr('Unstar project') : tr('Star project'),
+      onPressed: widget.onStar,
+      style: desktop ? _compactButton(22) : null,
+      padding: EdgeInsets.zero,
+      icon: Icon(
+        widget.starred ? Icons.star_rounded : Icons.star_outline_rounded,
+        color: widget.starred ? context.c.amber : context.c.text3,
+        size: desktop ? 18 : 22,
+      ),
+    );
     final menu = Builder(builder: (buttonContext) => IconButton(
       tooltip: tr('Project actions'),
       onPressed: () {
@@ -274,7 +333,7 @@ class _ProjectRowState extends State<_ProjectRow> {
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onSecondaryTapUp: (details) => widget.onMenu(details.globalPosition),
-        child: widget.builder(!desktop || hovered ? menu : null),
+        child: widget.builder(widget.starred || showActions ? star : null, showActions ? menu : null),
       ),
     );
   }

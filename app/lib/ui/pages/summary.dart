@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../ai/summarizer.dart';
+import '../../ai/gemini_retry.dart';
 import '../../core/format.dart';
 import '../../core/lang.dart';
 import '../../core/models.dart';
@@ -81,6 +82,7 @@ class SummaryJobsPanel extends ConsumerWidget {
         SummaryJob(error: != null) => tr('Summary failed · Review'),
         SummaryJob(saving: true) => tr('Saving…'),
         SummaryJob(wait: != null) => tr('Summary paused · Retry {0} pending', [job.retries + 1]),
+        SummaryJob(usingFallback: true) => tr('Using fallback model · {0}', [job.model]),
         _ => tr('Generating summary…'),
       };
       final title = job.recordingIds.length == 1
@@ -210,7 +212,9 @@ class _SummarySheetState extends ConsumerState<_SummarySheet> {
         .where((s) => matchesSummary(s, widget.projectId, widget.recordingIds)).toList();
     final target = matches.where((s) => s.id == replacingId).firstOrNull;
     final needsChoice = target == null && replacingId != '' && (matches.isNotEmpty || replacingId != null);
-    final model = busy ? job!.model : settings.summaryModel;
+    final model = busy && job!.usingFallback
+        ? tr('Using fallback model · {0}', [job.model])
+        : busy ? job!.model : settings.summaryModel;
     final total = recs.fold<int>(0, (a, r) => a + r.durationMs);
     return Padding(
       padding: const EdgeInsets.all(24),
@@ -393,6 +397,7 @@ class _SummaryDetailPageState extends ConsumerState<SummaryDetailPage> {
           _failed = language;
           _error = switch (e) {
             StateError() => e.message,
+            GeminiRateLimit() => e.message,
             _ => tr('Could not translate this summary. Your saved versions are unchanged.'),
           };
         });

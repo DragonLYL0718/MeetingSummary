@@ -10,6 +10,7 @@ import '../core/lang.dart';
 import '../data/database.dart';
 import '../l10n/l10n.dart';
 import '../state/services.dart';
+import 'row_actions.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -42,11 +43,14 @@ class RecordingRow extends ConsumerWidget {
     if (showProject && rec.projectId != null) {
       project = ref.watch(allProjectsProvider).value?.where((p) => p.id == rec.projectId).firstOrNull;
     }
+    final codes = rec.languages.split(',').map(speechLanguage).where((code) => code.isNotEmpty).toSet();
+    // A legacy list is in order of first appearance, not prevalence.
+    final languages = codes.length > 1 ? ref.watch(refinedLanguagesProvider(rec.id)).value ?? const <String>[] : codes;
     final meta = [
       if (project != null) project.name,
       '${dayDate(start)} ${hm(start)}',
       duration(rec.durationMs),
-      if (rec.languages.isNotEmpty) _langs(rec.languages),
+      if (languages.isNotEmpty) languages.map(speechLangLabel).join(' / '),
     ].join(' · ');
     final progress = ref.watch(refinementsProvider.select((all) => all[rec.id]));
     final tags = [
@@ -70,51 +74,60 @@ class RecordingRow extends ConsumerWidget {
       if (summarized) Tag(tr('Summarized'), tone: Tone.blue),
     ];
     final r = BorderRadius.circular(14);
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: Material(
-        color: selected ? c.selected : c.canvas,
-        shape: RoundedRectangleBorder(borderRadius: r, side: BorderSide(color: selected ? Colors.transparent : c.border)),
-        child: InkWell(
-          borderRadius: r,
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(8, 10, 8, 10),
-            child: Row(children: [
-              if (onToggle != null)
-                Checkbox(value: selected, onChanged: (v) => onToggle!(v ?? false))
-              else
-                const SizedBox(width: 8),
-              const SizedBox(width: 4),
-              Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(rec.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TStyle.bodyStrong(context)),
-                  const SizedBox(height: 2),
-                  Text(meta, maxLines: 1, overflow: TextOverflow.ellipsis, style: TStyle.caption(context)),
-                  if (!context.isDesktop && tags.isNotEmpty) ...[
-                    const SizedBox(height: 6),
-                    Wrap(spacing: 6, children: tags),
-                  ],
-                ]),
+    final items = menu;
+    final row = Material(
+      color: selected ? c.selected : c.canvas,
+      shape: RoundedRectangleBorder(borderRadius: r, side: BorderSide(color: selected ? Colors.transparent : c.border)),
+      child: InkWell(
+        borderRadius: r,
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(8, 10, 8, 10),
+          child: Row(children: [
+            if (onToggle != null)
+              Checkbox(value: selected, onChanged: (v) => onToggle!(v ?? false))
+            else
+              const SizedBox(width: 8),
+            const SizedBox(width: 4),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(rec.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TStyle.bodyStrong(context)),
+                const SizedBox(height: 2),
+                Text(meta, maxLines: 1, overflow: TextOverflow.ellipsis, style: TStyle.caption(context)),
+                if (!context.isDesktop && tags.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  Wrap(spacing: 6, children: tags),
+                ],
+              ]),
+            ),
+            if (context.isDesktop) ...[
+              const SizedBox(width: 8),
+              Wrap(spacing: 6, children: tags),
+            ],
+            if (items != null && items.isNotEmpty)
+              PopupMenuButton<String>(
+                key: ValueKey(rec.id),
+                icon: Icon(Icons.more_horiz, color: c.text3, size: 20),
+                useRootNavigator: true,
+                onOpened: ContextMenuController.removeAny,
+                itemBuilder: (_) => items,
+                onSelected: (v) => _onMenu(context, ref, v),
               ),
-              if (context.isDesktop) ...[
-                const SizedBox(width: 8),
-                Wrap(spacing: 6, children: tags),
-              ],
-              if (menu != null)
-                PopupMenuButton<String>(
-                  icon: Icon(Icons.more_horiz, color: c.text3, size: 20),
-                  itemBuilder: (_) => menu!,
-                  onSelected: (v) => _onMenu(context, ref, v),
-                ),
-            ]),
-          ),
+          ]),
         ),
       ),
     );
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: items == null || items.isEmpty ? row : RowActions(
+        onMenu: (position) async {
+          final action = await showRowMenu(context, position, items);
+          if (context.mounted && action != null) await _onMenu(context, ref, action);
+        },
+        child: row,
+      ),
+    );
   }
-
-  static String _langs(String codes) => codes.split(',').map(speechLangLabel).toSet().join(' / ');
 
   Future<void> _onMenu(BuildContext context, WidgetRef ref, String v) async {
     final repo = ref.read(repoProvider);

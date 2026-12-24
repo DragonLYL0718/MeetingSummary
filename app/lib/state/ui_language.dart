@@ -96,8 +96,10 @@ class UiLangNotifier extends Notifier<UiLangState> {
     }
     state = UiLangState(lang: lang, total: todo.length, busy: true);
     try {
+      final settings = ref.read(settingsProvider);
       final got = await translateStrings(client, todo,
-          model: ref.read(settingsProvider).translateModel,
+          model: settings.translateModel,
+          fallbackModel: settings.translateFallbackModel,
           target: lang,
           isCurrent: current,
           onProgress: (n) {

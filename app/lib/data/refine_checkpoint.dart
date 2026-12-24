@@ -12,6 +12,7 @@ class RefineCheckpoint {
     required this.pcmBytes,
     required this.chunkMs,
     required this.model,
+    this.modelsUsed = const [],
     required this.languageCodes,
     required this.vocabulary,
     required this.completed,
@@ -22,6 +23,8 @@ class RefineCheckpoint {
   final int pcmBytes;
   final int chunkMs;
   final String model;
+  // Keep the primary as the resume key even if a fallback produced some text.
+  final List<String> modelsUsed;
   final List<String> languageCodes;
   final List<String> vocabulary;
   final int completed;
@@ -52,6 +55,7 @@ class RefineCheckpoint {
     'pcmBytes': pcmBytes,
     'chunkMs': chunkMs,
     'model': model,
+    if (modelsUsed.isNotEmpty) 'modelsUsed': modelsUsed,
     'languageCodes': languageCodes,
     'vocabulary': vocabulary,
     'completed': completed,
@@ -68,6 +72,9 @@ class RefineCheckpoint {
         pcmBytes: data['pcmBytes'] as int,
         chunkMs: data['chunkMs'] as int,
         model: data['model'] as String,
+        modelsUsed: data['modelsUsed'] == null
+            ? [if ((data['segments'] as List).isNotEmpty) data['model'] as String]
+            : List<String>.from(data['modelsUsed'] as List),
         languageCodes: List<String>.from(data['languageCodes'] as List),
         vocabulary: List<String>.from(data['vocabulary'] as List),
         completed: data['completed'] as int,

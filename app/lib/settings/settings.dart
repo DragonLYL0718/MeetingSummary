@@ -55,6 +55,10 @@ class AppSettings {
     this.refineModel = Models.refine,
     this.translateModel = Models.translate,
     this.summaryModel = Models.summary,
+    String liveFallbackModel = '',
+    String refineFallbackModel = '',
+    String translateFallbackModel = '',
+    String summaryFallbackModel = '',
     this.systemTranscription = false,
     this.systemTranslation = false,
     this.autoRefine = true,
@@ -68,15 +72,24 @@ class AppSettings {
     this.themeMode = ThemeMode.system,
     this.projectSort = ProjectSort.manual,
     this.projectOrder = const [],
+    this.starredProjectIds = const [],
     this.firebaseApiKey = '',
     this.firebaseProjectId = '',
-  });
+  }) : liveFallbackModel = liveFallbackModel == liveModel ? '' : liveFallbackModel,
+       refineFallbackModel = refineFallbackModel == refineModel ? '' : refineFallbackModel,
+       translateFallbackModel = translateFallbackModel == translateModel ? '' : translateFallbackModel,
+       summaryFallbackModel = summaryFallbackModel == summaryModel ? '' : summaryFallbackModel;
 
   final String geminiKey;
   final String liveModel;
   final String refineModel;
   final String translateModel;
   final String summaryModel;
+  // An empty ID disables fallback, including when a new primary matches it.
+  final String liveFallbackModel;
+  final String refineFallbackModel;
+  final String translateFallbackModel;
+  final String summaryFallbackModel;
   final bool systemTranscription;
   final bool systemTranslation;
   final bool autoRefine;
@@ -90,6 +103,7 @@ class AppSettings {
   final ThemeMode themeMode;
   final ProjectSort projectSort;
   final List<String> projectOrder;
+  final List<String> starredProjectIds; // Manual order, independent of projectSort.
   final String firebaseApiKey;
   final String firebaseProjectId;
 
@@ -106,6 +120,10 @@ class AppSettings {
     'refine_model': refineModel,
     'translate_model': translateModel,
     'summary_model': summaryModel,
+    'live_fallback_model': liveFallbackModel,
+    'refine_fallback_model': refineFallbackModel,
+    'translate_fallback_model': translateFallbackModel,
+    'summary_fallback_model': summaryFallbackModel,
     'auto_refine': autoRefine.toString(),
     'audio_policy': audioPolicy.name,
     'language_codes': languageCodes,
@@ -116,6 +134,7 @@ class AppSettings {
     'theme_mode': themeMode.name,
     'project_sort': projectSort.name,
     'project_order': jsonEncode(projectOrder),
+    'starred_project_ids': jsonEncode(starredProjectIds),
   };
 
   Map<String, String> _changesSince(AppSettings previous) {
@@ -134,6 +153,10 @@ class AppSettings {
       refineModel: nonempty('refine_model'),
       translateModel: nonempty('translate_model'),
       summaryModel: nonempty('summary_model'),
+      liveFallbackModel: values['live_fallback_model']?.trim(),
+      refineFallbackModel: values['refine_fallback_model']?.trim(),
+      translateFallbackModel: values['translate_fallback_model']?.trim(),
+      summaryFallbackModel: values['summary_fallback_model']?.trim(),
       autoRefine: bool.tryParse(values['auto_refine'] ?? ''),
       audioPolicy: AudioPolicy.values.asNameMap()[values['audio_policy']],
       languageCodes: values['language_codes'],
@@ -144,6 +167,9 @@ class AppSettings {
       themeMode: ThemeMode.values.asNameMap()[values['theme_mode']],
       projectSort: ProjectSort.values.asNameMap()[values['project_sort']],
       projectOrder: values.containsKey('project_order') ? _decodeProjectOrder(values['project_order']) : null,
+      starredProjectIds: values.containsKey('starred_project_ids')
+          ? _decodeProjectOrder(values['starred_project_ids'])
+          : null,
     );
   }
 
@@ -153,6 +179,10 @@ class AppSettings {
     String? refineModel,
     String? translateModel,
     String? summaryModel,
+    String? liveFallbackModel,
+    String? refineFallbackModel,
+    String? translateFallbackModel,
+    String? summaryFallbackModel,
     bool? systemTranscription,
     bool? systemTranslation,
     bool? autoRefine,
@@ -166,6 +196,7 @@ class AppSettings {
     ThemeMode? themeMode,
     ProjectSort? projectSort,
     List<String>? projectOrder,
+    List<String>? starredProjectIds,
     String? firebaseApiKey,
     String? firebaseProjectId,
   }) => AppSettings(
@@ -174,6 +205,10 @@ class AppSettings {
     refineModel: refineModel ?? this.refineModel,
     translateModel: translateModel ?? this.translateModel,
     summaryModel: summaryModel ?? this.summaryModel,
+    liveFallbackModel: liveFallbackModel ?? this.liveFallbackModel,
+    refineFallbackModel: refineFallbackModel ?? this.refineFallbackModel,
+    translateFallbackModel: translateFallbackModel ?? this.translateFallbackModel,
+    summaryFallbackModel: summaryFallbackModel ?? this.summaryFallbackModel,
     systemTranscription: systemTranscription ?? this.systemTranscription,
     systemTranslation: systemTranslation ?? this.systemTranslation,
     autoRefine: autoRefine ?? this.autoRefine,
@@ -187,6 +222,7 @@ class AppSettings {
     themeMode: themeMode ?? this.themeMode,
     projectSort: projectSort ?? this.projectSort,
     projectOrder: projectOrder == null ? this.projectOrder : List.unmodifiable(projectOrder),
+    starredProjectIds: starredProjectIds == null ? this.starredProjectIds : List.unmodifiable(starredProjectIds),
     firebaseApiKey: firebaseApiKey ?? this.firebaseApiKey,
     firebaseProjectId: firebaseProjectId ?? this.firebaseProjectId,
   );
@@ -242,6 +278,10 @@ class SettingsStore {
       refineModel: s('refine_model', Models.refine),
       translateModel: s('translate_model', Models.translate),
       summaryModel: s('summary_model', Models.summary),
+      liveFallbackModel: s('live_fallback_model', '').trim(),
+      refineFallbackModel: s('refine_fallback_model', '').trim(),
+      translateFallbackModel: s('translate_fallback_model', '').trim(),
+      summaryFallbackModel: s('summary_fallback_model', '').trim(),
       systemTranscription: _prefs.getBool(_key('system_transcription')) ?? false,
       systemTranslation: _prefs.getBool(_key('system_translation')) ?? false,
       autoRefine: _prefs.getBool(_key('auto_refine')) ?? true,
@@ -257,6 +297,7 @@ class SettingsStore {
       themeMode: ThemeMode.values.asNameMap()[_appearance('theme_mode')] ?? ThemeMode.system,
       projectSort: ProjectSort.values.asNameMap()[_prefs.get(_key('project_sort'))] ?? ProjectSort.manual,
       projectOrder: _decodeProjectOrder(_prefs.get(_key('project_order'))),
+      starredProjectIds: _decodeProjectOrder(_prefs.get(_key('starred_project_ids'))),
       firebaseApiKey: firebaseApiKey,
       firebaseProjectId: firebaseProjectId,
     );
@@ -268,10 +309,17 @@ class SettingsStore {
     if (a.projectOrder != previous?.projectOrder) {
       await _prefs.setString(_key('project_order'), jsonEncode(a.projectOrder));
     }
+    if (a.starredProjectIds != previous?.starredProjectIds) {
+      await _prefs.setString(_key('starred_project_ids'), jsonEncode(a.starredProjectIds));
+    }
     await _prefs.setString(_key('live_model'), a.liveModel);
     await _prefs.setString(_key('refine_model'), a.refineModel);
     await _prefs.setString(_key('translate_model'), a.translateModel);
     await _prefs.setString(_key('summary_model'), a.summaryModel);
+    await _prefs.setString(_key('live_fallback_model'), a.liveFallbackModel);
+    await _prefs.setString(_key('refine_fallback_model'), a.refineFallbackModel);
+    await _prefs.setString(_key('translate_fallback_model'), a.translateFallbackModel);
+    await _prefs.setString(_key('summary_fallback_model'), a.summaryFallbackModel);
     await _prefs.setBool(_key('auto_refine'), a.autoRefine);
     await _prefs.setString(_key('audio_policy'), a.audioPolicy.name);
     await _prefs.setString(_key('language_codes'), a.languageCodes);

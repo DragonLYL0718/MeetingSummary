@@ -11,6 +11,7 @@ import '../../l10n/l10n.dart';
 import '../../settings/settings.dart';
 import '../../state/services.dart';
 import '../../state/summary_sharing.dart';
+import '../add_todo.dart';
 import '../common.dart';
 import '../import_audio.dart';
 import '../lang_picker.dart';
@@ -60,8 +61,8 @@ class HomePage extends ConsumerWidget {
     final right = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       AppCard(
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          SectionHeader(tr('To-dos'), count: todos.length),
-          if (todos.isEmpty) Text(tr('To-dos taken from summaries show up here.'), style: TStyle.caption(context)),
+          SectionHeader(tr('To-dos'), count: todos.length, trailing: const AddTodoButton(iconOnly: true)),
+          if (todos.isEmpty) Text(tr('Add a to-do here or get one from a meeting summary.'), style: TStyle.caption(context)),
           for (final t in todos.take(5)) TodoTile(t),
         ]),
       ),

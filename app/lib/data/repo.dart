@@ -6,6 +6,7 @@ import 'package:uuid/uuid.dart';
 
 import '../audio/audio_store.dart';
 import '../audio/voice_matching.dart';
+import '../core/lang.dart';
 import '../core/memory.dart';
 import '../core/models.dart';
 import '../l10n/l10n.dart';
@@ -263,6 +264,7 @@ class Repo {
     required String audioPath,
     required String model,
     required List<Segment> segments,
+    String? fallbackLanguage,
     Future<Map<int, String>> Function(String? projectId)? identify,
     bool voiceFailed = false,
   }) => db.transaction(() async {
@@ -288,16 +290,36 @@ class Repo {
       plainText: segments.map((s) => s.text).join('\n'),
     );
     await saveHints((await bestTranscript(recordingId))!, rec.projectId, hints, failed: voiceFailed);
-    final langs = segments.map((s) => s.lang).where((l) => l.isNotEmpty).toSet().join(',');
+    final langs = meetingLanguages(segments);
     await updateRecording(recordingId, RecordingsCompanion(
       refineStatus: const Value('done'),
       refineError: const Value(''),
-      languages: langs.isEmpty ? const Value.absent() : Value(langs),
+      languages: Value(langs.isEmpty ? speechLanguage(fallbackLanguage ?? '') : langs.join(',')),
     ));
     await clearRefineCheckpoint(recordingId);
   });
 
   // ---------- transcripts ----------
+
+  /// Older recordings listed every distinct detection, without speech times.
+  /// Watch only the revision so unrelated live saves don't reload long texts.
+  Stream<List<String>> watchRefinedLanguages(String recordingId) {
+    final t = db.transcripts;
+    final latest = db.selectOnly(t)
+      ..addColumns([t.id, t.updatedAt])
+      ..where(t.recordingId.equals(recordingId) & t.kind.equals('refined') & t.deleted.equals(false))
+      ..orderBy([OrderingTerm.desc(t.createdAt)])
+      ..limit(1);
+    return latest.map((row) => (row.read(t.id)!, row.read(t.updatedAt)!))
+        .watchSingleOrNull().distinct().asyncMap((revision) async {
+      if (revision == null) return const <String>[];
+      final query = db.selectOnly(t)
+        ..addColumns([t.segments])
+        ..where(t.id.equals(revision.$1) & t.deleted.equals(false));
+      final raw = await query.map((row) => row.read(t.segments)).getSingleOrNull();
+      return meetingLanguages(Segment.decodeList(raw ?? '[]'));
+    });
+  }
 
   Stream<List<Transcript>> watchTranscripts(String recordingId) => (db.select(db.transcripts)
         ..where((t) => t.recordingId.equals(recordingId) & t.deleted.equals(false))
@@ -555,6 +577,26 @@ class Repo {
           .watch();
 
   Future<void> insertActionItem(ActionItemsCompanion c) => db.into(db.actionItems).insert(c);
+
+  /// Manual to-dos can be unfiled and are independent of generated summaries.
+  Future<String?> createActionItem(String body, {String? projectId, String owner = '', String due = ''}) =>
+      db.transaction(() async {
+        final text = body.trim();
+        if (text.isEmpty) return null;
+        if (projectId != null && (await project(projectId))?.deleted != false) return null;
+        final id = newId();
+        final t = nowMs();
+        await insertActionItem(ActionItemsCompanion.insert(
+          id: id,
+          projectId: Value(projectId),
+          body: text,
+          owner: Value(owner.trim()),
+          due: Value(due.trim()),
+          createdAt: t,
+          updatedAt: t,
+        ));
+        return id;
+      });
 
   Future<void> updateActionItem(String id, ActionItemsCompanion c) => db.transaction(() async {
     final item = await (db.select(db.actionItems)..where((a) => a.id.equals(id))).getSingleOrNull();
