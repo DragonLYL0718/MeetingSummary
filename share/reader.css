@@ -1,0 +1,102 @@
+:root {
+  color-scheme: light dark;
+  --page: #f3f7f9;
+  --paper: #fff;
+  --ink: #13242e;
+  --secondary: #485861;
+  --brand: #00708a;
+  --onbrand: #fff;
+  --border: #dce4e7;
+  --dark-border: #879ca6;
+  --tint: #e3f2f5;
+  --done: #14713a;
+  --error: #b62420;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #061118;
+    --paper: #0d1b23;
+    --ink: #e1eaec;
+    --secondary: #a1adb2;
+    --brand: #32cde3;
+    --onbrand: #061118;
+    --border: #2c373e;
+    --dark-border: #627c86;
+    --tint: #0f2e36;
+    --done: #58c97d;
+    --error: #ff9996;
+  }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none; }
+body {
+  margin: 0;
+  color: var(--ink);
+  background: var(--page);
+  font: 16px/1.65 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+header, main { width: min(816px, 94%); margin: 0 auto; }
+header, .wordmark, .meta, .actions li { display: flex; align-items: center; }
+header { padding: 28px 4px 22px; justify-content: space-between; }
+.wordmark { gap: 10px; font-size: 18px; font-weight: 720; letter-spacing: -.035em; }
+.wordmark svg { width: 33px; fill: var(--brand); }
+.wordmark path, .lock { fill: none; stroke: var(--onbrand); stroke-width: 2.5; stroke-linecap: round; }
+.readonly, .ref { color: var(--brand); background: var(--tint); font-weight: 600; font-size: 13px; }
+.readonly { padding: 3px 12px; border-radius: 20px; }
+main { margin-bottom: 56px; }
+#gate, article {
+  border-radius: 24px;
+  border: 1px solid var(--border);
+  background: var(--paper);
+  padding: clamp(22px, 6vw, 56px);
+  box-shadow: 0 6px 30px #13242e08;
+}
+h1, h2, p, ul { margin: 0; }
+h1 { font-size: clamp(26px, 5vw, 37px); line-height: 1.23; letter-spacing: -.035em; }
+h2 { font-size: 20px; line-height: 1.4; letter-spacing: -.02em; }
+#gate { margin: 9vh auto 0; max-width: 464px; padding: clamp(25px, 6vw, 40px); text-align: center; }
+#gate h1 { font-size: 26px; }
+.lock { width: 56px; padding: 14px; border-radius: 50%; stroke: var(--brand); stroke-width: 1.8; background: var(--tint); margin-bottom: 14px; }
+#message { margin: 12px auto 0; color: var(--secondary); }
+form, #retry { margin-top: 22px; }
+form { text-align: start; }
+label { font-size: 14px; font-weight: 600; }
+input, button { font: inherit; padding: 11px 16px; min-height: 48px; width: 100%; border-radius: 13px; }
+input { border: 1px solid var(--dark-border); background: var(--paper); margin-top: 6px; }
+button { border: none; background: var(--brand); color: var(--onbrand); font-weight: 650; cursor: pointer; }
+button:hover { filter: brightness(.92); }
+button:disabled { opacity: .7; cursor: wait; }
+:focus-visible { outline: 3px solid var(--brand); outline-offset: 3px; }
+#error { color: var(--error); font-size: 14px; margin: 10px 0 18px; }
+article { overflow-wrap: anywhere; }
+.meta { flex-wrap: wrap; gap: 3px 22px; color: var(--secondary); font-size: 13px; font-variant-numeric: tabular-nums; margin-bottom: 14px; }
+.overview { margin-top: 24px; font-weight: 550; background: var(--tint); padding: 16px 20px; border-inline-start: 4px solid var(--brand); border-radius: 0 12px 12px 0; }
+section { margin-top: 32px; }
+section + section { border-top: 1px solid var(--border); padding-top: 28px; }
+ul { padding-inline-start: 20px; }
+li { margin-top: 12px; padding-inline-start: 4px; }
+li::marker { color: var(--brand); }
+.overview, li span:not(.ref), li s { white-space: pre-wrap; }
+.ref { margin-inline-start: 8px; border-radius: 6px; padding: 3px 7px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.actions, .actions li { padding: 0; }
+.actions li { align-items: start; gap: 12px; }
+.check { flex: 0 0 18px; height: 18px; border: 1.5px solid var(--dark-border); border-radius: 5px; margin-top: 5px; text-align: center; font: 700 13px/16px sans-serif; }
+.done { border-color: var(--done); background: var(--done); color: var(--paper); }
+.actions small, .actions s { color: var(--secondary); }
+.actions small { display: block; margin-top: 2px; font-weight: 500; }
+@media (max-width: 512px) {
+  header { padding: 16px 4px; }
+  .wordmark { font-size: 16px; gap: 7px; }
+  .wordmark svg { width: 29px; }
+  .readonly { padding: 3px 9px; }
+  article { padding: 23px 18px; border-radius: 18px; }
+  section { margin-top: 24px; }
+  section + section { padding-top: 22px; }
+}
+@media print {
+  :root { color-scheme: light; --page: white; --paper: white; --ink: black; --brand: black; --onbrand: white; --secondary: #333; }
+  article { border: none; box-shadow: none; padding: 0; }
+  h1, h2 { break-after: avoid; }
+  li { break-inside: avoid; }
+}

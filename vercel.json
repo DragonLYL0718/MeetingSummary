@@ -1,0 +1,52 @@
+{
+  "rewrites": [
+    {
+      "source": "/api/shares/:id",
+      "destination": "https://meeting-summary-shares.lylrayleigh.workers.dev/api/shares/:id"
+    }
+  ],
+  "headers": [
+    {
+      "source": "/share/",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-store, no-transform"
+        },
+        {
+          "key": "Referrer-Policy",
+          "value": "no-referrer"
+        },
+        {
+          "key": "X-Content-Type-Options",
+          "value": "nosniff"
+        },
+        {
+          "key": "Content-Security-Policy",
+          "value": "frame-ancestors 'none'"
+        }
+      ]
+    },
+    {
+      "source": "/share/:path*",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-store, no-transform"
+        },
+        {
+          "key": "Referrer-Policy",
+          "value": "no-referrer"
+        },
+        {
+          "key": "X-Content-Type-Options",
+          "value": "nosniff"
+        },
+        {
+          "key": "Content-Security-Policy",
+          "value": "frame-ancestors 'none'"
+        }
+      ]
+    }
+  ]
+}
