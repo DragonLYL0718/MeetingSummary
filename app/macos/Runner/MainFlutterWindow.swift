@@ -26,6 +26,7 @@ class MainFlutterWindow: NSWindow {
     RegisterGeneratedPlugins(registry: flutterViewController)
     SystemAudio.register(with: flutterViewController.registrar(forPlugin: "SystemAudio"))
     AudioDecoder.register(with: flutterViewController.registrar(forPlugin: "AudioDecoder"))
+    VoiceRecovery.register(with: flutterViewController.registrar(forPlugin: "VoiceRecovery"))
     if #available(macOS 26.0, *) {
       _ = SystemLive(with: flutterViewController.registrar(forPlugin: "SystemLive"))
     }

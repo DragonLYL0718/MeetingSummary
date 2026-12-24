@@ -1,6 +1,6 @@
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
-import 'package:flutter/services.dart' show LogicalKeyboardKey;
+import 'package:flutter/services.dart' show LogicalKeyboardKey, MethodChannel;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
@@ -15,10 +15,13 @@ import 'package:meeting_summary/data/voice_store.dart';
 import 'package:meeting_summary/l10n/l10n.dart';
 import 'package:meeting_summary/l10n/zh.dart';
 import 'package:meeting_summary/settings/settings.dart';
+import 'package:meeting_summary/state/firestore_rules.dart';
 import 'package:meeting_summary/state/recording.dart';
 import 'package:meeting_summary/state/services.dart';
 import 'package:meeting_summary/state/sync.dart';
+import 'package:meeting_summary/state/voice_authority.dart';
 import 'package:meeting_summary/state/voices.dart';
+import 'package:meeting_summary/sync/firestore_rules.dart';
 import 'package:meeting_summary/ui/pages/recording_detail.dart';
 import 'package:meeting_summary/ui/theme.dart';
 import 'package:meeting_summary/ui/voice_settings.dart';
@@ -27,6 +30,46 @@ import 'package:meeting_summary/ui/widgets.dart';
 class _ActiveMeeting extends RecordingController {
   @override
   RecState build() => const RecState(status: RecStatus.recording);
+}
+
+class _Authority extends Fake implements VoiceAuthority {
+  _Authority({this.authorized = false});
+
+  @override
+  final bool authorized;
+  @override
+  bool get needsLegacyImport => false;
+  @override
+  bool get hasPasskey => true;
+  @override
+  Future<bool> get biometricsSaved async => savedBiometric;
+  bool savedBiometric = false;
+  @override
+  Future<void> saveBiometrics(String code) async {
+    changes.add('protect $code');
+    savedBiometric = true;
+  }
+  @override
+  Future<void> recoverWithBiometrics() async => changes.add('biometric recovery');
+
+  static const code = 'TEST-CODE-ONLY-KEEP-THIS-CODE-PRIVATE';
+  final changes = <String>[];
+
+  @override
+  String newRecoveryCode() => code;
+  @override
+  Future<void> setup(String code) async => changes.add('setup $code');
+  @override
+  Future<void> recover(String code) async => changes.add('recover $code');
+  @override
+  Future<void> rotate(String code, {String? revokeId}) async => changes.add('rotate $revokeId $code');
+  @override
+  Future<void> setRecoveryCode(String code) async => changes.add('replace $code');
+  @override
+  Future<List<VoiceDevice>> devices() async => const [
+    VoiceDevice(id: 'thismac', name: 'Mac', createdAt: 10, current: true),
+    VoiceDevice(id: 'oldmac', name: 'Mac', createdAt: 11, current: false),
+  ];
 }
 
 void main() {
@@ -60,6 +103,8 @@ void main() {
     double width = 390,
     bool active = false,
     bool signedIn = false,
+    FirestoreRulesStatus? rules,
+    _Authority? authority,
   }) async {
     addTearDown(tester.view.reset);
     tester.view.devicePixelRatio = 1;
@@ -71,7 +116,9 @@ void main() {
         initialSettingsProvider.overrideWithValue(const AppSettings()),
         voiceServiceProvider.overrideWithValue(VoiceService(repo, (_) async => [0, 1])),
         if (active) recordingControllerProvider.overrideWith(_ActiveMeeting.new),
-        if (signedIn) syncProvider.overrideWithBuild((_, _) => const SyncState(email: 'test@example.com')),
+        if (signedIn) syncProvider.overrideWithBuild((_, _) => SyncState(email: 'test@example.com', lastSync: DateTime(2026))),
+        if (signedIn) voiceAuthorityProvider.overrideWithValue(authority ?? _Authority()),
+        if (rules != null) firestoreRulesProvider.overrideWithBuild((_, _) => rules),
         if (snapshot != null) voiceLibraryProvider.overrideWith((ref) => Stream.value(snapshot)),
       ],
       child: MaterialApp(theme: buildTheme(Brightness.light), home: Scaffold(body: page)),
@@ -91,23 +138,165 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('macOS voice passphrases delete committed text without waiting for an IME reply', (tester) async {
-    await show(tester, signedIn: true, width: 1100);
+  testWidgets('the Chinese sync card explains persistent unlock and how to lock again', (tester) async {
+    L10n.use('zh-Hans', '简体中文', zh);
+    await show(tester, signedIn: true, snapshot: const VoiceLibrary(hasVault: true, unlocked: true, remembered: true));
+    expect(find.textContaining('主动锁定或重装应用后需重新解锁'), findsOneWidget);
+    expect(find.textContaining('新增声纹会随当前账号同步'), findsOneWidget);
+    expect(find.text('在本机锁定'), findsOneWidget);
+    await close(tester);
+    await show(tester, signedIn: true, snapshot: const VoiceLibrary(hasVault: true, unlocked: true));
+    expect(find.textContaining('本机未能保存解锁状态'), findsOneWidget);
+    expect(find.text('在本机锁定'), findsOneWidget);
+    await close(tester);
+  });
+
+  testWidgets('an old ruleset prompts for an upgrade without blocking manual unlock', (tester) async {
+    await show(tester, signedIn: true, rules: FirestoreRulesStatus.voiceDenied, width: 320,
+      snapshot: const VoiceLibrary(hasLegacy: true, hasLockedLegacy: true, hasVault: true, hasLockedVault: true));
+    expect(find.text(FirestoreRulesStatus.voiceDenied.message), findsOneWidget);
+    await tap(tester, find.text('Firestore rules'));
+    expect(find.text('Copy all rules'), findsOneWidget);
+    await tap(tester, find.text('Close'));
+    await tap(tester, find.text('Unlock voiceprints'));
+    expect(find.text('Voiceprint passphrase'), findsOneWidget);
+    await tap(tester, find.text('Cancel'));
+    await close(tester);
+  });
+
+  testWidgets('setup generates a code and requires explicit backup without a passphrase', (tester) async {
+    final authority = _Authority();
+    await show(tester, signedIn: true, authority: authority, width: 320);
     await tap(tester, find.text('Set up encrypted sync'));
-    expect(find.byType(TextField), findsNWidgets(2));
-    for (final field in [find.byType(TextField).first, find.byType(TextField).last]) {
-      final controller = tester.widget<TextField>(field).controller!;
-      await tester.enterText(field, '甲1');
-      // Simulate the physical key only, without the macOS deleteBackward: callback.
-      await KeyEventSimulator.simulateKeyDownEvent(LogicalKeyboardKey.backspace);
-      expect(controller.text, '甲');
-      await tester.sendKeyRepeatEvent(LogicalKeyboardKey.backspace);
-      await tester.sendKeyUpEvent(LogicalKeyboardKey.backspace);
-      expect(controller.text, isEmpty);
-      expect(controller.selection, const TextSelection.collapsed(offset: 0));
-      await tester.enterText(field, '乙');
-      expect(controller.text, '乙');
-    }
+    expect(find.byType(TextField), findsNothing);
+    expect(find.text(_Authority.code), findsOneWidget);
+    expect(find.textContaining('test@example.com'), findsOneWidget);
+    final enable = find.widgetWithText(Btn, 'Enable encrypted sync');
+    expect(tester.widget<Btn>(enable).onPressed, isNull);
+    await tap(tester, find.text('Cancel'));
+    expect(authority.changes, isEmpty);
+
+    await tap(tester, find.text('Set up encrypted sync'));
+    await tap(tester, find.text('I saved this recovery code somewhere safe.'));
+    await tap(tester, enable);
+    expect(authority.changes, ['setup ${_Authority.code}']);
+    await close(tester);
+  });
+
+  testWidgets('recovery and QR are available when locked without a legacy passphrase', (tester) async {
+    final authority = _Authority();
+    await show(tester, signedIn: true, authority: authority, snapshot: const VoiceLibrary(
+      hasVault: true, managed: true, hasLockedVault: true,
+    ));
+    expect(find.text('Use another device'), findsOneWidget);
+    expect(find.text('Set up encrypted sync'), findsNothing);
+    expect(find.text('Unlock voiceprints'), findsNothing);
+    await tap(tester, find.text('Recover voiceprints'));
+    expect(find.textContaining('encrypt and sync all voiceprints'), findsOneWidget);
+    await tap(tester, find.text('Use recovery code'));
+    expect(find.text('Enter your recovery code.'), findsOneWidget);
+    expect(authority.changes, isEmpty);
+    await tester.enterText(find.byType(TextField), _Authority.code);
+    await tap(tester, find.text('Use recovery code'));
+    expect(authority.changes, ['recover ${_Authority.code}']);
+    await close(tester);
+  });
+
+  testWidgets('Touch ID setup and recovery each need an explicit action', (tester) async {
+    const channel = MethodChannel('meeting_summary/voice_recovery');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      expect(call.method, 'biometry');
+      return 'Touch ID';
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final authority = _Authority();
+    await show(tester, signedIn: true, authority: authority);
+    await tap(tester, find.text('Set up encrypted sync'));
+    final protect = find.widgetWithText(CheckboxListTile, 'Keep a copy on this device protected by Touch ID');
+    expect(tester.widget<CheckboxListTile>(protect).value, isFalse);
+    await tap(tester, protect);
+    await tap(tester, find.text('I saved this recovery code somewhere safe.'));
+    expect(authority.changes, isEmpty);
+    await tap(tester, find.text('Enable encrypted sync'));
+    expect(authority.changes, ['setup ${_Authority.code}', 'protect ${_Authority.code}']);
+    await close(tester);
+
+    await show(tester, signedIn: true, authority: authority, snapshot: const VoiceLibrary(
+      hasVault: true, managed: true, hasLockedVault: true,
+    ));
+    await tap(tester, find.text('Recover voiceprints'));
+    expect(authority.changes, hasLength(2));
+    await tap(tester, find.text('Use Touch ID'));
+    expect(authority.changes.last, 'biometric recovery');
+    await close(tester);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+
+  testWidgets('older keys can migrate only after all passphrases are unlocked', (tester) async {
+    await show(tester, signedIn: true, snapshot: const VoiceLibrary(
+      hasVault: true, hasLegacy: true, hasLockedLegacy: true, hasLockedVault: true, unlocked: true,
+    ));
+    expect(find.text('Enable device authorization'), findsNothing);
+    expect(find.text('Unlock with another passphrase'), findsOneWidget);
+    await close(tester);
+    await show(tester, signedIn: true, snapshot: const VoiceLibrary(
+      hasVault: true, hasLegacy: true, unlocked: true, remembered: true,
+    ));
+    await tap(tester, find.text('Enable device authorization'));
+    expect(find.text('Existing passphrases still unlock older voiceprints.'), findsOneWidget);
+    expect(find.byType(TextField), findsNothing);
+    await tap(tester, find.text('Cancel'));
+    await close(tester);
+  });
+
+  testWidgets('only other devices can be revoked and rotation always confirms a new code', (tester) async {
+    final authority = _Authority(authorized: true);
+    await show(tester, signedIn: true, authority: authority, width: 340, snapshot: const VoiceLibrary(
+      hasVault: true, managed: true, unlocked: true, remembered: true,
+    ));
+    expect(find.text('Authorize a device'), findsOneWidget);
+    await tap(tester, find.text('Devices and recovery'));
+    expect(find.text('This device'), findsOneWidget);
+    expect(find.byTooltip('Revoke access for Mac · thisma'), findsNothing);
+    await tap(tester, find.byTooltip('Revoke access for Mac · oldmac'));
+    expect(find.textContaining('cannot be erased remotely'), findsOneWidget);
+    expect(tester.widget<Btn>(find.widgetWithText(Btn, 'Revoke and rotate')).onPressed, isNull);
+    await tap(tester, find.text('Cancel'));
+    expect(authority.changes, isEmpty);
+    await tap(tester, find.byTooltip('Revoke access for Mac · oldmac'));
+    await tap(tester, find.text('I saved this recovery code somewhere safe.'));
+    await tap(tester, find.text('Revoke and rotate'));
+    await tap(tester, find.text('Rotate voiceprint key'));
+    await tap(tester, find.text('I saved this recovery code somewhere safe.'));
+    await tap(tester, find.text('Rotate key'));
+    await tap(tester, find.text('Replace recovery code'));
+    await tap(tester, find.text('I saved this recovery code somewhere safe.'));
+    await tap(tester, find.text('Replace code'));
+    expect(authority.changes, [
+      'rotate oldmac ${_Authority.code}', 'rotate null ${_Authority.code}', 'replace ${_Authority.code}',
+    ]);
+    await tap(tester, find.text('Close'));
+    await close(tester);
+  });
+
+  testWidgets('macOS legacy passphrases delete committed text without waiting for an IME reply', (tester) async {
+    await show(tester, signedIn: true, width: 1100, snapshot: const VoiceLibrary(
+      hasVault: true, hasLegacy: true, hasLockedLegacy: true, hasLockedVault: true,
+    ));
+    await tap(tester, find.text('Unlock voiceprints'));
+    expect(find.textContaining('until you lock them or reinstall the app'), findsOneWidget);
+    final field = find.byType(TextField);
+    final controller = tester.widget<TextField>(field).controller!;
+    await tester.enterText(field, '甲1');
+    // Simulate the physical key only, without the macOS deleteBackward: callback.
+    await KeyEventSimulator.simulateKeyDownEvent(LogicalKeyboardKey.backspace);
+    expect(controller.text, '甲');
+    await tester.sendKeyRepeatEvent(LogicalKeyboardKey.backspace);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.backspace);
+    expect(controller.text, isEmpty);
+    expect(controller.selection, const TextSelection.collapsed(offset: 0));
+    await tester.enterText(field, '乙');
+    expect(controller.text, '乙');
     await tap(tester, find.text('Cancel'));
     await close(tester);
   }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));

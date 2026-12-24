@@ -30,6 +30,7 @@
 		A1B2C3D42F00000000000002 /* SystemAudio.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D42F00000000000001 /* SystemAudio.swift */; };
 		A1B2C3D42F00000000000004 /* AudioDecoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D42F00000000000003 /* AudioDecoder.swift */; };
 		A1B2C3D42F00000000000006 /* SystemLive.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D42F00000000000005 /* SystemLive.swift */; };
+		CE366EF1951EB0689C1C29D0 /* VoiceRecovery.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAAF301F7DEDCFE9166A8B58 /* VoiceRecovery.swift */; };
 		A1B2C3D42F00000000000008 /* SystemTranscriber.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D42F00000000000007 /* SystemTranscriber.swift */; };
 		78A318202AECB46A00862997 /* FlutterGeneratedPluginSwiftPackage in Frameworks */ = {isa = PBXBuildFile; productRef = 78A3181F2AECB46A00862997 /* FlutterGeneratedPluginSwiftPackage */; };
 /* End PBXBuildFile section */
@@ -78,6 +79,7 @@
 		A1B2C3D42F00000000000001 /* SystemAudio.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemAudio.swift; sourceTree = "<group>"; };
 		A1B2C3D42F00000000000003 /* AudioDecoder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioDecoder.swift; sourceTree = "<group>"; };
 		A1B2C3D42F00000000000005 /* SystemLive.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemLive.swift; sourceTree = "<group>"; };
+		CAAF301F7DEDCFE9166A8B58 /* VoiceRecovery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceRecovery.swift; sourceTree = "<group>"; };
 		A1B2C3D42F00000000000007 /* SystemTranscriber.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemTranscriber.swift; sourceTree = "<group>"; };
 		33CEB47222A05771004F2AC0 /* Flutter-Debug.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = "Flutter-Debug.xcconfig"; sourceTree = "<group>"; };
 		33CEB47422A05771004F2AC0 /* Flutter-Release.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = "Flutter-Release.xcconfig"; sourceTree = "<group>"; };
@@ -179,6 +181,7 @@
 				A1B2C3D42F00000000000001 /* SystemAudio.swift */,
 				A1B2C3D42F00000000000003 /* AudioDecoder.swift */,
 				A1B2C3D42F00000000000005 /* SystemLive.swift */,
+				CAAF301F7DEDCFE9166A8B58 /* VoiceRecovery.swift */,
 				A1B2C3D42F00000000000007 /* SystemTranscriber.swift */,
 				33E51913231747F40026EE4D /* DebugProfile.entitlements */,
 				33E51914231749380026EE4D /* Release.entitlements */,
@@ -370,6 +373,7 @@
 				A1B2C3D42F00000000000002 /* SystemAudio.swift in Sources */,
 				A1B2C3D42F00000000000004 /* AudioDecoder.swift in Sources */,
 				A1B2C3D42F00000000000006 /* SystemLive.swift in Sources */,
+				CE366EF1951EB0689C1C29D0 /* VoiceRecovery.swift in Sources */,
 				A1B2C3D42F00000000000008 /* SystemTranscriber.swift in Sources */,
 				33CC10F12044A3C60003C045 /* AppDelegate.swift in Sources */,
 				335BBD1B22A9A15E00E9071D /* GeneratedPluginRegistrant.swift in Sources */,

@@ -6,12 +6,14 @@ import 'package:material_ui/material_ui.dart';
 import 'core/lang.dart';
 import 'data/database.dart';
 import 'data/libraries.dart';
+import 'data/voice_store.dart';
 import 'l10n/l10n.dart';
 import 'settings/settings.dart';
 import 'state/services.dart';
 import 'state/summary_sharing.dart';
 import 'state/sync.dart';
 import 'state/ui_language.dart';
+import 'state/voice_authority.dart';
 import 'sync/firebase_auth.dart';
 import 'ui/ios_recording.dart';
 import 'ui/shell.dart';
@@ -129,7 +131,7 @@ class _LibraryHostState extends State<LibraryHost> {
     }
   }
 
-  Future<void> _open(FirebaseAuthRest? auth, {String? receivedKey, AppDatabase? original}) async {
+  Future<void> _open(FirebaseAuthRest? auth, {String? receivedKey, String? voiceGrant, AppDatabase? original}) async {
     final old = _current;
     final owner = auth == null ? Libraries.local : Libraries.account(auth.projectId, auth.user!.uid);
     final name = _libraries.nameFor(owner);
@@ -152,7 +154,12 @@ class _LibraryHostState extends State<LibraryHost> {
         sessionAuthProvider.overrideWithValue(auth),
         switchLibraryProvider.overrideWithValue(_open),
       ]);
-      if (auth != null) await next.read(settingsProvider.notifier).openAccount(next.read(repoProvider));
+      if (auth != null) {
+        final repo = next.read(repoProvider);
+        await next.read(settingsProvider.notifier).openAccount(repo);
+        await repo.restoreVoiceUnlock(owner);
+        if (voiceGrant != null) await next.read(voiceAuthorityProvider).acceptGrant(voiceGrant);
+      }
       final settings = next.read(settingsProvider);
       await next.read(jobsProvider).recoverUnfinished();
       if (!mounted) throw StateError('Library host closed');

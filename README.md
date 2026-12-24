@@ -75,7 +75,7 @@ Get permission from everyone whose voiceprints you plan to save. Recognition and
 1. **Try one recording.** Open a refined transcript with speaker labels and audio on this device. Select **Extract and learn voiceprints → Learn once**. This works with an empty library, runs locally without another transcription request and leaves your settings unchanged.
 2. **Review one recording.** Open **Manage voiceprints → This recording** to see unassigned speakers, suggestions and automatic matches for the selected transcript. Expand a group to read its turns and play excerpts if the original audio is on this device. Choose **Assign speaker** or **Review** to confirm, correct or mark the whole group unknown. Each saved decision clears that group from the list.
 3. **Name a speaker.** In **People and settings**, select the pencil next to a profile marked **Needs a name**. You can also tap a speaker in the transcript and choose **Name or merge this person**. Listen to the samples before merging profiles. A changed name applies to all turns linked to that profile.
-4. **Learn from future meetings.** Open **Settings → People and voiceprints → Manage voiceprints**. Turn on **Recognize speakers on this device** and **Automatically learn voiceprints after refinement**. Learning runs before the audio retention policy removes a recording. Unlock all encrypted voiceprints to resume learning after a restart. Turning learning off keeps saved samples.
+4. **Learn from future meetings.** Open **Settings → People and voiceprints → Manage voiceprints**. Turn on **Recognize speakers on this device** and **Automatically learn voiceprints after refinement**. Learning runs before the audio retention policy removes a recording. Learning pauses while any encrypted voiceprints are locked. Turning learning off keeps saved samples.
 
 Live names are provisional. You can revisit any decision by tapping the speaker in the transcript. Correcting an assignment removes available samples learned automatically from those turns. **Match unnamed speakers** checks existing voiceprints without adding samples.
 
@@ -87,7 +87,16 @@ For manual enrollment, tap a speaker, choose a name, preview a clear excerpt and
 
 Open a person in settings to select and delete individual voiceprints. This keeps the person, recordings and existing transcript names. Deleting a recording removes access to its preview. Delete its voiceprints separately if you want to stop using them.
 
-Names, project memberships and assigned speakers sync with your account. Voiceprints stay local unless you set up **Encrypted voiceprint sync**, which encrypts existing samples and syncs them on the same account. Unlock them with your passphrase each session. Unlocking also adds any new local samples to encrypted sync. Keep the passphrase safe as it cannot be recovered. Deleting a synced voiceprint also removes it on other devices when they sync.
+Names, project memberships and assigned speakers sync with your account. Voiceprints stay local unless you set up **Encrypted voiceprint sync**, which encrypts existing samples and syncs them on the same account. Unlocking also adds any new local samples to encrypted sync. Deleting a synced voiceprint also removes it on other devices when they sync.
+
+### Encrypted voiceprint sync
+
+1. Update your devices and publish the latest [Firestore rules](firebase/firestore.rules) in your Firebase project, including existing projects. Sign in and finish syncing. In **Settings → People and voiceprints**, choose **Set up encrypted sync**. The app generates the keys and a recovery code. Save the code in a password manager before you confirm. If you already use a passphrase, unlock your older voiceprints first and choose **Enable device authorization**. Keep the old passphrase for any older samples that arrive later.
+2. On a new device, sign in to the same Firebase project and account. Choose **Use another device**. On an authorized device, choose **Authorize a device**, scan or paste the code, compare the digits and approve. Alternatively, select **Also authorize voiceprint sync** during QR sign-in and confirm **Sign in and unlock** on the receiving device. Only approve devices you trust.
+3. The app remembers each account's unlock across restarts, including offline. Choose **Lock on this device** to stop automatic unlock. Replacing the macOS app bundle or Windows installation folder, reinstalling the app or clearing browser site data can require a new authorization. On a shared device, lock voiceprints before signing out.
+4. Without another authorized device, choose **Recover voiceprints** and enter the generated code. You can also use a previously registered passkey or an optional local Touch ID or Face ID backup on supported devices. Losing every authorized device and recovery method makes the new encrypted samples unrecoverable, even if you reset your Firebase password.
+
+In **Devices and recovery**, revoke a lost device or rotate keys for all remaining devices. Save the new recovery code. Rotation replaces the previous code, passkey and biometric recovery options, and re-encrypts accessible samples as devices sync. It cannot erase copies already held by another device. A revoked device can still use its old local copy while offline. Revoking voiceprint access leaves the Firebase login intact.
 
 ## Data and privacy
 
@@ -101,9 +110,13 @@ MeetingSummary stores your library locally. Native apps save audio as WAV files.
 ## Optional sync across devices
 
 1. Create a project in the [Firebase console](https://console.firebase.google.com/). Enable **Email/Password** or **Google** in Authentication. For Google sign-in, authorize the web app's hostname or `localhost` for native apps.
-2. Create the default Firestore database and publish [the Firestore rules](firebase/firestore.rules).
-3. Copy the **Web API Key** and **Project ID** from your project's general settings into **Settings → Account and sync**. Create an account or sign in.
+2. Create the default Firestore database in production mode. Copy the **Web API Key** and **Project ID** from your project's general settings into **Settings → Account and sync**.
+3. Choose **Firestore rules → Copy all rules → Open rules editor**. In a new project, replace the starter rules with the copied [rules](firebase/firestore.rules) and choose **Publish**. Preserve any custom permissions when updating a shared project. Only a project administrator needs to publish each update, once per project. Create an account or sign in.
 4. On another device, use the same account or choose **Sign in with QR code**. On the signed-in device, choose **Add a device**, verify the request, and approve it. You can paste the code if a camera is unavailable. **Also send the Gemini API key** is selected by default when a key is available.
+
+### Checking Firestore access
+
+After signing in, look for a warning by **Settings**. Open **Account and sync → Firestore rules** to review the included version and the result of the read checks. If ordinary sync works but voiceprint authorization is denied, ask the project administrator to update the rules. If access is too broad, review the project's permissions before sharing data. After publishing, choose **Check access again**, then retry the operation. A successful read check cannot verify the deployed rules text or all write permissions.
 
 ### Settings across devices
 
@@ -115,7 +128,7 @@ On the first sync after upgrading, existing cloud settings take priority. This d
 
 ### Firestore storage
 
-After sync, **Settings → Account and sync** estimates the space used by this account's documents and [default indexes](https://firebase.google.com/docs/firestore/query-data/index-overview). It applies the [Firestore storage rules](https://firebase.google.com/docs/firestore/storage-size) to the synced local copy without extra Firestore reads. The estimate includes soft-deleted records and excludes audio. Custom indexes and other accounts can change the project total. If you have console access, choose **View project usage in Firebase** to check the whole project.
+After sync, **Settings → Account and sync** estimates the space used by this account's documents and [default indexes](https://firebase.google.com/docs/firestore/query-data/index-overview). It applies the [Firestore storage rules](https://firebase.google.com/docs/firestore/storage-size) to the synced local copy without extra Firestore reads. The estimate includes soft-deleted records and excludes audio, voiceprint authorization documents and QR handshakes. Custom indexes and other accounts can change the project total. If you have console access, choose **View project usage in Firebase** to check the whole project.
 
 ### Local and signed-in libraries
 

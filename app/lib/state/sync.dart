@@ -6,23 +6,26 @@ import '../data/voice_store.dart';
 import '../l10n/l10n.dart';
 import '../settings/settings.dart';
 import '../sync/firebase_auth.dart';
+import '../sync/firestore_rules.dart';
 import '../sync/firestore_sync.dart';
 import '../sync/google_sign_in.dart';
 import 'recording.dart';
 import 'services.dart';
 import 'ui_language.dart';
+import 'voice_authority.dart';
 
 class SyncState {
-  const SyncState({this.email, this.syncing = false, this.lastSync, this.error});
+  const SyncState({this.email, this.syncing = false, this.lastSync, this.error, this.rulesDenied = false});
   final String? email;
   final bool syncing;
   final DateTime? lastSync;
   final String? error;
+  final bool rulesDenied;
 
   bool get signedIn => email != null;
 }
 
-typedef SwitchLibrary = Future<void> Function(FirebaseAuthRest? auth, {String? receivedKey});
+typedef SwitchLibrary = Future<void> Function(FirebaseAuthRest? auth, {String? receivedKey, String? voiceGrant});
 
 final switchLibraryProvider = Provider<SwitchLibrary>((ref) => throw UnimplementedError());
 final sessionAuthProvider = Provider<FirebaseAuthRest?>((ref) => null);
@@ -41,11 +44,13 @@ class SyncController extends Notifier<SyncState> {
   SyncState build() {
     final session = auth;
     if (session == null) return const SyncState();
+    final repo = ref.read(repoProvider);
     _sync = FirestoreSync(
       db: ref.read(dbProvider),
       auth: session,
       projectId: session.projectId,
-      reconcileVoices: ref.read(repoProvider).removeRetiredEncryptedSamples,
+      reconcileVoices: repo.reconcileAccountVoices,
+      activeVoiceKey: () => repo.voiceAccess?.active,
     );
     ref.onDispose(_stop);
     _startLoop();
@@ -69,10 +74,12 @@ class SyncController extends Notifier<SyncState> {
     return user == null ? null : await a.adopt(user);
   });
 
-  Future<FirebaseAuthRest?> adopt(FirebaseUser user, {String? receivedKey}) =>
-      _login((a) => a.adopt(user), receivedKey: receivedKey);
+  Future<FirebaseAuthRest?> adopt(FirebaseUser user, {String? receivedKey, String? voiceGrant}) =>
+      _login((a) => a.adopt(user), receivedKey: receivedKey, voiceGrant: voiceGrant);
 
-  Future<FirebaseAuthRest?> _login(Future<FirebaseUser?> Function(FirebaseAuthRest) verify, {String? receivedKey}) async {
+  Future<FirebaseAuthRest?> _login(Future<FirebaseUser?> Function(FirebaseAuthRest) verify, {
+    String? receivedKey, String? voiceGrant,
+  }) async {
     if (auth != null || _switching) return null;
     _checkIdle();
     final settings = ref.read(settingsProvider);
@@ -83,7 +90,7 @@ class SyncController extends Notifier<SyncState> {
     try {
       if (await verify(candidate) == null || !ref.mounted) return null;
       _checkIdle();
-      await ref.read(switchLibraryProvider)(candidate, receivedKey: receivedKey);
+      await ref.read(switchLibraryProvider)(candidate, receivedKey: receivedKey, voiceGrant: voiceGrant);
       activated = true;
       return candidate;
     } finally {
@@ -127,14 +134,24 @@ class SyncController extends Notifier<SyncState> {
     state = SyncState(email: state.email, syncing: true, lastSync: state.lastSync);
     try {
       try {
-        await sync.syncOnce();
+        Object? voiceError;
+        try {
+          await ref.read(voiceAuthorityProvider).refresh();
+        } catch (e) {
+          voiceError = e;
+        }
+        if (!ref.mounted) return;
+        await sync.syncOnce(skipEncryptedVoices: voiceError != null);
+        if (voiceError != null) throw voiceError;
       } finally {
         // A conflict may have changed local settings before a later request failed.
         if (ref.mounted) await ref.read(settingsProvider.notifier).refreshFromAccount();
       }
       if (ref.mounted) state = SyncState(email: state.email, lastSync: DateTime.now());
     } catch (e) {
-      if (ref.mounted) state = SyncState(email: state.email, lastSync: state.lastSync, error: '$e');
+      if (ref.mounted) {
+        state = SyncState(email: state.email, lastSync: state.lastSync, error: '$e', rulesDenied: e is FirestoreRulesException);
+      }
     } finally {
       // Allow Drift to deliver notifications from this round of pulls.
       await Future<void>.delayed(Duration.zero);

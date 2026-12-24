@@ -41,6 +41,7 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   assets:
+    - assets/firestore.rules
     - assets/voice/
 
 # Linux runs the test suite. Avoid a release-asset download on every fresh CI runner.

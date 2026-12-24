@@ -8,6 +8,19 @@ enum AudioDecoder {
   static func register(with registrar: FlutterPluginRegistrar) {
     FlutterMethodChannel(name: "meeting_summary/audio_decode", binaryMessenger: registrar.messenger)
       .setMethodCallHandler { call, result in
+        if call.method == "installationId" {
+          let bundle = Bundle.main.bundleURL
+          guard let volume = try? bundle.resourceValues(forKeys: [.volumeUUIDStringKey]).volumeUUIDString,
+                !volume.isEmpty,
+                let attributes = try? FileManager.default.attributesOfItem(atPath: bundle.path),
+                let inode = attributes[.systemFileNumber] as? NSNumber, inode.uint64Value != 0
+          else {
+            result(FlutterError(code: "unavailable", message: "Cannot identify app bundle", details: nil))
+            return
+          }
+          result("\(volume):\(inode)")
+          return
+        }
         guard call.method == "decode", let args = call.arguments as? [String: String],
               let src = args["src"], let dst = args["dst"]
         else {

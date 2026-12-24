@@ -6,9 +6,10 @@ import 'package:http/http.dart' as http;
 
 import '../data/database.dart';
 import '../data/repo.dart' show Repo;
-import '../data/voice_store.dart' show VoiceStore;
+import '../data/voice_store.dart' show VoiceStore, managedVoicePrefix;
 import '../l10n/l10n.dart';
 import 'firebase_auth.dart';
+import 'firestore_rules.dart';
 
 typedef _Json = Map<String, dynamic>;
 typedef FirestoreUsage = ({int documentBytes, int indexBytes});
@@ -16,10 +17,12 @@ typedef FirestoreUsage = ({int documentBytes, int indexBytes});
 /// Local edits win only if newer than the stored copy. Firestore's updateTime
 /// protects that decision from other writers until the commit completes.
 class FirestoreSync {
-  FirestoreSync({required this.db, required this.auth, required this.projectId, this.reconcileVoices, http.Client? client})
+  FirestoreSync({required this.db, required this.auth, required this.projectId, this.reconcileVoices,
+      this.activeVoiceKey, http.Client? client})
     : _http = client ?? http.Client();
 
   final Future<bool> Function()? reconcileVoices;
+  final String? Function()? activeVoiceKey;
   final AppDatabase db;
   final FirebaseAuthRest auth;
   final String projectId;
@@ -78,6 +81,7 @@ class FirestoreSync {
       body: jsonEncode(body),
     ).timeout(const Duration(seconds: 60));
     _checkUser(uid);
+    if (response.statusCode == 403) throw FirestoreRulesException();
     return response;
   }
 
@@ -87,18 +91,21 @@ class FirestoreSync {
     final results = (jsonDecode(utf8.decode(res.bodyBytes)) as List).cast<_Json>();
     // A streamed response may fail after returning part of a page.
     final error = results.lastOrNull?['error'];
+    if (error?['status'] == 'PERMISSION_DENIED' || error?['code'] == 403) throw FirestoreRulesException();
     if (error != null) throw Exception(tr('Sync download failed: {0}', [error['message'] ?? error['status']]));
     return results;
   }
 
-  Future<({int pushed, int pulled})> syncOnce() async {
+  Future<({int pushed, int pulled})> syncOnce({bool skipEncryptedVoices = false}) async {
     final uid = auth.user?.uid;
     if (uid == null || _closed) throw AuthException(tr('Not signed in'));
     var pushed = 0, pulled = 0;
     for (final t in _tables) {
+      if (skipEncryptedVoices && t == db.encryptedVoices) continue;
       pushed += await _push(t, uid);
     }
     for (final t in _tables) {
+      if (skipEncryptedVoices && t == db.encryptedVoices) continue;
       pulled += await _pull(t, uid);
     }
     _checkUser(uid);
@@ -106,7 +113,7 @@ class FirestoreSync {
       _repairedAssignments = false;
       pushed += await _push(db.transcripts, uid);
     }
-    if (await reconcileVoices?.call() == true) {
+    if (!skipEncryptedVoices && await reconcileVoices?.call() == true) {
       pushed += await _push(db.encryptedVoices, uid);
     }
     return (pushed: pushed, pulled: pulled);
@@ -161,7 +168,27 @@ class FirestoreSync {
   // ---------- push ----------
 
   Future<int> _push(TableInfo t, String uid) async {
-    final rows = await db.customSelect('SELECT * FROM ${t.actualTableName} WHERE dirty = 1').get();
+    final dirty = await db.customSelect('SELECT * FROM ${t.actualTableName} WHERE dirty = 1').get();
+    // A locked device may have unsent samples from a retired epoch. Keep
+    // them dirty until an authorized unlock can re-encrypt them.
+    var rows = dirty;
+    if (t == db.encryptedVoices && activeVoiceKey != null) {
+      final active = activeVoiceKey!();
+      bool legacy(String payload) => payload.startsWith('key:') && !payload.startsWith(managedVoicePrefix);
+      var allowLegacy = false;
+      if (active == null && dirty.any((row) => legacy(row.read<String>('payload')))) {
+        // A passphrase-only device may have gone offline before another
+        // device set up account authorization. Check before the first push.
+        final registry = '$_root/voiceVaults/$uid';
+        final docs = await _read(uid, ':batchGet', {'documents': [registry]});
+        allowLegacy = docs.single['missing'] == registry;
+      }
+      rows = dirty.where((row) {
+        final payload = row.read<String>('payload');
+        if (legacy(payload)) return allowLegacy;
+        return !payload.startsWith(managedVoicePrefix) || (active != null && payload.startsWith('$active.'));
+      }).toList();
+    }
     var pushed = 0;
     for (var i = 0; i < rows.length; i += 200) {
       final batch = {

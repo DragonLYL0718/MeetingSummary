@@ -12,6 +12,7 @@ import 'package:meeting_summary/core/lang.dart';
 import 'package:meeting_summary/l10n/l10n.dart';
 import 'package:meeting_summary/settings/settings.dart';
 import 'package:meeting_summary/state/ui_language.dart';
+import 'package:meeting_summary/sync/firestore_rules.dart';
 import 'package:meeting_summary/ui/pages/settings_page.dart';
 import 'package:meeting_summary/ui/theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -110,14 +111,42 @@ void main() {
     expect(find.textContaining('(default)'), findsOneWidget);
     expect(find.textContaining('apiKey for Web API Key and projectId for Project ID'), findsOneWidget);
     await _tap(tester, 'Open Firebase console');
-    await _tap(tester, 'Open Firestore rules');
+    await _tap(tester, 'Choose a Firebase project');
     expect(opened, [
       'https://aistudio.google.com/apikey',
       'https://aistudio.google.com/rate-limit',
       'https://console.firebase.google.com/',
-      'https://github.com/DragonLYL0718/MeetingSummary/blob/main/firebase/firestore.rules',
+      'https://console.firebase.google.com/',
     ]);
     await _tap(tester, 'Close');
+  });
+
+  testWidgets('the guide uses the draft project, copies the full rules and respects its own language', (tester) async {
+    String? copied, opened;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') copied = call.arguments['text'] as String;
+      return null;
+    });
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('plugins.flutter.io/url_launcher'), (call) async {
+      opened = call.arguments['url'] as String;
+      return true;
+    });
+    final container = await _show(tester, _english);
+    await tester.enterText(find.byWidgetPredicate((w) => w is TextField && w.decoration?.hintText == 'my-meetings-1234'), 'test-project');
+    await _tap(tester, 'How to set up sync');
+    await tester.tap(find.descendant(of: find.byType(AlertDialog), matching: find.text('English')));
+    await tester.pumpAndSettle();
+    await _tap(tester, '简体中文');
+    expect(find.descendant(of: find.byType(AlertDialog), matching: find.textContaining('test-project')), findsOneWidget);
+    await _tap(tester, '复制完整规则');
+    expect(copied, await loadFirestoreRules());
+    expect(copied, contains('match /voiceVaults/'));
+    expect(find.text('已复制'), findsOneWidget);
+    await _tap(tester, '打开规则编辑器');
+    expect(opened, firestoreRulesUri('test-project').toString());
+    await _tap(tester, '关闭');
+    expect(container.read(settingsProvider).firebaseProjectId, isEmpty);
+    expect(container.read(uiLangProvider).lang, _english);
   });
 
   testWidgets('Chinese is built in and key verification never translates Chinese or English', (tester) async {
@@ -127,6 +156,7 @@ void main() {
         final container = await _show(tester, _chinese);
         await _tap(tester, '如何设置同步');
         expect(find.text('发布访问规则'), findsOneWidget);
+        expect(find.text('复制完整规则'), findsOneWidget);
         expect(find.text('连接另一台设备'), findsOneWidget);
         expect(find.textContaining('apiKey 对应 Web API Key，projectId 对应项目 ID'), findsOneWidget);
         await _tap(tester, '关闭');
@@ -180,6 +210,7 @@ void main() {
       final translated = posts;
       await _tap(tester, 'FR How to set up sync');
       expect(find.text('FR Publish the access rules'), findsOneWidget);
+      expect(find.text('FR Copy all rules'), findsOneWidget);
       await _tap(tester, 'FR Close');
       await _saveKey(tester, '');
       await _tap(tester, 'How to get an API key');

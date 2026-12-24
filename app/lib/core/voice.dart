@@ -104,6 +104,10 @@ class VoiceLibrary {
     this.people = const [],
     this.samples = const [],
     this.unlocked = false,
+    this.remembered = false,
+    this.managed = false,
+    this.hasLegacy = false,
+    this.hasLockedLegacy = false,
     this.hasVault = false,
     this.hasLockedVault = false,
     this.aliases = const {},
@@ -111,7 +115,8 @@ class VoiceLibrary {
 
   final List<VoicePerson> people;
   final List<VoiceSample> samples;
-  final bool unlocked, hasVault, hasLockedVault;
+  final bool unlocked, remembered, hasVault, hasLockedVault;
+  final bool managed, hasLegacy, hasLockedLegacy;
   final Map<String, String> aliases;
 
   VoicePerson? person(String? id) => people.where((p) => p.id == (aliases[id] ?? id)).firstOrNull;

@@ -1,5 +1,7 @@
+import 'firestore_rules_zh.dart';
 import 'voice_settings_zh.dart';
 import 'voice_store_zh.dart';
+import 'voice_transfer_zh.dart';
 
 /// Built-in Simplified Chinese UI strings, keyed by the English text used in code.
 const zh = <String, String>{
@@ -31,8 +33,10 @@ const zh = <String, String>{
   'Could not translate this summary. Your saved versions are unchanged.': '总结翻译失败，已保存的版本不受影响。',
   'Suggested to-dos': '新增待办建议',
   'Only accepted suggestions are added to your list and shared.': '确认添加后，任务才会出现在待办清单和分享页中。',
+  ...firestoreRulesZh,
   ...voiceSettingsZh,
   ...voiceStoreZh,
+  ...voiceTransferZh,
   'Share summary': '分享总结',
   '1 day': '1 天',
   '7 days': '7 天',
@@ -489,7 +493,22 @@ const zh = <String, String>{
   'This code has expired. Show a new one on the other device.': '这个码已过期，请在另一台设备上重新生成。',
   'This code has expired or was already used. Show a new one on the other device.': '这个码已过期或已被使用，请在另一台设备上重新生成。',
   'The other device declined, or the code expired.': '另一台设备拒绝了，或者码已过期。',
-  'Firestore refused the request. Update the rules from firebase/firestore.rules in the Firebase console.': 'Firestore 拒绝了请求。请在 Firebase 控制台把规则更新为仓库中 firebase/firestore.rules 的内容。',
+  'Firestore denied access. Check the project ID and ask the project administrator to review the published rules.':
+      'Firestore 拒绝了访问。请核对项目 ID，并请项目管理员检查已发布的规则。',
+  'Publish the rules once per project. Sign in to check access.': '每个项目只需发布一次规则，登录后会自动检查访问权限。',
+  'Checking Firestore access…': '正在检查 Firestore 访问权限…',
+  'Review Firestore rules': '检查 Firestore 规则',
+  'Copy the project ID from Firebase project settings, for example {0}.':
+      '请从 Firebase 项目设置中复制「项目 ID」，例如 {0}。项目编号和 API Key 不能填在这里。',
+  'Account and voiceprint read checks passed.': '账号同步和声纹授权的读取检查已通过。',
+  'Account access works. To authorize voiceprints, ask the project administrator to publish rules v{0}.':
+      '账号数据可正常读取。要使用声纹授权，请联系项目管理员发布 v{0} 版规则。',
+  'The rules allowed a read outside this account. Check access restrictions before syncing private data.':
+      '当前规则允许跨账号读取。同步隐私数据前，请先收紧访问权限。',
+  'Could not check access. Check your connection and try again.': '暂时无法检查访问权限，请检查网络连接后重试。',
+  'Sign in again to check Firestore access.': '请重新登录后再检查 Firestore 访问权限。',
+  'Check the project ID and make sure the default Firestore database is enabled.':
+      '请核对项目 ID，确认已启用默认的 Firestore 数据库。',
   'Paste the sign-in code': '粘贴登录码',
   'Scan the QR code': '扫描二维码',
   'The camera is not available: {0}': '无法使用摄像头：{0}',
@@ -780,9 +799,6 @@ const zh = <String, String>{
   'Open Firestore Database → Create database. Choose Standard edition, keep the database ID as {0}, select a location and start in production mode.':
       '打开「Firestore Database → 创建数据库」。选择标准版，数据库 ID 保留为 {0}，选择数据存放位置，再选生产模式并创建。',
   'Publish the access rules': '发布访问规则',
-  'Copy the entire rules file below. In Firestore Database → Rules, replace the starter rules in your new project and choose Publish. If you share a project with other apps, preserve their rules.':
-      '打开下方的规则文件，复制全部内容。在「Firestore Database → 规则」中替换新项目的初始规则，点「发布」。如果与其他应用共用项目，请保留它们已有的规则。',
-  'Open Firestore rules': '打开 Firestore 规则文件',
   'Find the Web API Key and Project ID': '获取 Web API Key 和项目 ID',
   'Open the gear menu → Project settings → General. Copy the Web API Key and Project ID from the same project. The project ID is different from the project number.':
       '点齿轮图标，进入「项目设置 → 常规」。复制同一项目的 Web API Key 和项目 ID。请核对项目 ID，避免误填项目编号。',
@@ -793,8 +809,8 @@ const zh = <String, String>{
   'In Account and sync, paste both values. Enter your email and a new password, then choose Create account. You can also choose Sign in for an existing account or Sign in with Google. Choose Sync now and check the last sync time. If access is denied, check the project ID and published rules.':
       '回到「账号与同步」，分别粘贴这两项。填写邮箱和新密码，点「注册新账号」。已有账号可点「登录」，也可以选「用 Google 登录」。登录后点「立即同步」，查看上次同步时间。如果提示权限不足，检查项目 ID 和已发布的规则。',
   'Connect another device': '连接另一台设备',
-  'Choose Add a device on the signed-in device. On the new device, choose Sign in with QR code and scan or paste the code. Check that the digits match before approving. Uncheck “Also send the Gemini API key” to keep the key on this device.':
-      '在已登录的设备上点「添加设备」。新设备点「扫码登录」，扫描二维码或粘贴登录码。确认两边数字一致后再点「允许」。如需将密钥留在本机，取消勾选「同时发送 Gemini API Key」。',
+  'Choose Add a device on the signed-in device. On the new device, choose Sign in with QR code and scan or paste the code. Compare the digits. You can send the Gemini API key and authorize voiceprint sync separately. To authorize voiceprints, publish the latest rules and enable encrypted sync under People and voiceprints first.':
+      '在已登录的设备上点「添加设备」。新设备点「扫码登录」，扫描二维码或粘贴登录码。核对两边的数字，分别选择是否发送 Gemini API Key 和授权声纹同步。如需授权声纹，请先发布最新规则，并在「人物与声纹」中开启加密同步。',
   'Authorize link management': '分享管理授权',
   'Invalid link authorization code.': '分享管理授权码无效。',
   'Use the same Firebase project and account on both devices.': '请在两台设备上使用同一 Firebase 项目和账号。',

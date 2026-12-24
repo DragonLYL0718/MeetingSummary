@@ -29,7 +29,9 @@
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Record meetings and transcribe speech when you start a recording.</string>
 	<key>NSCameraUsageDescription</key>
-	<string>Scan the QR code on your other device to sign in.</string>
+	<string>Scan a QR code to sign in or authorize another device.</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Use Face ID to protect and recover voiceprints on this device.</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
 	<key>SharedAudioGroup</key>

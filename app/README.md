@@ -54,6 +54,24 @@ Use Xcode 26 or later with the iOS SDK and Swift Package Manager. The app and [s
 - [Recording jobs](lib/state/services.dart) handle retention after saving or refining. Test missing, empty, and failed transcripts with [audio retention tests](test/audio_retention_test.dart).
 - [Firestore sync](lib/sync/firestore_sync.dart) checks document versions before writing. Pulls order each page by timestamp and document name. The local v2 cursors track client edits and server uploads separately. [Sync tests](test/firestore_sync_test.dart) exercise contention, delayed uploads, and timestamps spanning several pages.
 
+### Firestore setup
+
+[The access check](lib/sync/firestore_rules.dart) makes four masked `batchGet` requests on opening a signed-in library and on explicit recheck. It uses random document IDs under account settings and voice transfers for both the account and a synthetic unrelated ID. It expects two exact missing-document results for the account and two access denials for the other ID. There are no test writes. This check is independent of periodic sync and cannot replace rules review or emulator tests.
+
+Keep [the bundled template](assets/firestore.rules) identical to [the deployment file](../firebase/firestore.rules). After editing the deployment file, run `cp ../firebase/firestore.rules assets/firestore.rules` from this directory. For new capabilities, update `firestoreRulesVersion` and the corresponding checks. [The regression tests](test/firestore_rules_test.dart) verify the template and cover legacy, locked, open and unavailable databases.
+
+### Voiceprint authorization
+
+[VoiceAuthority](lib/state/voice_authority.dart) scopes the key registry to the Firebase project and UID. Publish [firestore.rules](../firebase/firestore.rules) before setup. The signed-in account can read the encrypted registry and submit conditional updates. Each installation needs separate authorization to open it. The registry lives outside ordinary library replication at `voiceVaults/{uid}`. Its public fields expose key identifiers, the number of devices and changes, and pending ticket expiry times. Device names and data keys are encrypted. Audio never enters these documents.
+
+The client generates independent AES-256-GCM keys for the registry and samples. It wraps the registry key separately for each device using X25519 and HKDF-SHA256, and for a random 160-bit recovery code. The private device seed stays in the [local encrypted bundle](lib/data/voice_unlock.dart). QR approval sends a short-lived, single-use ticket through the encrypted login or [voice transfer](lib/sync/voice_transfer.dart). Rotation replaces both current keys and drops outstanding tickets. Historical keys remain available to read delayed offline samples. Old passphrases can still open samples sealed under their original keys. If a device or recovery secret may have leaked, revoke the device and rotate keys. Replacing just the recovery code cannot invalidate copies of a previous registry and its keys.
+
+Treat deployed clients and the web origin as trusted. A modified client with authorized local access can read unlocked data. Firestore rules enforce account ownership and reject new managed samples under retired keys. They cannot prevent a malicious account owner or database administrator from deleting or replacing data. Consider enabling Firestore TTL on the `exp` field of the `transfers` and `qrLogin` collection groups to clean up abandoned handshakes. Rules block expired reads regardless of cleanup.
+
+Web passkey recovery requires a secure origin and a WebAuthn provider with PRF support. Native passkey recovery is opt-in on iOS 18+ and macOS 15+. Build with `--dart-define=VOICE_PASSKEY_RP_ID=your-host.example`, enable the `webcredentials:your-host.example` Associated Domains entitlement for each signed app and list those app IDs in the host's `/.well-known/apple-app-site-association` file. Use the same host as the web app to share credentials. No domain or developer identity is bundled. Touch ID and Face ID protect an optional local copy of the code with the Secure Enclave. Changing enrolled biometrics can invalidate that copy.
+
+Run `flutter test test/voice_authority_test.dart` for synthetic account, recovery, revocation and migration tests. To exercise the real REST requests and rules, start a local Firestore emulator for project `demo-voice-recovery` with the repository rules and run `flutter test --dart-define=VOICE_FIRESTORE_EMULATOR_PORT=8080 test/voice_authority_test.dart` using its port. The integration test connects only to loopback and uses a fresh synthetic account.
+
 ## Generated files
 
 After changing Drift tables in [database.dart](lib/data/database.dart), update the schema version and migration as needed, then regenerate [database.g.dart](lib/data/database.g.dart).

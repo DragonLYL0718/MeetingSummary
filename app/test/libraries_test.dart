@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:drift/native.dart';
+import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -13,6 +14,7 @@ import 'package:meeting_summary/audio/audio_store_web.dart' as web;
 import 'package:meeting_summary/data/database.dart';
 import 'package:meeting_summary/data/libraries.dart';
 import 'package:meeting_summary/data/repo.dart';
+import 'package:meeting_summary/data/voice_store.dart';
 import 'package:meeting_summary/main.dart';
 import 'package:meeting_summary/settings/settings.dart';
 import 'package:meeting_summary/state/recording.dart';
@@ -109,7 +111,7 @@ void main() {
         dbProvider.overrideWithValue(db),
         sessionAuthProvider.overrideWithValue(session),
         recordingControllerProvider.overrideWith(_PausedRecording.new),
-        switchLibraryProvider.overrideWithValue((auth, {receivedKey}) => fail('Switched while paused')),
+        switchLibraryProvider.overrideWithValue((auth, {receivedKey, voiceGrant}) => fail('Switched while paused')),
       ],
     );
     addTearDown(db.close);
@@ -181,12 +183,33 @@ void main() {
   });
 
   testWidgets('signing out and back in isolates pending edits, audio, cursors, keys, and navigation', (tester) async {
+    const channel = MethodChannel('meeting_summary/audio_decode');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      expect(call.method, 'installationId');
+      return 'test-installation';
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
     final dir = Directory.systemTemp.createTempSync('meeting-library-');
     addTearDown(() => dir.deleteSync(recursive: true));
     tester.view.physicalSize = const Size(1440, 900);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     final store = await SettingsStore.open();
+    // Create the first installation's unlock on a real event loop. The next
+    // library opens use fresh database connections and the mocked key store.
+    await tester.runAsync(() async {
+      final owner = Libraries.account('sample', 'a');
+      final name = '${AppDatabase.originalName}_$owner';
+      final db = AppDatabase(NativeDatabase(File('${dir.path}/$name.sqlite')), name);
+      try {
+        final repo = Repo(db, web.createAudioStore(db));
+        await repo.restoreVoiceUnlock(owner);
+        await repo.unlockVoices('synthetic voice passphrase');
+      } finally {
+        await db.close();
+      }
+    });
     await tester.pumpWidget(
       LibraryHost(
         store: store,
@@ -218,6 +241,7 @@ void main() {
     final repo = a.read(repoProvider);
     expect(await projects(), isEmpty);
     await repo.createProject('Private A');
+    expect((await repo.voices()).remembered, isTrue);
     await a.read(settingsProvider.notifier).update(
       (s) => s.copyWith(themeMode: ThemeMode.dark, uiLanguage: 'zh-Hans|简体中文'),
     );
@@ -231,6 +255,7 @@ void main() {
 
     await switchTo(null);
     expect(current().read(dbProvider).name, guestDb);
+    expect((await current().read(repoProvider).voices()).unlocked, isFalse);
     expect((await projects()).single.name, 'Local only');
     expect(find.text('Private A'), findsNothing);
     expect(current().read(settingsProvider).geminiKey, isEmpty);
@@ -240,6 +265,7 @@ void main() {
 
     await switchTo('b');
     expect(await projects(), isEmpty);
+    expect((await current().read(repoProvider).voices()).unlocked, isFalse);
     expect(await current().read(repoProvider).kv('cursor:a:projects'), isNull);
     expect(await web.createAudioStore(current().read(dbProvider)).exists(sink.ref), isFalse);
     expect(current().read(settingsProvider).geminiKey, isEmpty);
@@ -250,6 +276,7 @@ void main() {
     await switchTo(null);
     await switchTo('a');
     final restored = current().read(repoProvider);
+    expect((await restored.voices()).unlocked, isTrue);
     final project = (await projects()).single;
     expect(project.name, 'Private A');
     expect(project.dirty, isTrue);
@@ -260,6 +287,13 @@ void main() {
     expect(current().read(settingsProvider).uiLanguage, 'zh-Hans|简体中文');
     final session = jsonDecode((await SettingsStore.secure.read(key: 'firebase_session'))!);
     expect(session['uid'], 'a');
+    await restored.lockVoices();
+    await switchTo(null);
+    await switchTo('a');
+    final locked = await current().read(repoProvider).voices();
+    expect(locked.hasLockedVault, isTrue);
+    expect(locked.unlocked, isFalse);
+    expect(locked.remembered, isFalse);
     await tester.pumpWidget(const SizedBox());
     await tester.pumpAndSettle();
   });

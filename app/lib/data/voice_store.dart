@@ -1,27 +1,38 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
 import 'package:cryptography/cryptography.dart';
 import 'package:drift/drift.dart';
 import 'package:flutter/foundation.dart' show compute, mapEquals;
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../core/voice.dart';
 import '../l10n/l10n.dart';
 import 'database.dart';
 import 'repo.dart';
+import 'voice_installation.dart';
+
+part 'voice_unlock.dart';
+part 'voice_access.dart';
 
 const _local = 'voice:sample:';
 const _sample = 'sample:';
 const _header = 'key:';
+const managedVoicePrefix = 'key:managed:';
 const _check = 'MeetingSummary voiceprints v1';
 final _cipher = AesGcm.with256bits();
 
-// Session keys belong to the open Repo. Switching libraries, restarting or
-// explicitly locking drops access. Neither passphrases nor keys are persisted.
+// Live keys belong to one open library. Only signed-in libraries attach
+// device storage, and only after the account owner is known.
 final _sessions = Expando<_VoiceSession>();
 
 class _VoiceSession {
   Map<String, SecretKey> keys = const {};
+  _DeviceUnlock? device;
+  VoiceAccess? access;
+  String? saved;
+  StreamSubscription<LocalKvData?>? unlockWatch;
   int revision = 0;
 }
 
@@ -102,6 +113,7 @@ extension VoiceStore on Repo {
     final keys = _session.keys;
     var hasVault = false;
     var hasLockedVault = false;
+    var managed = false, hasLegacy = false, hasLockedLegacy = false;
     for (final row in rows) {
       final id = row.read<String>('id');
       final data = row.read<String>('data');
@@ -115,6 +127,12 @@ extension VoiceStore on Repo {
         }
       } else if (id.startsWith(_header)) {
         hasVault = true;
+        if (id.startsWith(managedVoicePrefix)) {
+          managed = true;
+        } else {
+          hasLegacy = true;
+          if (!keys.containsKey(id)) hasLockedLegacy = true;
+        }
         if (!keys.containsKey(id)) hasLockedVault = true;
       } else if (id.startsWith(_local)) {
         final sample = VoiceSample.fromJson(jsonDecode(data));
@@ -147,8 +165,12 @@ extension VoiceStore on Repo {
           if (people.containsKey(s.personId)) s else if (aliases[s.personId] case final target?) s.forPerson(target),
       ],
       hasVault: hasVault,
+      managed: managed,
+      hasLegacy: hasLegacy,
+      hasLockedLegacy: hasLockedLegacy,
       hasLockedVault: hasLockedVault,
       unlocked: keys.isNotEmpty,
+      remembered: _session.unlockWatch != null,
     );
   }
 
@@ -179,7 +201,7 @@ extension VoiceStore on Repo {
     if (await kv('$_local$id') != null || await _encrypted('$_sample$id') != null) return;
     final data = jsonEncode(VoiceSample.fromJson(sample.toJson()));
     final keys = _session.keys;
-    if (keys.isEmpty) {
+    if (keys.isEmpty || !await _canSeal(keys)) {
       await setKv('$_local$id', data);
     } else {
       await _sealSample(id, data, keys.entries.first);
@@ -381,6 +403,48 @@ extension VoiceStore on Repo {
       r.id: r.payload,
   };
 
+  /// Called once when opening a signed-in library. A saved key only grants
+  /// access to the vault whose verifier it opens.
+  /// Recovery must never create a vault or block opening the rest of the app.
+  Future<void> restoreVoiceUnlock(
+    String owner, {
+    FlutterSecureStorage storage = _voiceStorage,
+    Future<String> Function() installationId = voiceInstallationId,
+  }) async {
+    final session = _session;
+    if (session.device != null || session.keys.isNotEmpty) {
+      throw StateError('Voice storage must be bound to a fresh library');
+    }
+    final device = _DeviceUnlock(owner, storage, installationId);
+    session.device = device;
+    final revision = ++session.revision;
+    try {
+      final saved = await kv(_savedUnlock);
+      if (saved == null) return;
+      final headers = await _headers();
+      if (headers.isEmpty) return;
+      final keys = <String, SecretKey>{};
+      final bundle = await device.read(saved);
+      for (final entry in bundle.keys.entries) {
+        if (await _verified(entry.key, headers[entry.key], entry.value)) keys[entry.key] = entry.value;
+      }
+      if (keys.isEmpty || revision != session.revision) return;
+      if (bundle.access != null && keys.keys.first != bundle.access!.active) return;
+      await _activateVoices(headers, keys, revision, saved: saved, access: bundle.access);
+    } catch (_) {
+      // A missing device key or damaged local copy still permits manual unlock.
+    }
+  }
+
+  Future<bool> _verified(String id, String? verifier, SecretKey key) async {
+    if (verifier == null) return false;
+    try {
+      return await _decrypt(id, verifier, key) == _check;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// A random salt identifies each independent first-time setup. Two devices
   /// setting up offline cannot overwrite each other's verifier or samples.
   Future<void> unlockVoices(String passphrase) async {
@@ -389,23 +453,33 @@ extension VoiceStore on Repo {
     final revision = ++session.revision;
     final headers = await _headers();
     final keys = <String, SecretKey>{};
-    final pendingKeys = headers.keys.where((id) => !session.keys.containsKey(id));
-    if (headers.isNotEmpty && pendingKeys.isEmpty) return;
+    final pendingKeys = headers.keys.where((id) => !id.startsWith(managedVoicePrefix) && !session.keys.containsKey(id));
+    if (headers.isNotEmpty && pendingKeys.isEmpty) {
+      if (headers.keys.any((id) => !session.keys.containsKey(id))) throw _locked();
+      return;
+    }
     for (final id in headers.isEmpty ? ['$_header${newId()}'] : pendingKeys) {
       final bytes = await compute(_derive, (passphrase: passphrase, salt: id));
       final key = SecretKey(bytes);
-      if (headers.isNotEmpty) {
-        try {
-          if (await _decrypt(id, headers[id]!, key) != _check) continue;
-        } catch (_) {
-          continue;
-        }
-      }
+      if (headers.isNotEmpty && !await _verified(id, headers[id], key)) continue;
       keys[id] = key;
     }
     if (keys.isEmpty) throw StateError(tr('Incorrect voiceprint passphrase or damaged sync data.'));
+    final combined = session.access == null ? {...keys, ...session.keys} : {...session.keys, ...keys};
+    await _activateVoices(headers, combined, revision, access: session.access);
+  }
+
+  Future<void> _activateVoices(
+    Map<String, String> headers,
+    Map<String, SecretKey> keys,
+    int revision, {
+    String? saved,
+    VoiceAccess? access,
+  }) async {
+    final session = _session;
     final active = keys.entries.first;
     await db.transaction(() async {
+      if (saved != null && saved != await kv(_savedUnlock)) throw _locked();
       if (!mapEquals(headers, await _headers())) throw StateError(tr('Voiceprint sync changed. Please try again.'));
       if (headers.isEmpty) {
         await db
@@ -418,26 +492,88 @@ extension VoiceStore on Repo {
               ),
             );
       }
-      final pending = await (db.select(db.localKv)..where((k) => k.key.like('$_local%'))).get();
-      for (final row in pending) {
-        final sample = VoiceSample.fromJson(jsonDecode(row.value));
-        if (await _encrypted('$_sample${sample.id}') == null) {
-          await _sealSample(sample.id, jsonEncode(sample), active);
-        }
-        await (db.delete(db.localKv)..where((k) => k.key.equals(row.key))).go();
-      }
+      if (await _canSeal(keys)) await _sealPending(active);
       if (revision != session.revision) throw _locked();
     });
     if (revision != session.revision) return;
-    session.keys = {...keys, ...session.keys};
-    session.revision++;
+    session.unlockWatch?.cancel();
+    session.unlockWatch = null;
+    session.keys = keys;
+    session.access = access;
+    final generation = ++session.revision;
+    if (saved != null) _watchUnlock(saved);
     db.markTablesUpdated({db.localKv});
+    final device = session.device;
+    if (saved == null && device != null) {
+      await device.change(() async {
+        try {
+          final box = await device.seal(keys, access: access);
+          if (generation != session.revision) return;
+          await setKv(_savedUnlock, box);
+          if (generation != session.revision) return;
+          _watchUnlock(box);
+          session.revision++;
+          db.markTablesUpdated({db.localKv});
+        } catch (_) {
+          // Keep the verified keys in memory for this session only.
+        }
+      });
+    }
     await removeRetiredEncryptedSamples();
   }
 
-  Future<void> lockVoices() async {
-    _session.revision++;
-    _session.keys = const {};
+  // A lock in another tab removes the local bundle from the shared library.
+  // Drop live keys there too. Drift closes the stream with the library.
+  void _watchUnlock(String box) {
+    final session = _session;
+    session.saved = box;
+    final query = db.select(db.localKv)..where((row) => row.key.equals(_savedUnlock));
+    session.unlockWatch = query.watchSingleOrNull().listen((row) {
+      if (row == null) _forgetVoiceKeys();
+    });
+  }
+
+  void _forgetVoiceKeys() {
+    final session = _session;
+    session.unlockWatch?.cancel();
+    session.unlockWatch = null;
+    session.revision++;
+    session.keys = const {};
+    session.access = null;
+    session.saved = null;
     db.markTablesUpdated({db.localKv});
+  }
+
+  // A stale tab can observe revocation after another tab has already
+  // enrolled again. Remove only the bundle this session actually opened.
+  // The random storage key may now wrap the other tab's new bundle.
+  Future<void> forgetRevokedVoiceAccess() async {
+    final saved = _session.saved;
+    _forgetVoiceKeys();
+    if (saved != null) {
+      await (db.delete(db.localKv)..where((k) => k.key.equals(_savedUnlock) & k.value.equals(saved))).go();
+    }
+  }
+
+  Future<void> lockVoices() async {
+    _forgetVoiceKeys();
+    final device = _session.device;
+    if (device == null) return;
+    await device.change(() async {
+      // Either deletion invalidates the saved unlock, even if the other
+      // store is temporarily unavailable.
+      var removed = false;
+      try {
+        await (db.delete(db.localKv)..where((row) => row.key.equals(_savedUnlock))).go();
+        removed = true;
+      } catch (_) {
+        // Still revoke the wrapping key.
+      }
+      try {
+        await device.delete();
+      } catch (_) {
+        if (!removed) rethrow;
+      }
+    });
   }
 }

@@ -18,6 +18,31 @@ using flutter::EncodableValue;
 
 namespace {
 
+// The portable Windows build is installed by extracting its directory.
+std::string InstallationId() {
+  std::wstring path(32768, L'\0');
+  const DWORD length = GetModuleFileNameW(nullptr, path.data(), static_cast<DWORD>(path.size()));
+  if (!length || length >= path.size()) return {};
+  const auto slash = path.rfind(L'\\', length);
+  if (slash == std::wstring::npos || slash < 3) return {};
+  path.resize(slash);
+  HANDLE directory = CreateFileW(path.c_str(), FILE_READ_ATTRIBUTES,
+                                 FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                 nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+  if (directory == INVALID_HANDLE_VALUE) return {};
+  FILE_ID_INFO info{};
+  const BOOL ok = GetFileInformationByHandleEx(directory, FileIdInfo, &info, sizeof(info));
+  CloseHandle(directory);
+  if (!ok || !info.VolumeSerialNumber) return {};
+  std::string id = std::to_string(info.VolumeSerialNumber);
+  bool hasFileId = false;
+  for (const auto octet : info.FileId.Identifier) {
+    if (octet) hasFileId = true;
+    id += ":" + std::to_string(octet);
+  }
+  return hasFileId ? id : std::string{};
+}
+
 struct Outcome {
   std::unique_ptr<flutter::MethodResult<EncodableValue>> result;
   std::string error;
@@ -130,6 +155,15 @@ AudioDecoder::AudioDecoder(flutter::BinaryMessenger* messenger, HWND window) : w
   channel_ = std::make_unique<flutter::MethodChannel<EncodableValue>>(
       messenger, "meeting_summary/audio_decode", &flutter::StandardMethodCodec::GetInstance());
   channel_->SetMethodCallHandler([this](const auto& call, auto result) {
+    if (call.method_name() == "installationId") {
+      const auto id = InstallationId();
+      if (id.empty()) {
+        result->Error("unavailable", "Cannot identify application directory");
+      } else {
+        result->Success(EncodableValue(id));
+      }
+      return;
+    }
     const auto* args = std::get_if<EncodableMap>(call.arguments());
     if (call.method_name() != "decode" || !args) {
       result->NotImplemented();

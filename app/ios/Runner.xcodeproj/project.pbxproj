@@ -24,6 +24,7 @@
 		79CBAEAE691A214D697B6748 /* RecordingActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10FF3402F984AE6E5C20C95 /* RecordingActivityAttributes.swift */; };
 		7B01C9CAC626A61642F742BF /* AudioInbox.swift in Sources */ = {isa = PBXBuildFile; fileRef = D6EADA4D1279DD6B817B5786 /* AudioInbox.swift */; };
 		88C246E63E5EFB4C6A746310 /* SystemLive.swift in Sources */ = {isa = PBXBuildFile; fileRef = DB268ACE0ECCFCAF7D67CF8A /* SystemLive.swift */; };
+		CE366EF1951EB0689C1C29D0 /* VoiceRecovery.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAAF301F7DEDCFE9166A8B58 /* VoiceRecovery.swift */; };
 		8CB0977487A5139B9DD90B26 /* RecordingActivityBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = B9DD08DA8EDCF2016BB4B8A0 /* RecordingActivityBridge.swift */; };
 		97C146FC1CF9000F007C117D /* Main.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FA1CF9000F007C117D /* Main.storyboard */; };
 		97C146FE1CF9000F007C117D /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FD1CF9000F007C117D /* Assets.xcassets */; };
@@ -118,6 +119,7 @@
 		CE40E168CFA0CC65BDF39F1F /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = System/Library/Frameworks/Foundation.framework; sourceTree = SDKROOT; };
 		D6EADA4D1279DD6B817B5786 /* AudioInbox.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AudioInbox.swift; sourceTree = "<group>"; };
 		DB268ACE0ECCFCAF7D67CF8A /* SystemLive.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SystemLive.swift; sourceTree = "<group>"; };
+		CAAF301F7DEDCFE9166A8B58 /* VoiceRecovery.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = VoiceRecovery.swift; sourceTree = "<group>"; };
 		DE746E5421E1C305E6764092 /* ShareExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = ShareExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		ECEE00F574967F245D2001DA /* RecordingWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = RecordingWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		F10FF3402F984AE6E5C20C95 /* RecordingActivityAttributes.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = RecordingActivityAttributes.swift; sourceTree = "<group>"; };
@@ -251,6 +253,7 @@
 			isa = PBXGroup;
 			children = (
 				DB268ACE0ECCFCAF7D67CF8A /* SystemLive.swift */,
+				CAAF301F7DEDCFE9166A8B58 /* VoiceRecovery.swift */,
 				4FFA3397B833B7650BFF0569 /* SystemTranscriber.swift */,
 			);
 			name = "Apple live services";
@@ -494,6 +497,7 @@
 				71223E5AA69BED5539D1916B /* RecordingActivityAttributes.swift in Sources */,
 				8CB0977487A5139B9DD90B26 /* RecordingActivityBridge.swift in Sources */,
 				88C246E63E5EFB4C6A746310 /* SystemLive.swift in Sources */,
+				CE366EF1951EB0689C1C29D0 /* VoiceRecovery.swift in Sources */,
 				D65D08741F22BCEE3642501E /* SystemTranscriber.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

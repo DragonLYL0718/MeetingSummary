@@ -3,10 +3,12 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/format.dart';
 import '../l10n/l10n.dart';
+import '../state/firestore_rules.dart';
 import '../state/recording.dart';
 import '../state/services.dart';
 import '../state/sync.dart';
 import 'common.dart';
+import 'firestore_rules.dart';
 import 'pages/home.dart';
 import 'pages/lists.dart';
 import 'pages/live.dart';
@@ -149,6 +151,7 @@ class Sidebar extends ConsumerWidget {
     final todos = ref.watch(openTodosProvider).value?.length ?? 0;
     final rec = ref.watch(recordingControllerProvider);
     final sync = ref.watch(syncProvider);
+    final reviewRules = ref.watch(firestoreRulesProvider.select((s) => s.needsAttention)) || sync.rulesDenied;
     void go(Section s) => ref.read(sectionProvider.notifier).go(s);
 
     Widget nav(IconData icon, String label, Section s, {int? count, Widget? lead, Widget? menu, Widget? trailing}) {
@@ -256,7 +259,18 @@ class Sidebar extends ConsumerWidget {
             ),
           ),
         ),
-        nav(Icons.tune_rounded, tr('Settings'), const Section(SectionKind.settings)),
+        nav(
+          Icons.tune_rounded, tr('Settings'), const Section(SectionKind.settings),
+          trailing: reviewRules
+              ? Tooltip(
+                  message: tr('Review Firestore rules'),
+                  child: InkWell(
+                    onTap: () => showFirestoreRules(context),
+                    child: Icon(Icons.warning_amber_rounded, size: 19, color: c.amber),
+                  ),
+                )
+              : null,
+        ),
         Padding(
           padding: const EdgeInsets.fromLTRB(10, 6, 10, 0),
           child: Row(children: [
@@ -281,6 +295,8 @@ class _MobileShell extends ConsumerWidget {
       section = const Section(SectionKind.projects);
     }
     final rec = ref.watch(recordingControllerProvider);
+    final reviewRules = ref.watch(firestoreRulesProvider.select((s) => s.needsAttention)) ||
+        ref.watch(syncProvider.select((s) => s.rulesDenied));
     final tabs = [
       (Icons.folder_outlined, tr('Projects'), const Section(SectionKind.projects)),
       (Icons.inbox_outlined, tr('Unfiled'), const Section(SectionKind.unfiled)),
@@ -311,7 +327,13 @@ class _MobileShell extends ConsumerWidget {
                           borderRadius: BorderRadius.circular(999),
                         ),
                         child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-                          Icon(icon, size: 20, color: section == s ? c.brand : c.text2),
+                          if (s.kind == SectionKind.settings && reviewRules)
+                            Tooltip(
+                              message: tr('Review Firestore rules'),
+                              child: Badge(backgroundColor: c.amber, child: Icon(icon, size: 20, color: c.text1)),
+                            )
+                          else
+                            Icon(icon, size: 20, color: section == s ? c.brand : c.text2),
                           const SizedBox(height: 2),
                           Text(label,
                               maxLines: 1,

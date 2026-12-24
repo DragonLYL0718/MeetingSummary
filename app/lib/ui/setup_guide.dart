@@ -8,16 +8,18 @@ import '../l10n/zh.dart';
 import '../settings/settings.dart';
 import '../state/ui_language.dart';
 import 'common.dart';
+import 'firestore_rules.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
 class _Step {
-  const _Step(this.heading, this.body, {this.args = const [], this.link});
+  const _Step(this.heading, this.body, {this.args = const [], this.link, this.rules = false});
 
   final String heading;
   final String body;
   final List<String> args;
   final (String, String)? link;
+  final bool rules;
 }
 
 enum SetupGuide {
@@ -76,11 +78,7 @@ enum SetupGuide {
         'Open Firestore Database → Create database. Choose Standard edition, keep the database ID as {0}, select a location and start in production mode.',
         args: ['(default)'],
       ),
-      _Step(
-        'Publish the access rules',
-        'Copy the entire rules file below. In Firestore Database → Rules, replace the starter rules in your new project and choose Publish. If you share a project with other apps, preserve their rules.',
-        link: ('Open Firestore rules', 'https://github.com/DragonLYL0718/MeetingSummary/blob/main/firebase/firestore.rules'),
-      ),
+      _Step('Publish the access rules', FirestoreRulesActions.instructions, rules: true),
       _Step(
         'Find the Web API Key and Project ID',
         'Open the gear menu → Project settings → General. Copy the Web API Key and Project ID from the same project. The project ID is different from the project number.',
@@ -96,7 +94,7 @@ enum SetupGuide {
       ),
       _Step(
         'Connect another device',
-        'Choose Add a device on the signed-in device. On the new device, choose Sign in with QR code and scan or paste the code. Check that the digits match before approving. Uncheck “Also send the Gemini API key” to keep the key on this device.',
+        'Choose Add a device on the signed-in device. On the new device, choose Sign in with QR code and scan or paste the code. Compare the digits. You can send the Gemini API key and authorize voiceprint sync separately. To authorize voiceprints, publish the latest rules and enable encrypted sync under People and voiceprints first.',
       ),
     ],
   );
@@ -115,6 +113,7 @@ enum SetupGuide {
       yield step.heading;
       yield step.body;
       if (step.link != null) yield step.link!.$1;
+      if (step.rules) yield* FirestoreRulesActions.sources;
     }
   }
 
@@ -136,21 +135,26 @@ Map<String, String>? _table(Lang lang) => switch (lang.code) {
 };
 
 class SetupGuideButton extends ConsumerWidget {
-  const SetupGuideButton(this.guide, {super.key});
+  const SetupGuideButton(this.guide, {super.key, this.projectId});
   final SetupGuide guide;
+  final String Function()? projectId;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) => Btn(
     tr(guide.title, const [], _table(guide._language(ref))),
     dense: true,
     icon: Icons.help_outline,
-    onPressed: () => showAppDialog(context, (_) => _GuideDialog(guide)),
+    onPressed: () {
+      final project = guide == SetupGuide.firebase ? projectId?.call() : null;
+      showAppDialog(context, (_) => _GuideDialog(guide, project));
+    },
   );
 }
 
 class _GuideDialog extends ConsumerStatefulWidget {
-  const _GuideDialog(this.guide);
+  const _GuideDialog(this.guide, this.projectId);
   final SetupGuide guide;
+  final String? projectId;
 
   @override
   ConsumerState<_GuideDialog> createState() => _GuideDialogState();
@@ -206,6 +210,10 @@ class _GuideDialogState extends ConsumerState<_GuideDialog> {
                             Text(text(step.heading), style: TStyle.heading(context)),
                             const SizedBox(height: 4),
                             Text(text(step.body, step.args), style: TStyle.body(context)),
+                            if (step.rules) ...[
+                              const SizedBox(height: 8),
+                              FirestoreRulesActions(projectId: widget.projectId, table: _table(lang)),
+                            ],
                             if (step.link case (final label, final url)) ...[
                               const SizedBox(height: 8),
                               Btn(text(label), icon: Icons.open_in_new, dense: true, onPressed: () => _open(url)),

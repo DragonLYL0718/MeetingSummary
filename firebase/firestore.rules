@@ -1,9 +1,57 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Each signed-in user can only read and write their own tree.
-    match /users/{uid}/{document=**} {
-      allow read, write: if request.auth != null && request.auth.uid == uid;
+    function owner(uid) {
+      return request.auth != null && request.auth.uid == uid;
+    }
+
+    match /users/{uid} {
+      allow read, write: if owner(uid);
+      match /{collection}/{document=**} {
+        allow read, write: if owner(uid) && collection != 'encrypted_voices';
+      }
+      match /encrypted_voices/{id} {
+        // Legacy samples remain readable. Once a registry exists, reject
+        // offline additions under any previous key, including passphrases.
+        function currentKey() {
+          let payload = request.resource.data.payload;
+          let vault = /databases/$(database)/documents/voiceVaults/$(uid);
+          return payload is string && (
+            !payload.matches('key:.*') ||
+            (!payload.matches('key:managed:.*') && !exists(vault)) ||
+            payload.matches(get(vault).data.active + '[.].+')
+          );
+        }
+        allow read: if owner(uid);
+        allow create, update: if owner(uid) && currentKey();
+      }
+    }
+
+    // An authenticated envelope, separate from general account replication.
+    // Clients authenticate the contents and use updateTime preconditions.
+    match /voiceVaults/{uid} {
+      function validVault() {
+        let data = request.resource.data;
+        return data.keys().hasOnly(['active', 'sequence', 'payload'])
+          && data.active is string && data.active.matches('key:managed:[a-f0-9-]{36}')
+          && data.sequence is int
+          && data.payload is string && data.payload.size() > 0 && data.payload.size() <= 524288;
+      }
+      allow get: if owner(uid);
+      allow create: if owner(uid) && validVault() && request.resource.data.sequence == 1;
+      allow update: if owner(uid) && validVault() && request.resource.data.sequence == resource.data.sequence + 1;
+
+      match /transfers/{sid} {
+        allow get: if owner(uid) && (resource == null || resource.data.exp > request.time);
+        allow create: if owner(uid) && sid.matches('[a-zA-Z0-9_-]{24}')
+          && request.resource.data.keys().hasOnly(['pub', 'box', 'exp'])
+          && request.resource.data.pub is string && request.resource.data.pub.matches('[a-zA-Z0-9_-]{43}')
+          && request.resource.data.box is string && request.resource.data.box.size() <= 16384
+          && request.resource.data.box.size() > 0 && request.resource.data.exp is timestamp
+          && request.resource.data.exp > request.time
+          && request.resource.data.exp <= request.time + duration.value(4, 'm');
+        allow delete: if owner(uid);
+      }
     }
 
     // Short-lived handshakes for signing in a new device with a QR code (app/lib/sync/device_login.dart).

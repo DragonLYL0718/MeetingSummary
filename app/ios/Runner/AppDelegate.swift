@@ -9,6 +9,9 @@ import UIKit
     if let registrar = registry.registrar(forPlugin: "AudioDecoder") {
       AudioDecoder.register(with: registrar)
     }
+    if let registrar = registry.registrar(forPlugin: "VoiceRecovery") {
+      VoiceRecovery.register(with: registrar)
+    }
     if let registrar = registry.registrar(forPlugin: "RecordingActivity") {
       RecordingActivityBridge.register(with: registrar.messenger())
     }

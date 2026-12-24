@@ -15,6 +15,7 @@ import 'package:meeting_summary/data/repo.dart';
 import 'package:meeting_summary/data/summary_shares.dart';
 import 'package:meeting_summary/data/summary_translations.dart';
 import 'package:meeting_summary/sync/firebase_auth.dart';
+import 'package:meeting_summary/sync/firestore_rules.dart';
 import 'package:meeting_summary/sync/firestore_sync.dart';
 
 typedef Json = Map<String, dynamic>;
@@ -90,6 +91,15 @@ void main() {
           refineError: const Value('local-only'),
         ),
       );
+
+  test('HTTP and streamed permission failures link to rule setup without echoing the server payload', () async {
+    final denied = throwsA(isA<FirestoreRulesException>().having((e) => e.message, 'message', isNot(contains('raw'))));
+    final error = {'error': {'status': 'PERMISSION_DENIED', 'message': 'raw'}};
+    await expectLater(sync((_, _) => _reply([error])).syncOnce(), denied);
+    await addLocal('blocked');
+    await expectLater(sync((_, _) => _reply(error, 403)).syncOnce(), denied);
+    expect((await db.select(db.recordings).getSingle()).dirty, isTrue);
+  });
 
   test('newer cloud edits win and guarded creates never send device-only fields', () async {
     await addLocal('a');

@@ -10,13 +10,48 @@ import 'package:qr_flutter/qr_flutter.dart';
 import '../l10n/l10n.dart';
 import '../settings/settings.dart';
 import '../state/sync.dart';
+import '../state/voice_authority.dart';
 import '../sync/device_login.dart';
+import '../sync/firebase_auth.dart';
+import '../sync/firestore_rules.dart';
 import 'common.dart';
+import 'firestore_rules.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
 bool get canScan =>
     kIsWeb || {TargetPlatform.android, TargetPlatform.iOS, TargetPlatform.macOS}.contains(defaultTargetPlatform);
+
+String voiceTransferConsent() =>
+    tr('Only continue on a trusted device. Voiceprints for this account will stay unlocked here. Any local voiceprints in this account will be encrypted and synced. Audio is never synced.');
+
+/// Keep only a safe message and the project for a confirmed permission error.
+class DeviceErrorNote extends StatelessWidget {
+  DeviceErrorNote(Object error, {super.key, required String fallback, this.projectId})
+      : _message = error is AuthException ? error.message : fallback,
+        _rules = error is FirestoreRulesException;
+
+  final String _message;
+  final String? projectId;
+  final bool _rules;
+
+  @override
+  Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+    Note(_message, tone: Tone.red),
+    if (_rules)
+      Align(
+        alignment: AlignmentDirectional.centerStart,
+        child: Btn(tr('Firestore rules'), icon: Icons.rule, kind: BtnKind.ghost,
+            onPressed: () => showFirestoreRules(context, projectId: projectId)),
+      ),
+  ]);
+}
+
+Widget _loginError(Object error, {String? projectId}) => DeviceErrorNote(
+  error,
+  projectId: projectId,
+  fallback: tr('Could not complete device sign-in. Check your connection and try again.'),
+);
 
 /// Signed in: let another device sign in to this account.
 Future<void> showAddDevice(BuildContext context) =>
@@ -161,12 +196,13 @@ class _AddDeviceDialog extends ConsumerStatefulWidget {
 
 class _AddDeviceDialogState extends ConsumerState<_AddDeviceDialog> with DeviceCodeTicker {
   LoginOffer? offer;
-  String? error;
+  Widget? error;
   bool sendKey = true;
+  bool sendVoice = false;
   bool busy = false;
+  bool scanning = false;
 
-  /// The device waiting for approval: its name, its confirmation digits (scanned codes have none) and how to approve it.
-  ({String device, String? confirm, Future<void> Function(LoginGrant) approve})? pending;
+  ({String device, String? confirm, bool voiceCapable, Future<void> Function(LoginGrant) approve})? pending;
 
   @override
   void initState() {
@@ -182,7 +218,7 @@ class _AddDeviceDialogState extends ConsumerState<_AddDeviceDialog> with DeviceC
     try {
       offer = await LoginOffer.start(auth, ref.read(settingsProvider).firebaseProjectId.trim());
     } catch (e) {
-      error = '$e';
+      error = _loginError(e);
     }
     if (mounted) setState(() {});
   }
@@ -190,25 +226,35 @@ class _AddDeviceDialogState extends ConsumerState<_AddDeviceDialog> with DeviceC
   @override
   Future<void> onPoll() async {
     final o = offer;
-    if (o == null || pending != null || DateTime.now().isAfter(o.expires)) return;
+    if (o == null || scanning || pending != null || DateTime.now().isAfter(o.expires)) return;
     final c = await o.claim().catchError((_) => null);
-    if (c == null || !mounted) return;
-    setState(() => pending = (device: c.device, confirm: c.confirm, approve: (g) => o.approve(c.pub, g)));
+    if (c == null || !mounted || scanning || pending != null || o != offer) return;
+    error = null;
+    setState(() => pending = (device: c.device, confirm: c.confirm, voiceCapable: c.voiceCapable, approve: (g) => o.approve(c.pub, g)));
   }
 
   Future<void> _scan(bool camera) async {
-    final text = await readDeviceCode(context, scan: camera);
-    if (text == null || text.trim().isEmpty || !mounted) return;
+    scanning = true;
     try {
+      final text = await readDeviceCode(context, scan: camera);
+      if (text == null || text.trim().isEmpty || !mounted) return;
       final code = LoginCode.parse(text);
-      if (code.offer) throw Exception(tr('This code is from a signed-in device. Scan it on the device that wants to sign in.'));
+      if (code.offer) throw AuthException(tr('This code is from a signed-in device. Scan it on the device that wants to sign in.'));
       if (code.projectId != ref.read(settingsProvider).firebaseProjectId.trim()) {
-        throw Exception(tr('That device uses a different Firebase project.'));
+        throw AuthException(tr('That device uses a different Firebase project.'));
       }
       final auth = ref.read(syncProvider.notifier).auth!;
-      setState(() => pending = (device: code.device ?? '', confirm: null, approve: (g) => approveRequest(auth, code, g)));
+      error = null;
+      setState(() => pending = (
+        device: code.device ?? '',
+        confirm: code.voiceCapable ? confirmCode(code.sid, code.pub!) : null,
+        voiceCapable: code.voiceCapable,
+        approve: (g) => approveRequest(auth, code, g),
+      ));
     } catch (e) {
-      setState(() => error = '$e'.replaceFirst('Exception: ', ''));
+      if (mounted) setState(() => error = _loginError(e));
+    } finally {
+      scanning = false;
     }
   }
 
@@ -219,13 +265,16 @@ class _AddDeviceDialogState extends ConsumerState<_AddDeviceDialog> with DeviceC
     setState(() => busy = true);
     try {
       await auth.idToken(); // refreshes the session before handing it over
+      if (!mounted) return;
       final key = ref.read(settingsProvider).geminiKey.trim();
-      await p.approve(LoginGrant(user: auth.user!, geminiKey: sendKey ? key : null));
+      final voice = sendVoice && p.voiceCapable ? await ref.read(voiceAuthorityProvider).exportGrant(p.device) : null;
+      if (!mounted) return;
+      await p.approve(LoginGrant(user: auth.user!, geminiKey: sendKey ? key : null, voiceGrant: voice));
       if (!mounted) return;
       toast(context, tr('{0} can now sign in', [p.device]));
       Navigator.pop(context);
     } catch (e) {
-      if (mounted) setState(() { busy = false; error = '$e'; });
+      if (mounted) setState(() { busy = false; error = _loginError(e); });
     }
   }
 
@@ -250,7 +299,7 @@ class _AddDeviceDialogState extends ConsumerState<_AddDeviceDialog> with DeviceC
               const SizedBox(height: 16),
               if (o == null && error == null) const Center(child: Padding(padding: EdgeInsets.all(40), child: CircularProgressIndicator())),
               if (o != null) DeviceCodeTile(code: o.code.encode(), expires: o.expires),
-              if (o != null && DateTime.now().isAfter(o.expires))
+              if ((o == null && error != null) || (o != null && DateTime.now().isAfter(o.expires)))
                 Center(child: Padding(padding: const EdgeInsets.only(top: 8), child: Btn(tr('New code'), icon: Icons.refresh, onPressed: _newOffer))),
               const _OrDivider(),
               Text(tr('Or scan the code shown on the new device:'), style: TStyle.caption(context)),
@@ -273,12 +322,22 @@ class _AddDeviceDialogState extends ConsumerState<_AddDeviceDialog> with DeviceC
                   contentPadding: EdgeInsets.zero,
                   controlAffinity: ListTileControlAffinity.leading,
                   value: sendKey,
-                  onChanged: (v) => setState(() => sendKey = v ?? false),
+                  onChanged: busy ? null : (v) => setState(() => sendKey = v ?? false),
                   title: Text(tr('Also send the Gemini API key'), style: TStyle.body(context)),
                 ),
               ],
+              if (p.voiceCapable && ref.watch(voiceAuthorityProvider).authorized)
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  value: sendVoice,
+                  onChanged: busy ? null : (v) => setState(() => sendVoice = v ?? false),
+                  title: Text(tr('Also authorize voiceprint sync'), style: TStyle.body(context)),
+                  subtitle: Text(tr('{0} will be able to decrypt voiceprints and authorize other devices.', [p.device]),
+                      style: TStyle.caption(context)),
+                ),
             ],
-            if (error != null) ...[const SizedBox(height: 12), Note(error!, tone: Tone.red)],
+            if (error != null) ...[const SizedBox(height: 12), error!],
           ]),
         ),
       ),
@@ -305,8 +364,10 @@ class _DeviceSignInDialogState extends ConsumerState<_DeviceSignInDialog> with D
 
   /// A claim on another device's code, waiting for approval there.
   LoginRequest? claimed;
-  String? error;
+  Widget? error;
   bool finishing = false;
+  bool scanning = false;
+  bool retry = false;
 
   @override
   void initState() {
@@ -318,11 +379,11 @@ class _DeviceSignInDialogState extends ConsumerState<_DeviceSignInDialog> with D
   Future<void> _newRequest() async {
     final s = ref.read(settingsProvider);
     if (!s.hasFirebase) return;
-    setState(() => error = null);
+    setState(() { error = null; retry = false; });
     try {
       own = await LoginRequest.start(s.firebaseApiKey.trim(), s.firebaseProjectId.trim());
     } catch (e) {
-      error = '$e';
+      error = _loginError(e);
     }
     if (mounted) setState(() {});
   }
@@ -330,15 +391,34 @@ class _DeviceSignInDialogState extends ConsumerState<_DeviceSignInDialog> with D
   @override
   Future<void> onPoll() async {
     final r = claimed ?? own;
-    if (r == null || finishing || DateTime.now().isAfter(r.expires)) return;
+    if (r == null || scanning || finishing) return;
+    if (DateTime.now().isAfter(r.expires)) {
+      if (claimed != null) {
+        setState(() {
+          claimed = null;
+          retry = false;
+          error = Note(tr('This code has expired. Show a new one on the other device.'), tone: Tone.red);
+        });
+      }
+      return;
+    }
+    if (retry) return;
     try {
       final g = await r.poll();
-      if (g != null && mounted && !finishing) await _finish(r, g);
+      if (g != null && mounted && !scanning && !finishing && r == (claimed ?? own)) await _finish(r, g);
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || scanning || r != (claimed ?? own)) return;
       setState(() {
-        error = '$e';
-        if (claimed != null) claimed = null;
+        error = _loginError(e, projectId: r.projectId);
+        if (e is LoginUnavailable) {
+          if (claimed == null) {
+            own = null;
+          } else {
+            claimed = null;
+          }
+        } else {
+          retry = true;
+        }
       });
     }
   }
@@ -346,33 +426,59 @@ class _DeviceSignInDialogState extends ConsumerState<_DeviceSignInDialog> with D
   Future<void> _finish(LoginRequest r, LoginGrant g) async {
     setState(() => finishing = true);
     try {
+      String? voiceGrant;
+      if (g.voiceGrant != null) {
+        final accept = await showAppDialog<bool>(
+          context,
+          (ctx) => AlertDialog(
+            title: Text(tr('Also unlock voiceprints for {0}?', [g.user.email]), style: TStyle.title(ctx)),
+            scrollable: true,
+            content: Text(voiceTransferConsent(), style: TStyle.body(ctx)),
+            actions: [
+              Btn(tr('Sign in only'), kind: BtnKind.ghost, onPressed: () => Navigator.pop(ctx, false)),
+              Btn(tr('Sign in and unlock'), kind: BtnKind.primary, onPressed: () => Navigator.pop(ctx, true)),
+            ],
+          ),
+          dismissible: false,
+        );
+        if (!mounted) return;
+        if (accept == null) {
+          setState(() { finishing = false; retry = true; });
+          return;
+        }
+        if (accept) voiceGrant = g.voiceGrant;
+      }
+      if (!DateTime.now().isBefore(r.expires)) throw LoginUnavailable();
       await ref.read(settingsProvider.notifier).update((a) => a.copyWith(
         firebaseApiKey: r.apiKey,
         firebaseProjectId: r.projectId,
       ));
       if (!mounted) return;
-      final auth = await ref.read(syncProvider.notifier).adopt(g.user, receivedKey: g.geminiKey);
-      if (auth == null) {
-        if (mounted) setState(() => finishing = false);
-        return;
-      }
+      final auth = await ref.read(syncProvider.notifier).adopt(g.user, receivedKey: g.geminiKey, voiceGrant: voiceGrant);
+      if (auth == null) throw AuthException(tr('Could not complete device sign-in. Check your connection and try again.'));
       await r.finish(auth);
     } catch (e) {
-      if (mounted) setState(() { finishing = false; error = '$e'; });
+      if (mounted) setState(() { finishing = false; error = _loginError(e, projectId: r.projectId); retry = true; });
     }
   }
 
   Future<void> _scan(bool camera) async {
-    final text = await readDeviceCode(context, scan: camera);
-    if (text == null || text.trim().isEmpty || !mounted) return;
-    setState(() => error = null);
+    if (scanning || finishing) return;
+    String? projectId;
+    scanning = true;
     try {
+      final text = await readDeviceCode(context, scan: camera);
+      if (text == null || text.trim().isEmpty || !mounted) return;
+      setState(() => error = null);
       final code = LoginCode.parse(text);
-      if (!code.offer) throw Exception(tr('This code is from a device that is not signed in. Scan it on a signed-in device.'));
+      if (!code.offer) throw AuthException(tr('This code is from a device that is not signed in. Scan it on a signed-in device.'));
+      projectId = code.projectId;
       final r = await LoginRequest.claim(code);
-      if (mounted) setState(() => claimed = r);
+      if (mounted) setState(() { claimed = r; retry = false; });
     } catch (e) {
-      if (mounted) setState(() => error = '$e'.replaceFirst('Exception: ', ''));
+      if (mounted) setState(() => error = _loginError(e, projectId: projectId));
+    } finally {
+      scanning = false;
     }
   }
 
@@ -386,7 +492,9 @@ class _DeviceSignInDialogState extends ConsumerState<_DeviceSignInDialog> with D
         width: 380,
         child: SingleChildScrollView(
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            if (c != null) ...[
+            if (retry && DateTime.now().isBefore((c ?? o!).expires)) ...[
+              Btn(tr('Retry'), kind: BtnKind.primary, onPressed: () => setState(() { error = null; retry = false; })),
+            ] else if (c != null) ...[
               Text(tr('On the signed-in device, check that it shows these digits and tap Allow.'), style: TStyle.body(context)),
               const SizedBox(height: 14),
               DeviceConfirmDigits(c.confirm),
@@ -394,7 +502,7 @@ class _DeviceSignInDialogState extends ConsumerState<_DeviceSignInDialog> with D
               Row(mainAxisAlignment: MainAxisAlignment.center, children: [
                 const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)),
                 const SizedBox(width: 8),
-                Text(finishing ? tr('Signing in…') : tr('Waiting for approval…'), style: TStyle.caption(context)),
+                Flexible(child: Text(finishing ? tr('Signing in…') : tr('Waiting for approval…'), style: TStyle.caption(context))),
               ]),
             ] else ...[
               Text(
@@ -406,17 +514,21 @@ class _DeviceSignInDialogState extends ConsumerState<_DeviceSignInDialog> with D
                 if (canScan) Btn(tr('Scan QR code'), icon: Icons.qr_code_scanner, kind: BtnKind.primary, onPressed: () => _scan(true)),
                 Btn(tr('Paste code'), icon: Icons.content_paste, onPressed: () => _scan(false)),
               ]),
+              if (o == null && error != null && ref.watch(settingsProvider).hasFirebase)
+                Btn(tr('New code'), icon: Icons.refresh, onPressed: _newRequest),
               if (o != null) ...[
                 const _OrDivider(),
                 Text(tr('Or let the signed-in device scan this code (Add a device → Scan QR code):'), style: TStyle.caption(context)),
                 const SizedBox(height: 12),
                 DeviceCodeTile(code: o.code!.encode(), expires: o.expires),
+                const SizedBox(height: 10),
+                DeviceConfirmDigits(o.confirm),
                 if (DateTime.now().isAfter(o.expires))
                   Center(child: Padding(padding: const EdgeInsets.only(top: 8), child: Btn(tr('New code'), icon: Icons.refresh, onPressed: _newRequest))),
                 if (finishing) ...[const SizedBox(height: 10), Text(tr('Signing in…'), style: TStyle.caption(context), textAlign: TextAlign.center)],
               ],
             ],
-            if (error != null) ...[const SizedBox(height: 12), Note(error!, tone: Tone.red)],
+            if (error != null) ...[const SizedBox(height: 12), error!],
           ]),
         ),
       ),

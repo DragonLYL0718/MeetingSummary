@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:convert';
 
-import 'package:drift/drift.dart' show Value, driftRuntimeOptions;
+import 'package:drift/drift.dart' show StringExpressionOperators, Value, driftRuntimeOptions;
 import 'package:drift/native.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -16,6 +18,31 @@ import 'package:meeting_summary/sync/firestore_sync.dart';
 const _alice = VoicePerson(id: 'p1', name: 'Example', projects: {'work'});
 const _other = VoicePerson(id: 'p2', name: 'Example', projects: {'home'}, global: true);
 const _passphrase = 'synthetic passphrase only';
+
+class _Storage extends Fake implements FlutterSecureStorage {
+  final values = <String, String>{};
+  bool unavailable = false;
+
+  @override
+  dynamic noSuchMethod(Invocation call) {
+    if (unavailable) throw StateError('Device storage unavailable');
+    final key = call.namedArguments[#key] as String;
+    switch (call.memberName) {
+      case #read:
+        return Future<String?>.value(values[key]);
+      case #write:
+        values[key] = call.namedArguments[#value] as String;
+        return Future<void>.value();
+      case #delete:
+        values.remove(key);
+        return Future<void>.value();
+      default:
+        return super.noSuchMethod(call);
+    }
+  }
+}
+
+Future<String> _installation() async => 'installation-one';
 
 VoiceSample _sample(String id, [String person = 'p1']) => VoiceSample(
   id: id,
@@ -258,7 +285,7 @@ void main() {
       expect(unsealed.samples.map((s) => s.id), unorderedEquals(['keep', 'remove']));
       expect(unsealed.samples.first.vector, _sample('keep').vector);
       expect(unsealed.samples.first.recordingId, 'source-recording');
-      // Reopening the same database must not inherit an earlier session's key.
+      // A database alone cannot unlock samples without this device's credentials.
       final reopened = Repo(b.db, createAudioStore(b.db));
       expect((await reopened.voices()).samples, isEmpty);
       expect((await reopened.voices()).hasLockedVault, isTrue);
@@ -343,8 +370,106 @@ void main() {
     expect(await b.removeRetiredEncryptedSamples(), isFalse);
   }, timeout: const Timeout(Duration(minutes: 3)));
 
+  test('only the same account and installation can reopen a saved unlock offline', () async {
+    final storage = _Storage();
+    final a = create();
+    Future<Repo> reopen({String owner = 'account-a', String installation = 'installation-one'}) async {
+      final repo = Repo(a.db, a.audio);
+      await repo.restoreVoiceUnlock(owner, storage: storage, installationId: () async => installation);
+      return repo;
+    }
+
+    await a.restoreVoiceUnlock('account-a', storage: storage, installationId: _installation);
+    expect((await a.voices()).hasVault, isFalse);
+    expect(storage.values, isEmpty);
+    await a.savePerson(_alice);
+    await a.addVoiceSample(_sample('saved'));
+    await a.unlockVoices(_passphrase);
+    expect((await a.voices()).remembered, isTrue);
+    final box = (await a.kv('voice:unlock:v1'))!;
+    final wrappingKey = storage.values.values.single;
+    expect('$box$wrappingKey', isNot(contains(_passphrase)));
+    final cloud = _Cloud();
+    await cloud.connect(a).syncOnce();
+    for (final secret in [box, wrappingKey, 'voice:unlock', _passphrase]) {
+      expect(jsonEncode(cloud.docs), isNot(contains(secret)));
+    }
+
+    // Keychain survives a clean install, but the local bundle does not.
+    final fresh = create();
+    await cloud.connect(fresh).syncOnce();
+    await fresh.restoreVoiceUnlock('account-a', storage: storage, installationId: _installation);
+    expect((await fresh.voices()).hasLockedVault, isTrue);
+    // A desktop replacement may keep both the database and secure storage.
+    expect((await (await reopen(installation: 'new-install')).voices()).unlocked, isFalse);
+    expect((await (await reopen(owner: 'account-b')).voices()).unlocked, isFalse);
+    await a.setKv('voice:unlock:v1', 'damaged');
+    expect((await (await reopen()).voices()).unlocked, isFalse);
+    await a.setKv('voice:unlock:v1', box);
+
+    final table = a.db.encryptedVoices;
+    final header = await (a.db.select(table)..where((v) => v.id.like('key:%'))).getSingle();
+    await (a.db.update(table)..where((v) => v.id.equals(header.id))).write(
+      const EncryptedVoicesCompanion(payload: Value('damaged')),
+    );
+    expect((await (await reopen()).voices()).unlocked, isFalse);
+    await a.db.update(table).replace(header);
+
+    storage.unavailable = true;
+    final fallback = await reopen();
+    expect((await fallback.voices()).hasLockedVault, isTrue);
+    await fallback.addVoiceSample(_sample('pending'));
+    storage.unavailable = false;
+    final restored = await reopen();
+    final library = await restored.voices();
+    expect(library.remembered, isTrue);
+    expect(library.samples.map((s) => s.id), unorderedEquals(['saved', 'pending']));
+    expect(await restored.kv('voice:sample:pending'), isNull);
+    await restored.addVoiceSample(_sample('after'));
+    expect(await restored.kv('voice:sample:after'), isNull);
+    expect((await (await reopen()).voices()).samples, hasLength(3));
+
+    // A lock must win over a restore still waiting for the OS, even if
+    // Keychain refuses deletion after returning the wrapping key.
+    final delayed = Repo(a.db, a.audio);
+    final reading = Completer<void>();
+    final release = Completer<String>();
+    final restoring = delayed.restoreVoiceUnlock('account-a', storage: storage, installationId: () {
+      reading.complete();
+      return release.future;
+    });
+    await reading.future;
+    storage.unavailable = true;
+    await delayed.lockVoices();
+    release.complete(await _installation());
+    await restoring;
+    expect((await delayed.voices()).unlocked, isFalse);
+    storage.unavailable = false;
+    expect(storage.values.values.single, wrappingKey);
+    expect(await delayed.kv('voice:unlock:v1'), isNull);
+    expect((await (await reopen()).voices()).hasLockedVault, isTrue);
+  }, timeout: const Timeout(Duration(minutes: 3)));
+
+  test('storage failures allow session access without persisting a passphrase', () async {
+    final storage = _Storage()..unavailable = true;
+    final repo = create();
+    await repo.restoreVoiceUnlock('account-a', storage: storage, installationId: _installation);
+    await repo.unlockVoices(_passphrase);
+    final library = await repo.voices();
+    expect(library.unlocked, isTrue);
+    expect(library.remembered, isFalse);
+    expect(await repo.kv('voice:unlock:v1'), isNull);
+    expect(storage.values, isEmpty);
+    await repo.lockVoices();
+    expect((await repo.voices()).hasLockedVault, isTrue);
+  }, timeout: const Timeout(Duration(minutes: 3)));
+
   test('concurrent initial setup retains both sets of encrypted voiceprints', () async {
     final a = create(), b = create();
+    final storage = _Storage();
+    Future<void> restore(Repo repo) =>
+        repo.restoreVoiceUnlock('account-a', storage: storage, installationId: _installation);
+    await restore(a);
     final cloud = _Cloud();
     final sender = cloud.connect(a), receiver = cloud.connect(b);
     await a.savePerson(_alice);
@@ -359,14 +484,27 @@ void main() {
     expect((await a.voices()).samples.single.id, 'one');
     expect((await a.voices()).hasLockedVault, isTrue);
     expect((await b.voices()).samples.single.id, 'two');
+    final partial = Repo(a.db, a.audio);
+    await restore(partial);
+    expect((await partial.voices()).hasLockedVault, isTrue);
+    expect((await partial.voices()).samples.single.id, 'one');
     await expectLater(a.deletePerson('p1'), throwsStateError);
     await a.unlockVoices('different test phrase');
     expect((await a.voices()).hasLockedVault, isFalse);
     expect((await a.voices()).samples.map((s) => s.id), unorderedEquals(['one', 'two']));
+    final both = Repo(a.db, a.audio);
+    await restore(both);
+    expect((await both.voices()).hasLockedVault, isFalse);
+    expect((await both.voices()).samples.map((s) => s.id), unorderedEquals(['one', 'two']));
     await a.deletePerson('p1');
     await sender.syncOnce();
     await receiver.syncOnce();
     expect((await b.voices()).samples, isEmpty);
     expect((await b.voices()).people, isEmpty);
+    final lockedInOtherTab = a.watchVoices().firstWhere((library) => !library.unlocked);
+    await both.lockVoices();
+    expect((await lockedInOtherTab).hasLockedVault, isTrue);
+    expect(storage.values, isEmpty);
+    expect(await both.kv('voice:unlock:v1'), isNull);
   }, timeout: const Timeout(Duration(minutes: 3)));
 }

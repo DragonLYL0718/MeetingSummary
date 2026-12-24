@@ -13,9 +13,11 @@ import '../../l10n/l10n.dart';
 import '../../settings/settings.dart';
 import '../../state/sync.dart';
 import '../../state/ui_language.dart';
+import '../../sync/firestore_rules.dart';
 import '../../sync/google_sign_in.dart';
 import '../common.dart';
 import '../device_login_dialogs.dart';
+import '../firestore_rules_status.dart';
 import '../lang_picker.dart';
 import '../model_picker.dart';
 import '../setup_guide.dart';
@@ -151,7 +153,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             crossAxisAlignment: WrapCrossAlignment.center,
             spacing: 12,
             runSpacing: 8,
-            children: [Text(title, style: TStyle.title(context)), SetupGuideButton(guide)],
+            children: [Text(title, style: TStyle.title(context)), SetupGuideButton(guide, projectId: () => fbProject.text)],
           ),
         const SizedBox(height: 16),
         ...children,
@@ -423,7 +425,29 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
           Note(tr('Each account has its own library and Gemini key. Sign out to return to the separate local library. Local meetings are never uploaded automatically.'), tone: Tone.blue),
           const SizedBox(height: 14),
           FieldRow(label: 'Web API Key', child: TextField(controller: fbKey, enabled: !sync.signedIn && !signingIn)),
-          FieldRow(label: tr('Project ID'), child: TextField(controller: fbProject, enabled: !sync.signedIn && !signingIn, decoration: const InputDecoration(hintText: 'my-meetings-1234'))),
+          FieldRow(
+            label: tr('Project ID'),
+            child: ValueListenableBuilder(
+              valueListenable: fbProject,
+              builder: (context, input, _) => TextField(
+                controller: fbProject,
+                enabled: !sync.signedIn && !signingIn,
+                autocorrect: false,
+                enableSuggestions: false,
+                decoration: InputDecoration(
+                  hintText: 'my-meetings-1234',
+                  errorMaxLines: 3,
+                  errorText: !sync.signedIn && input.text.trim().isNotEmpty && !validFirebaseProjectId(input.text)
+                      ? tr('Copy the project ID from Firebase project settings, for example {0}.', ['my-meetings-1234'])
+                      : null,
+                ),
+              ),
+            ),
+          ),
+          if (!sync.signedIn) ...[
+            FirestoreRulesStatusRow(projectId: () => fbProject.text),
+            const SizedBox(height: 12),
+          ],
           if (sync.signedIn) ...[
             Row(children: [
               Icon(Icons.cloud_done_outlined, color: c.green, size: 18),
@@ -442,7 +466,9 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               Btn(tr('Authorize link management'), icon: Icons.phonelink_lock, onPressed: () => showShareAuthorization(context)),
               Btn(tr('Sign out'), kind: BtnKind.ghost, onPressed: _signOut),
             ]),
-            if (sync.error != null) ...[const SizedBox(height: 10), Note(sync.error!, tone: Tone.red)],
+            if (sync.error != null && !sync.rulesDenied) ...[const SizedBox(height: 10), Note(sync.error!, tone: Tone.red)],
+            const SizedBox(height: 12),
+            FirestoreRulesStatusRow(denied: sync.rulesDenied),
             const SizedBox(height: 16),
             const _FirestoreStorage(),
           ] else ...[

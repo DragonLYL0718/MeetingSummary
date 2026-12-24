@@ -3,7 +3,7 @@ import 'dart:typed_data';
 
 import 'package:audioplayers/audioplayers.dart' show AudioPlayer;
 import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
-import 'package:flutter/services.dart' show HardwareKeyboard, KeyEvent, LogicalKeyboardKey;
+import 'package:flutter/services.dart' show Clipboard, ClipboardData, HardwareKeyboard, KeyEvent, LogicalKeyboardKey;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -13,15 +13,24 @@ import '../audio/wav.dart';
 import '../core/format.dart';
 import '../core/voice.dart';
 import '../data/repo.dart';
+import '../data/voice_recovery.dart';
 import '../data/voice_store.dart';
 import '../l10n/l10n.dart';
 import '../state/recording.dart';
 import '../state/services.dart';
 import '../state/sync.dart';
+import '../state/voice_authority.dart';
 import '../state/voices.dart';
+import '../sync/firebase_auth.dart' show AuthException;
+import '../sync/firestore_rules.dart';
 import 'common.dart';
+import 'firestore_rules.dart';
+import 'firestore_rules_status.dart';
 import 'theme.dart';
+import 'voice_authorization.dart';
 import 'widgets.dart';
+
+part 'voice_vault.dart';
 
 Future<bool> confirmVoiceLearning(BuildContext context, {required bool once}) => confirm(
   context,
@@ -144,164 +153,6 @@ class _VoiceSettingsPageState extends ConsumerState<VoiceSettingsPage> {
           _VoiceSync(library),
         ],
       ],
-    );
-  }
-}
-
-class _VoiceSync extends ConsumerWidget {
-  const _VoiceSync(this.library);
-  final VoiceLibrary library;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final sync = ref.watch(syncProvider);
-    final action = library.unlocked ? tr('Lock on this device') : library.hasVault ? tr('Unlock voiceprints') : tr('Set up encrypted sync');
-    return AppCard(
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Text(tr('Encrypted voiceprint sync'), style: TStyle.title(context)),
-        const SizedBox(height: 8),
-        Text(tr('Names and project memberships sync with your account. Voiceprints stay on this device unless you enable encrypted sync. Audio is never synced.'),
-            style: TStyle.caption(context)),
-        const SizedBox(height: 12),
-        if (!sync.signedIn)
-          Text(tr('Sign in under Account and sync to share encrypted voiceprints across your devices.'), style: TStyle.body(context))
-        else ...[
-          if (library.hasVault) ...[
-            Text(
-              library.unlocked
-                  ? tr('Unlocked for this session. New voiceprints will sync with this account.')
-                  : tr('Locked. Only local samples are available until you unlock this session.'),
-              style: TStyle.bodyStrong(context),
-            ),
-            const SizedBox(height: 8),
-          ],
-          Wrap(spacing: 8, runSpacing: 8, children: [
-            Btn(action, icon: library.unlocked ? Icons.lock_outline : Icons.lock_open_outlined, onPressed: () async {
-              if (library.unlocked) {
-                await ref.read(repoProvider).lockVoices();
-              } else {
-                await showAppDialog<void>(context, (_) => _UnlockDialog(setup: !library.hasVault));
-              }
-            }),
-            if (library.unlocked && library.hasLockedVault)
-              Btn(tr('Unlock with another passphrase'), onPressed: () => showAppDialog<void>(context, (_) => const _UnlockDialog(setup: false))),
-          ]),
-        ],
-      ]),
-    );
-  }
-}
-
-// On macOS, delete committed text without waiting for the input method's
-// deleteBackward: callback. Let the IME edit its own marked text.
-class _PassphraseBackspace extends SingleActivator {
-  const _PassphraseBackspace(this.controller) : super(LogicalKeyboardKey.backspace);
-  final TextEditingController controller;
-
-  @override
-  bool accepts(KeyEvent event, HardwareKeyboard state) =>
-      super.accepts(event, state) && controller.value.composing.isCollapsed;
-}
-
-class _UnlockDialog extends ConsumerStatefulWidget {
-  const _UnlockDialog({required this.setup});
-  final bool setup;
-
-  @override
-  ConsumerState<_UnlockDialog> createState() => _UnlockDialogState();
-}
-
-class _UnlockDialogState extends ConsumerState<_UnlockDialog> {
-  final password = TextEditingController();
-  final repeat = TextEditingController();
-  bool busy = false;
-  String? error;
-
-  @override
-  void dispose() {
-    password.dispose();
-    repeat.dispose();
-    super.dispose();
-  }
-
-  Future<void> _unlock() async {
-    if (busy) return;
-    if (password.text.trim().length < 12) {
-      setState(() => error = tr('Use at least 12 characters.'));
-      return;
-    }
-    if (widget.setup && password.text != repeat.text) {
-      setState(() => error = tr('The passphrases do not match.'));
-      return;
-    }
-    setState(() {
-      busy = true;
-      error = null;
-    });
-    try {
-      // First check for an existing vault created by another device.
-      if (widget.setup) {
-        await ref.read(syncProvider.notifier).syncNow();
-        if (!mounted) return;
-        final sync = ref.read(syncProvider);
-        if (sync.syncing || sync.error != null || sync.lastSync == null) {
-          setState(() => error = tr('Finish account sync before setting up encrypted voiceprints.'));
-          return;
-        }
-      }
-      await ref.read(repoProvider).unlockVoices(password.text);
-      if (!mounted) return;
-      Navigator.pop(context);
-      unawaited(ref.read(syncProvider.notifier).syncNow());
-    } catch (e) {
-      if (mounted) setState(() => error = e is StateError ? e.message : tr('Cannot unlock voiceprints. Check the passphrase used on your other device.'));
-    } finally {
-      if (mounted) setState(() => busy = false);
-    }
-  }
-
-  Widget _passphraseField(TextEditingController controller, InputDecoration decoration, {bool autofocus = false}) {
-    final field = TextField(
-      controller: controller, autofocus: autofocus, obscureText: true, enabled: !busy,
-      decoration: decoration,
-    );
-    if (kIsWeb || defaultTargetPlatform != TargetPlatform.macOS) return field;
-    return Shortcuts(
-      shortcuts: {_PassphraseBackspace(controller): const DeleteCharacterIntent(forward: false)},
-      child: field,
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final title = widget.setup ? tr('Set up encrypted sync') : tr('Unlock voiceprints');
-    return PopScope(
-      canPop: !busy,
-      child: AlertDialog(
-        title: Text(title, style: TStyle.title(context)),
-        scrollable: true,
-        content: SizedBox(
-          width: 420,
-          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Text(tr('All voiceprints on this device will be encrypted and synced. Use the same passphrase on each device. It cannot be recovered.'), style: TStyle.body(context)),
-            const SizedBox(height: 16),
-            _passphraseField(
-              password,
-              InputDecoration(labelText: tr('Voiceprint passphrase'), helperText: tr('Use at least 12 characters.'), helperMaxLines: 3),
-              autofocus: true,
-            ),
-            if (widget.setup) ...[
-              const SizedBox(height: 12),
-              _passphraseField(repeat, InputDecoration(labelText: tr('Confirm passphrase'))),
-            ],
-            if (error != null) ...[const SizedBox(height: 8), Text(error!, style: TStyle.caption(context).copyWith(color: context.c.record))],
-          ]),
-        ),
-        actions: [
-          Btn(tr('Cancel'), kind: BtnKind.ghost, onPressed: busy ? null : () => Navigator.pop(context)),
-          Btn(title, kind: BtnKind.primary, busy: busy, onPressed: _unlock),
-        ],
-      ),
     );
   }
 }
