@@ -21,7 +21,10 @@ import '../common.dart';
 import '../lang_picker.dart';
 import '../retry_notice.dart';
 import '../share_summary.dart';
+import '../summary_editor.dart';
+import '../summary_updates.dart';
 import '../theme.dart';
+import '../translation_sync.dart';
 import '../widgets.dart';
 import 'recording_detail.dart';
 
@@ -389,7 +392,7 @@ class _SummaryDetailPageState extends ConsumerState<SummaryDetailPage> {
     });
     if (language == null) return;
     try {
-      await ref.read(summaryLanguagesProvider).load(summaryId, language);
+      await ref.read(summaryLanguagesProvider).load(summaryId, language, refresh: false, allowSnapshot: true);
       if (mounted) setState(() => _selected = language);
     } catch (e) {
       if (mounted) {
@@ -413,6 +416,13 @@ class _SummaryDetailPageState extends ConsumerState<SummaryDetailPage> {
         : Lang.decode(encoded);
     if (!mounted || lang == null) return;
     await _select(lang == Lang.decode(ref.read(summaryProvider(summaryId)).value?.language) ? null : lang);
+  }
+
+  Future<void> _edit(SummaryVersion original) async {
+    final saved = await editSummary(context, ref, original);
+    if (!mounted || !saved) return;
+    setState(() => _selected = null);
+    await promptTranslationSync(context, ref, summaryId);
   }
 
   Future<void> _delete(Summary s) async {
@@ -447,17 +457,11 @@ class _SummaryDetailPageState extends ConsumerState<SummaryDetailPage> {
     };
     final row = copies[_selected];
     final saved = row == null || tasks == null ? null : SummaryVersion.saved(s, tasks, row);
-    final version = saved ?? original;
+    final version = saved ?? (row == null ? null : SummaryVersion.snapshot(s, row)) ?? original;
     final content = version.content;
     final todos = version.todos;
     final pending = pendingSummaryActions(s);
-    final sourceHash = SummaryVersion.sourceHash(s);
-    if (row != null && tasks != null && saved == null && _loading == null && _failed == null) {
-      // The displayed language may have become stale through a remote edit.
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && _selected != null && _failed == null) _select(_selected);
-      });
-    }
+    final ready = tasks != null && original.complete && _loading == null;
     final project = s.projectId == null ? null : ref.watch(projectProvider(s.projectId!)).value;
     final recIds = (jsonDecode(s.recordingIds) as List).cast<String>();
     final c = context.c;
@@ -488,7 +492,11 @@ class _SummaryDetailPageState extends ConsumerState<SummaryDetailPage> {
 
     final main = AppCard(
       padding: const EdgeInsets.all(28),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      child: content.markdown.isNotEmpty ? MarkdownBody(
+        markdown: content.markdown, todos: todos, taskIds: version.taskIds,
+        onToggle: !ready || version.isSnapshot ? null : (item) => ref.read(repoProvider)
+            .updateActionItem(item.id, ActionItemsCompanion(done: Value(!item.done))),
+      ) : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         if (content.tldr.isNotEmpty)
           Container(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
@@ -509,7 +517,7 @@ class _SummaryDetailPageState extends ConsumerState<SummaryDetailPage> {
           const SizedBox(height: 18),
           Text(version.labels['actions']!, style: TStyle.heading(context)),
           const SizedBox(height: 4),
-          for (final t in todos) TodoTile(t, showProject: false),
+          for (final t in todos) TodoTile(t, showProject: false, editable: row == null, readOnly: version.isSnapshot),
         ],
         if (content.openQuestions.isNotEmpty) ...[
           const SizedBox(height: 18),
@@ -569,13 +577,15 @@ class _SummaryDetailPageState extends ConsumerState<SummaryDetailPage> {
           title: content.title,
           subtitle: tr('{0} {1} · {2} recordings{3}', [dayDate(fromMs(s.createdAt)), hm(fromMs(s.createdAt)), recIds.length, project == null ? '' : ' · ${project.name}']),
           actions: [
+            Btn(row == null ? tr('Edit summary') : tr('Edit original'), icon: Icons.edit_outlined,
+                onPressed: ready ? () => _edit(original) : null),
             Btn(tr('Regenerate'), icon: Icons.refresh, onPressed: () async {
               final id = await showSummarySheet(context, projectId: s.projectId, recordingIds: recIds, replacingId: s.id);
               if (id != null && id != s.id && context.mounted) {
                 await Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => SummaryDetailPage(summaryId: id)));
               }
             }),
-            Btn(tr('Copy Markdown'), icon: Icons.copy_rounded, onPressed: tasks == null || _loading != null ? null : () async {
+            Btn(tr('Copy Markdown'), icon: Icons.copy_rounded, onPressed: !ready ? null : () async {
               await Clipboard.setData(ClipboardData(text: version.toMarkdown()));
               if (context.mounted) toast(context, tr('Markdown copied'));
             }),
@@ -591,7 +601,8 @@ class _SummaryDetailPageState extends ConsumerState<SummaryDetailPage> {
               items: [
                 ('', original.language == null ? tr('Original') : tr('{0} · Original', [original.language!.name])),
                 for (final e in copies.entries)
-                  (e.key.encode(), e.value.sourceHash == sourceHash ? e.key.name : tr('{0} · Needs updating', [e.key.name])),
+                  (e.key.encode(), SummaryVersion.saved(s, original.todos, e.value) != null
+                      ? e.key.name : tr('{0} · Needs updating', [e.key.name])),
               ],
               onSelected: (value) => _select(Lang.decode(value)),
             ),
@@ -605,13 +616,19 @@ class _SummaryDetailPageState extends ConsumerState<SummaryDetailPage> {
               onSelected: _add,
             ),
           ],
-          Btn(tr('Share link'), icon: Icons.link, kind: BtnKind.primary, onPressed: tasks == null || _loading != null
-              ? null : () => showSummarySharing(context, s.id, language: saved?.language)),
+          Btn(tr('Share link'), icon: Icons.link, kind: BtnKind.primary, onPressed: !ready
+              ? null : () => showSummarySharing(context, s.id, language: row == null ? null : version.language)),
         ]),
         const SizedBox(height: 6),
         Text(tr('Adding or refreshing a language sends the summary and its to-dos to Gemini and uses your API quota.'),
             style: TStyle.caption(context)),
         SummaryPublicationStatus(id: s.id),
+        TranslationSyncNotice(summary: s),
+        if (tasks != null && !original.complete)
+          Note(tr('Waiting for the summary and its to-dos to finish syncing.')),
+        if (tasks != null)
+          SummaryUpdates(key: ValueKey(summaryId), original: original,
+              onSaved: () => setState(() => _selected = null)),
         if (_failed case final failed?) ...[
           const SizedBox(height: 8),
           Note(_error!, tone: Tone.red),

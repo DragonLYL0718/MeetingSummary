@@ -1,6 +1,9 @@
 #include "flutter_window.h"
 
 #include <optional>
+#include <filesystem>
+#include <flutter/method_channel.h>
+#include <flutter/standard_method_codec.h>
 
 #include "flutter/generated_plugin_registrant.h"
 
@@ -25,6 +28,20 @@ bool FlutterWindow::OnCreate() {
     return false;
   }
   RegisterPlugins(flutter_controller_->engine());
+  flutter::MethodChannel<flutter::EncodableValue>(
+      flutter_controller_->engine()->messenger(), "meeting_summary/model_storage",
+      &flutter::StandardMethodCodec::GetInstance())
+      .SetMethodCallHandler([](const auto& call, auto result) {
+        const auto* path = call.arguments() ? std::get_if<std::string>(call.arguments()) : nullptr;
+        if (call.method_name() != "freeBytes" || !path) {
+          result->NotImplemented();
+          return;
+        }
+        std::error_code error;
+        const auto space = std::filesystem::space(std::filesystem::u8path(*path), error);
+        if (error) result->Success();
+        else result->Success(flutter::EncodableValue(static_cast<int64_t>(space.available)));
+      });
   system_audio_ = std::make_unique<SystemAudio>(flutter_controller_->engine()->messenger(), GetHandle());
   audio_decoder_ = std::make_unique<AudioDecoder>(flutter_controller_->engine()->messenger(), GetHandle());
   SetChildContent(flutter_controller_->view()->GetNativeWindow());

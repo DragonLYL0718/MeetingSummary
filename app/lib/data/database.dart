@@ -69,6 +69,36 @@ class Recordings extends Table {
   Set<Column> get primaryKey => {id};
 }
 
+/// Separate rows keep edits to the recording and other notes independent.
+class RecordingNotes extends Table {
+  TextColumn get id => text()();
+  TextColumn get recordingId => text()();
+  IntColumn get ms => integer()();
+  TextColumn get body => text()();
+  IntColumn get createdAt => integer()();
+  IntColumn get updatedAt => integer()();
+  BoolColumn get deleted => boolean().withDefault(const Constant(false))();
+  BoolColumn get dirty => boolean().withDefault(const Constant(true))();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+/// The summary row is the current document. Independent revisions preserve
+/// both branches when two offline edits have the same parent.
+class SummaryEdits extends Table {
+  TextColumn get id => text()();
+  TextColumn get summaryId => text()();
+  TextColumn get parents => text()();
+  TextColumn get markdown => text()();
+  IntColumn get updatedAt => integer()();
+  BoolColumn get deleted => boolean().withDefault(const Constant(false))();
+  BoolColumn get dirty => boolean().withDefault(const Constant(true))();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
 class Transcripts extends Table {
   TextColumn get id => text()();
   TextColumn get recordingId => text()();
@@ -222,8 +252,10 @@ class AudioChunks extends Table {
     Projects,
     MemoryRevisions,
     Recordings,
+    RecordingNotes,
     Transcripts,
     Summaries,
+    SummaryEdits,
     SummaryTranslations,
     SummaryShares,
     ActionItems,
@@ -246,7 +278,7 @@ class AppDatabase extends _$AppDatabase {
           ));
 
   @override
-  int get schemaVersion => 6;
+  int get schemaVersion => 7;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -268,6 +300,10 @@ class AppDatabase extends _$AppDatabase {
         }
         await m.createTable(summaryTranslations);
         await m.createTable(summaryShares);
+      }
+      if (from < 7) {
+        await m.createTable(recordingNotes);
+        await m.createTable(summaryEdits);
       }
     },
   );

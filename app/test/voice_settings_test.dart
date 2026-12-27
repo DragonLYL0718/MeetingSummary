@@ -439,8 +439,9 @@ void main() {
     ]);
 
     await show(tester, page: const RecordingDetailPage(recordingId: 'r'));
-    expect(find.text('Groups to review (2)'), findsOneWidget);
-    await tap(tester, find.text('Manage voiceprints'));
+    expect(find.text('Manage voiceprints'), findsOneWidget);
+    await tap(tester, find.text('Review 2 groups'));
+    expect(find.text('This recording'), findsOneWidget);
     expect(find.text('Assign speaker'), findsOneWidget);
     expect(find.text('Review'), findsOneWidget);
     expect(find.textContaining('Alex · automatic'), findsOneWidget);
@@ -468,8 +469,11 @@ void main() {
     expect(saved[1].automatic, isFalse);
 
     await tap(tester, find.byIcon(Icons.arrow_back));
+    expect(find.textContaining(RegExp(r'^Review \d+ groups?$')), findsNothing);
+    expect(find.text('Manage voiceprints'), findsOneWidget);
     await tap(tester, find.text('Live version'));
-    await tap(tester, find.text('Manage voiceprints'));
+    await tap(tester, find.text('Review 1 group'));
+    expect(find.text('This recording'), findsOneWidget);
     expect(find.textContaining('Live turn'), findsOneWidget);
     expect(find.text('Assign speaker'), findsOneWidget);
     await close(tester);
@@ -492,7 +496,8 @@ void main() {
       segments: Segment.encodeList(turns), plainText: turns.map((s) => s.text).join('\n'),
     );
     await show(tester, page: const RecordingDetailPage(recordingId: 'old'));
-    await tap(tester, find.text('管理声纹'));
+    expect(find.text('管理声纹'), findsOneWidget);
+    await tap(tester, find.text('确认 4 组发言'));
     expect(find.textContaining('待分配或确认（4 组）'), findsOneWidget);
     expect(find.text('Existing name'), findsNothing);
     expect(find.text('Untagged'), findsNothing);
@@ -505,6 +510,8 @@ void main() {
     expect(find.text('Minute 14'), findsOneWidget);
     final saved = Segment.decodeList((await repo.bestTranscript('old'))!.segments);
     expect(saved.where((s) => s.speakerGroup != null).single.text, 'Minute 13');
+    await tap(tester, find.byIcon(Icons.arrow_back));
+    expect(find.text('确认 3 组发言'), findsOneWidget);
     await close(tester);
   });
 

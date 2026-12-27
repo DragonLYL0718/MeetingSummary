@@ -24,6 +24,15 @@ class MainFlutterWindow: NSWindow {
     updateToolbarVisibility()
 
     RegisterGeneratedPlugins(registry: flutterViewController)
+    FlutterMethodChannel(name: "meeting_summary/model_storage", binaryMessenger: flutterViewController.engine.binaryMessenger)
+      .setMethodCallHandler { call, result in
+        guard call.method == "freeBytes", let path = call.arguments as? String else {
+          result(FlutterMethodNotImplemented)
+          return
+        }
+        let info = try? FileManager.default.attributesOfFileSystem(forPath: path)
+        result(info?[.systemFreeSize])
+      }
     SystemAudio.register(with: flutterViewController.registrar(forPlugin: "SystemAudio"))
     AudioDecoder.register(with: flutterViewController.registrar(forPlugin: "AudioDecoder"))
     VoiceRecovery.register(with: flutterViewController.registrar(forPlugin: "VoiceRecovery"))

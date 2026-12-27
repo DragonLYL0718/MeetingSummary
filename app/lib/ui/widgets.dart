@@ -192,8 +192,8 @@ class Ambient extends StatelessWidget {
       color: c.page,
       child: Stack(
         children: [
-          Positioned(left: -140, top: -120, child: IgnorePointer(child: blob(c.accent, 420, 0.16))),
-          Positioned(left: -140, bottom: -160, child: IgnorePointer(child: blob(c.violet, 380, 0.12))),
+          Positioned(left: -140, top: -120, child: IgnorePointer(child: blob(c.accent, 420, context.isDark ? 0.08 : 0.16))),
+          Positioned(left: -140, bottom: -160, child: IgnorePointer(child: blob(c.violet, 380, context.isDark ? 0.06 : 0.12))),
           Positioned.fill(child: child),
         ],
       ),
@@ -234,13 +234,13 @@ class AppCard extends StatelessWidget {
   }
 }
 
-enum BtnKind { primary, secondary, ghost, record, danger }
+enum BtnKind { primary, secondary, tonal, ghost, record, danger, attention }
 
-/// Capsule button in the four Figma variants.
+/// Capsule button for page and dialog actions.
 class Btn extends StatelessWidget {
-  const Btn(this.label, {super.key, this.icon, this.onPressed, this.kind = BtnKind.secondary, this.busy = false, this.dense = false});
+  const Btn(this.label, {super.key, this.icon, this.trailingIcon, this.onPressed, this.kind = BtnKind.secondary, this.busy = false, this.dense = false});
   final String label;
-  final IconData? icon;
+  final IconData? icon, trailingIcon;
   final VoidCallback? onPressed;
   final BtnKind kind;
   final bool busy;
@@ -251,10 +251,12 @@ class Btn extends StatelessWidget {
     final c = context.c;
     final (bg, fg, edge) = switch (kind) {
       BtnKind.primary => (c.brand, c.onBrand, Colors.transparent),
-      BtnKind.record => (c.record, Colors.white, Colors.transparent),
+      BtnKind.record => (c.record, c.onBrand, Colors.transparent),
+      BtnKind.tonal => (c.selected, c.brand, Colors.transparent),
       BtnKind.secondary => (c.glassStrong, c.text1, c.glassEdge),
       BtnKind.ghost => (Colors.transparent, c.text2, Colors.transparent),
       BtnKind.danger => (Colors.transparent, c.record, c.record.withValues(alpha: 0.4)),
+      BtnKind.attention => (c.amberSoft, c.onAmberSoft, Colors.transparent),
     };
     final disabled = onPressed == null || busy;
     final r = BorderRadius.circular(999);
@@ -267,7 +269,7 @@ class Btn extends StatelessWidget {
             color: bg,
             borderRadius: r,
             border: Border.all(color: edge),
-            boxShadow: kind == BtnKind.primary || kind == BtnKind.record
+            boxShadow: !context.isDark && (kind == BtnKind.primary || kind == BtnKind.record)
                 ? [BoxShadow(color: bg.withValues(alpha: 0.25), blurRadius: 12, offset: const Offset(0, 4))]
                 : null,
           ),
@@ -293,6 +295,10 @@ class Btn extends StatelessWidget {
                         style: TextStyle(color: fg, fontSize: 14, fontWeight: FontWeight.w600, height: 1.2),
                       ),
                     ),
+                    if (!busy && trailingIcon != null) ...[
+                      const SizedBox(width: 6),
+                      Icon(trailingIcon, size: 17, color: fg),
+                    ],
                   ],
                 ),
               ),
@@ -405,13 +411,14 @@ class Segmented<T> extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.c;
+    final dark = context.isDark;
     // Hug the options even when the parent stretches its children.
     return Align(
       alignment: AlignmentDirectional.centerStart,
       widthFactor: 1,
       heightFactor: 1,
       child: Material(
-        color: c.subtle,
+        color: dark ? c.page : c.subtle,
         shape: const StadiumBorder(),
         child: Padding(
           padding: const EdgeInsets.all(3),
@@ -426,17 +433,20 @@ class Segmented<T> extends StatelessWidget {
                     duration: const Duration(milliseconds: 160),
                     padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
                     decoration: BoxDecoration(
-                      color: v == value ? c.canvas : Colors.transparent,
+                      color: v == value ? (dark ? c.selected : c.canvas) : Colors.transparent,
                       borderRadius: BorderRadius.circular(999),
-                      boxShadow: v == value ? [BoxShadow(color: c.shadow, blurRadius: 6, offset: const Offset(0, 1))] : null,
+                      boxShadow: !dark && v == value ? [BoxShadow(color: c.shadow, blurRadius: 6, offset: const Offset(0, 1))] : null,
                     ),
+                    foregroundDecoration: dark ? ShapeDecoration(
+                      shape: StadiumBorder(side: BorderSide(color: v == value ? c.brand.withValues(alpha: 0.7) : Colors.transparent)),
+                    ) : null,
                     child: Text(
                       label,
                       textAlign: TextAlign.center,
                       style: TextStyle(
                         fontSize: 13,
                         fontWeight: v == value ? FontWeight.w600 : FontWeight.w400,
-                        color: v == value ? c.text1 : c.text2,
+                        color: v == value ? (dark ? c.brand : c.text1) : c.text2,
                       ),
                     ),
                   ),
@@ -555,7 +565,7 @@ class RecordButton extends StatelessWidget {
           shape: BoxShape.circle,
           color: recording ? c.canvas : c.record,
           border: recording ? Border.all(color: c.record, width: 3) : null,
-          boxShadow: [BoxShadow(color: c.record.withValues(alpha: 0.35), blurRadius: 18, offset: const Offset(0, 6))],
+          boxShadow: context.isDark ? null : [BoxShadow(color: c.record.withValues(alpha: 0.35), blurRadius: 18, offset: const Offset(0, 6))],
         ),
         child: Center(
           child: recording
@@ -564,7 +574,7 @@ class RecordButton extends StatelessWidget {
                   height: size * 0.38,
                   decoration: BoxDecoration(color: c.record, borderRadius: BorderRadius.circular(6)),
                 )
-              : Icon(Icons.mic_none_rounded, color: Colors.white, size: size * 0.42),
+              : Icon(Icons.mic_none_rounded, color: c.onBrand, size: size * 0.42),
         ),
       ),
     );

@@ -66,6 +66,34 @@ try {
       await page.getByText(updated.title).waitFor();
       assert.equal(await page.locator('img').count(), 0);
     }
+    const edited = {
+      lang: 'en', title: 'Edited workshop',
+      blocks: [
+        { kind: 'heading', text: 'Edited workshop', level: 1 },
+        { kind: 'quote', text: 'Personal note (#2 12:35) · **Verify**' },
+        { kind: 'list', marker: '1.', text: 'Confirm the `day`' },
+        { kind: 'code', text: '- [ ] literal' },
+        { kind: 'task', text: 'Book the room', owner: 'Sam', due: 'Friday', done: true },
+        { kind: 'text', text: '<img src=x onerror=alert(1)> ![test](https://example.invalid/x)' },
+      ],
+    };
+    assert.equal((await send('PUT', { box: c.seal(edited, password), revision: 3 })).status, 200);
+    await page.reload();
+    if (locked) {
+      await page.fill('#password', password);
+      await page.click('#open');
+    }
+    await page.getByRole('heading', { name: edited.title }).waitFor();
+    assert.equal(await page.locator('article h1').count(), 1);
+    assert.equal(await page.locator('blockquote strong').textContent(), 'Verify');
+    assert.match(await page.locator('blockquote').textContent(), /Personal note \(#2 12:35\)/);
+    assert.equal(await page.locator('article code').textContent(), 'day');
+    assert.equal(await page.locator('article pre').textContent(), '- [ ] literal');
+    assert.equal(await page.locator('.actions li').count(), 1);
+    assert.equal(await page.locator('.actions small').textContent(), 'Sam · Friday');
+    assert.equal(await page.locator('.done').count(), 1);
+    assert.equal(await page.locator('article img, article a').count(), 0);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     assert.equal((await send('DELETE')).status, 200);
     await page.reload();
     await page.getByText(locked ? '无法打开总结' : 'Summary unavailable').waitFor();

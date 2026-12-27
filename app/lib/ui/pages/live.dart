@@ -1,16 +1,22 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../ai/system_live.dart';
 import '../../core/format.dart';
 import '../../core/lang.dart';
+import '../../data/recording_notes.dart';
 import '../../l10n/l10n.dart';
+import '../../local/packs.dart';
 import '../../settings/settings.dart';
 import '../../state/recording.dart';
 import '../../state/services.dart';
 import '../../state/voices.dart';
 import '../common.dart';
 import '../lang_picker.dart';
+import '../language_packs.dart';
+import '../recording_notes.dart';
 import '../theme.dart';
 import '../widgets.dart';
 
@@ -46,11 +52,67 @@ class _LivePageState extends ConsumerState<LivePage> {
     setState(() => stopping = true);
     final ctl = ref.read(recordingControllerProvider.notifier);
     final recording = ref.read(recordingControllerProvider);
-    final id = await ctl.stop();
-    if (!mounted || id == null) return;
-    await showSaveSheet(context, ref,
-        recordingId: id, defaultProjectId: recording.projectId, defaults: recording.defaults);
+    final root = Navigator.of(context, rootNavigator: true);
+    String? id;
+    try {
+      id = recording.localTranscription || recording.localTranslation
+          ? await _stopLocal(root, ctl)
+          : await ctl.stop();
+    } catch (error) {
+      if (mounted) {
+        setState(() => stopping = false);
+        toast(context, '$error');
+      }
+      return;
+    }
+    if (id == null) {
+      if (mounted) setState(() => stopping = false);
+      return;
+    }
+    // Resizing across the sidebar breakpoint can replace the live page.
+    final saveContext = mounted ? context : root.overlay?.context;
+    if (saveContext == null || !saveContext.mounted) return;
+    await showSaveSheet(
+      saveContext, mounted ? ref : null,
+      recordingId: id,
+      defaultProjectId: recording.projectId,
+      defaults: recording.defaults,
+      incomplete: ctl.lastIncomplete && ctl.lastHasText,
+      translationIncomplete: ctl.lastTranslationIncomplete,
+    );
     if (mounted) Navigator.of(context).maybePop();
+  }
+
+  /// Keep the desktop sidebar and platform back gesture from dismissing the
+  /// recording while the last local captions drain. Never block on a download.
+  Future<String?> _stopLocal(NavigatorState root, RecordingController ctl) async {
+    final progress = DialogRoute<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => PopScope(
+        canPop: false,
+        child: AlertDialog(
+          content: Row(children: [
+            const SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2)),
+            const SizedBox(width: 16),
+            Expanded(child: Text(tr('Saving…'), style: TStyle.body(ctx))),
+          ]),
+        ),
+      ),
+    );
+    unawaited(root.push(progress));
+    void dismiss() {
+      if (root.mounted && progress.isActive) root.removeRoute(progress);
+    }
+    // Caption processing is bounded separately. If device storage stalls,
+    // release the modal without interrupting the write or starting a second one.
+    final timer = Timer(const Duration(seconds: 25), dismiss);
+    try {
+      return await ctl.stop();
+    } finally {
+      timer.cancel();
+      dismiss();
+    }
   }
 
   @override
@@ -79,8 +141,15 @@ class _LivePageState extends ConsumerState<LivePage> {
     }
 
     final bilingual = settings.bilingual;
-    final showOriginal = bilingual || !s.translate || s.translationProblem != null;
-    final target = (Lang.decode(s.translateTo) ?? settings.translateLang).name;
+    final target = Lang.decode(s.translateTo) ?? settings.translateLang;
+    final localTranslation = s.translate && s.localTranslation;
+    final route = localTranslation ? ref.watch(localPacksProvider)
+        .route(s.localSource?.code ?? '', target.code, speech: false, translation: true) : null;
+    final showOriginal = bilingual || !s.translate || s.translationProblem != null ||
+        (route != null && (!route.translationSupported || route.packs.isEmpty || route.missing.isNotEmpty));
+    final translationLabel = s.systemTranslation || s.localTranslation
+        ? tr('{0} → {1}', [s.localTranslation ? tr('Local') : systemLiveName, target.name])
+        : tr('Into {0}', [target.name]);
     return PageFrame(
       child: Stack(children: [
         Positioned.fill(
@@ -115,12 +184,14 @@ class _LivePageState extends ConsumerState<LivePage> {
                     const SizedBox(height: 14),
                     Wrap(spacing: 8, runSpacing: 8, alignment: WrapAlignment.center, children: [
                       Tag(project?.name ?? tr('Pick a project after stopping'), icon: Icons.folder_outlined),
-                      Tag(speechLabel(s.languages, system: s.systemTranscription), icon: Icons.translate),
+                      Tag(s.localTranscription
+                          ? tr('Local · {0}', [s.localSource?.name ?? tr('No language selected')])
+                          : speechLabel(s.languages, system: s.systemTranscription), icon: Icons.translate),
                       if (speaker != null) Tag(tr('Possibly {0}', [speaker]), icon: Icons.record_voice_over_outlined, tone: Tone.blue),
                       GestureDetector(
                         onTap: () => ref.read(recordingControllerProvider.notifier).setTranslate(!s.translate),
                         child: Tag(
-                          !s.translate ? tr('Translation: off') : (s.systemTranslation ? tr('{0} → {1}', [systemLiveName, target]) : tr('Into {0}', [target])),
+                          !s.translate ? tr('Translation: off') : translationLabel,
                           icon: Icons.language,
                           tone: s.translate ? Tone.blue : Tone.neutral,
                         ),
@@ -145,6 +216,20 @@ class _LivePageState extends ConsumerState<LivePage> {
                     if (s.captureProblem != null) ...[const SizedBox(height: 12), Note(s.captureProblem!)],
                     if (s.problem != null) ...[const SizedBox(height: 12), Note(s.problem!)],
                     if (s.translate && s.translationProblem != null) ...[const SizedBox(height: 12), Note(s.translationProblem!)],
+                    if (s.localTranscription && s.translate && !s.systemTranslation && !s.localTranslation && s.translationProblem == null)
+                      Note(tr('Gemini receives completed captions for live translation.'), tone: Tone.blue),
+                    if (!stopping && (s.localTranscription || localTranslation)) ...[
+                      const SizedBox(height: 12),
+                      LocalPackRoute(
+                        source: s.localSource,
+                        target: target,
+                        speech: s.localTranscription,
+                        translation: localTranslation,
+                        recording: true,
+                      ),
+                    ],
+                    if (s.localStartMs != null && s.localStartMs! > 0)
+                      Note(tr('No live transcript from {0} to {1}.', [clock(0), clock(s.localStartMs!)])),
                     const SizedBox(height: 20),
                   ]),
                 ),
@@ -152,7 +237,7 @@ class _LivePageState extends ConsumerState<LivePage> {
               SliverPadding(
                 padding: EdgeInsets.fromLTRB(context.isDesktop ? 40 : 16, 0, context.isDesktop ? 40 : 16, 220),
                 sliver: SliverList.list(children: [
-                  if (s.segments.isEmpty && s.interim.isEmpty && s.problem == null)
+                  if (s.segments.isEmpty && s.interim.isEmpty && s.problem == null && (!s.localTranscription || s.localStartMs != null))
                     EmptyHint(tr('Start talking and the transcript appears here'), icon: Icons.graphic_eq),
                   for (final seg in s.segments) _Line(time: clock(seg.startMs), text: seg.text, translation: seg.translation, original: showOriginal),
                   if (s.interim.isNotEmpty) _Line(time: clock(s.elapsedMs), text: s.interim, interim: true),
@@ -175,7 +260,13 @@ class _LivePageState extends ConsumerState<LivePage> {
                   strong: true,
                   padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
                   child: Column(mainAxisSize: MainAxisSize.min, children: [
-                    FittedBox(fit: BoxFit.scaleDown, child: Waveform(s.levels, active: !paused)),
+                    Row(children: [
+                      Expanded(child: FittedBox(fit: BoxFit.scaleDown, child: Waveform(s.levels, active: !paused))),
+                      if (s.recordingId != null && !stopping && (s.status == RecStatus.recording || paused)) ...[
+                        const SizedBox(width: 8),
+                        LiveNotesButton(recordingId: s.recordingId!),
+                      ],
+                    ]),
                     const SizedBox(height: 12),
                     Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
                       _Control(
@@ -266,14 +357,24 @@ class _Control extends StatelessWidget {
 }
 
 /// Asks where to save a stopped recording. Returns true if saved, false if discarded.
-Future<bool?> showSaveSheet(BuildContext context, WidgetRef ref, {
+Future<bool?> showSaveSheet(BuildContext context, WidgetRef? ref, {
   required String recordingId,
   String? defaultProjectId,
   RecordingDefaults? defaults,
+  bool incomplete = false,
+  bool translationIncomplete = false,
 }) {
   final body = PopScope(
     canPop: false,
-    child: _SaveSheet(recordingId: recordingId, defaultProjectId: defaultProjectId, defaults: defaults),
+    child: SingleChildScrollView(
+      child: _SaveSheet(
+        recordingId: recordingId,
+        defaultProjectId: defaultProjectId,
+        defaults: defaults,
+        incomplete: incomplete,
+        translationIncomplete: translationIncomplete,
+      ),
+    ),
   );
   if (context.isDesktop) {
     return showAppDialog<bool>(
@@ -301,10 +402,18 @@ Future<bool?> showSaveSheet(BuildContext context, WidgetRef ref, {
 }
 
 class _SaveSheet extends ConsumerStatefulWidget {
-  const _SaveSheet({required this.recordingId, this.defaultProjectId, this.defaults});
+  const _SaveSheet({
+    required this.recordingId,
+    this.defaultProjectId,
+    this.defaults,
+    required this.incomplete,
+    required this.translationIncomplete,
+  });
   final String recordingId;
   final String? defaultProjectId;
   final RecordingDefaults? defaults;
+  final bool incomplete;
+  final bool translationIncomplete;
 
   @override
   ConsumerState<_SaveSheet> createState() => _SaveSheetState();
@@ -313,6 +422,7 @@ class _SaveSheet extends ConsumerStatefulWidget {
 class _SaveSheetState extends ConsumerState<_SaveSheet> {
   final title = TextEditingController();
   String? projectId;
+  int noteCount = 0;
   bool saving = false;
 
   @override
@@ -321,6 +431,9 @@ class _SaveSheetState extends ConsumerState<_SaveSheet> {
     projectId = widget.defaultProjectId;
     ref.read(repoProvider).recording(widget.recordingId).then((r) {
       if (r != null && mounted && title.text.isEmpty) title.text = r.title;
+    });
+    ref.read(repoProvider).recordingNoteDrafts(widget.recordingId).then((drafts) {
+      if (mounted && drafts.isNotEmpty) setState(() => noteCount = drafts.length);
     });
   }
 
@@ -336,13 +449,17 @@ class _SaveSheetState extends ConsumerState<_SaveSheet> {
       context,
       dismissible: false,
       (ctx) => AlertDialog(
-        title: Text(tr('No live transcript'), style: TStyle.title(ctx)),
+        title: Text(widget.incomplete ? tr('Incomplete live transcript') : tr('No live transcript'), style: TStyle.title(ctx)),
         content: Text(
-          tr('Text-only mode is on, but there is no text to save. Keep the audio on this device until transcription succeeds, or permanently discard the recording.'),
+          widget.incomplete
+              ? tr('Some audio was not transcribed. Saving only the text permanently deletes the entire audio recording, including the missing parts.')
+              : noteCount > 0
+                  ? tr('There is no transcript. Keep the audio and your notes, or permanently discard both.')
+                  : tr('Text-only mode is on, but there is no text to save. Keep the audio on this device until transcription succeeds, or permanently discard the recording.'),
           style: TStyle.body(ctx),
         ),
         actions: [
-          Btn(tr('Discard'), kind: BtnKind.danger, onPressed: () => Navigator.pop(ctx, false)),
+          Btn(widget.incomplete ? tr('Save text only') : tr('Discard'), kind: BtnKind.danger, onPressed: () => Navigator.pop(ctx, false)),
           Btn(tr('Keep audio for retry'), kind: BtnKind.primary, onPressed: () => Navigator.pop(ctx, true)),
         ],
       ),
@@ -357,6 +474,7 @@ class _SaveSheetState extends ConsumerState<_SaveSheet> {
         widget.recordingId,
         projectId: projectId,
         defaults: widget.defaults,
+        incomplete: widget.incomplete,
         title: title.text.trim().isEmpty ? tr('Untitled recording') : title.text.trim(),
         keepAudioIfEmpty: _keepAudioIfEmpty,
       );
@@ -399,7 +517,15 @@ class _SaveSheetState extends ConsumerState<_SaveSheet> {
       padding: const EdgeInsets.all(24),
       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Text(tr('Save recording'), style: TStyle.title(context)),
+        if (noteCount > 0) ...[
+          const SizedBox(height: 8),
+          Text(tr('Personal notes to save with this recording: {0}', [noteCount]), style: TStyle.body(context)),
+        ],
         const SizedBox(height: 16),
+        if (widget.translationIncomplete) ...[
+          Note(tr('Some translations could not be completed. The original text was kept.')),
+          const SizedBox(height: 12),
+        ],
         FieldRow(label: tr('Title'), child: TextField(controller: title)),
         Text(tr('Save to'), style: TStyle.bodyStrong(context)),
         const SizedBox(height: 6),
@@ -422,7 +548,8 @@ class _SaveSheetState extends ConsumerState<_SaveSheet> {
         const SizedBox(height: 16),
         Row(children: [
           Btn(tr('Discard'), kind: BtnKind.danger, onPressed: saving ? null : () async {
-            if (!await confirm(context, tr('Discard this recording?'), tr('The audio and transcript will be deleted for good.'), ok: tr('Discard'))) return;
+            if (!await confirm(context, tr('Discard this recording?'), tr('The audio, transcript and personal notes will be deleted for good.'), ok: tr('Discard'))) return;
+            if (!context.mounted) return;
             await ref.read(repoProvider).deleteRecording(widget.recordingId);
             if (context.mounted) Navigator.pop(context, false);
           }),

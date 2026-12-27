@@ -48,9 +48,11 @@ extension SummaryShareStore on Repo {
     if (source == null) return null; // A sync may not have delivered this row yet.
     if (source.deleted) return -1;
     final items = await (db.select(db.actionItems)..where((t) => t.summaryId.equals(id))).get();
+    final visible = {for (final item in items) if (!item.deleted) item.id: item};
+    if (!SummaryVersion.original(source, visible.values.toList()).complete) return null;
     if (preview != null) {
+      if (preview.isSnapshot || !preview.complete) return null;
       if (preview.summary != source.copyWith(dirty: preview.summary.dirty)) return null;
-      final visible = {for (final item in items) if (!item.deleted) item.id: item};
       if (visible.length != preview.todos.length ||
           preview.todos.any((t) => visible[t.id]?.updatedAt != t.updatedAt)) {
         return null;

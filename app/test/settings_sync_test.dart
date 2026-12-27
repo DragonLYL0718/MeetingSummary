@@ -106,6 +106,43 @@ void main() {
     expect((await store.load()).starredProjectIds, ['c', 'a']);
   });
 
+  test('local engines migrate each system flag independently and keep project language choices on this device', () async {
+    SharedPreferences.setMockInitialValues({
+      'system_transcription': true,
+      'system_translation': false,
+      'other_system_translation': true,
+      'other_local_project_languages': 'invalid',
+    });
+    final store = await SettingsStore.open();
+    final legacy = await store.load();
+    expect(legacy.transcriptionEngine, LiveEngine.system);
+    expect(legacy.translationEngine, LiveEngine.gemini);
+    final next = legacy.copyWith(
+      transcriptionEngine: LiveEngine.local,
+      translationEngine: LiveEngine.local,
+      languageCodes: 'en-US|English,fr-FR|Français',
+    ).withLocalSource(null, 'ja|日本語').withLocalSource('project', 'es|Español');
+    await store.save(next, previous: legacy);
+    final saved = await store.load();
+    expect(saved.localTranscription && saved.localTranslation, isTrue);
+    expect(saved.localSource(null, saved.languages)?.code, 'ja');
+    expect(saved.localSource('project', saved.languages, hasProjectLanguage: true)?.code, 'es');
+    final system = saved.copyWith(transcriptionEngine: LiveEngine.system);
+    expect(system.canChooseLocalSource, isFalse);
+    expect(system.localSource('project', saved.languages, hasProjectLanguage: true)?.code, 'en-US');
+    expect(system.localSource(null, const []), isNull);
+    final cleared = saved.withLocalSource('project', '');
+    expect(cleared.localSource('project', saved.languages, hasProjectLanguage: true)?.code, 'en-US');
+    expect(cleared.localSource('project', saved.languages)?.code, 'ja');
+    expect(cleared.withLocalSource(null, '').localSource(null, const []), isNull);
+    expect(cleared.languageCodes, 'en-US|English,fr-FR|Français');
+    final other = await store.forLibrary('other').load();
+    expect(other.transcriptionEngine, LiveEngine.gemini);
+    expect(other.systemTranslation, isTrue);
+    expect(other.localLanguage, isEmpty);
+    expect(other.localProjectLanguages, isEmpty);
+  });
+
   test('fallback models start disabled and persist independently in the local library', () async {
     final store = await SettingsStore.open();
     final defaults = await store.load();
@@ -156,6 +193,14 @@ void main() {
 
     final first = await open();
     final edit = first.read(settingsProvider.notifier);
+    await edit.update((s) => s.copyWith(
+      transcriptionEngine: LiveEngine.local,
+      translationEngine: LiveEngine.local,
+      localLanguage: 'ja|日本語',
+      localProjectLanguages: {'p': 'en|English'},
+    ));
+    expect((await store.load()).localTranscription, isTrue);
+    expect(await db.select(db.syncedSettings).get(), isEmpty);
     await edit.update(
       (s) => s.copyWith(
         geminiKey: 'test-secret',
@@ -237,6 +282,8 @@ void main() {
     expect(restored.geminiKey, 'test-secret');
     expect(restored.systemTranscription, isTrue);
     expect(restored.systemTranslation, isTrue);
+    expect(restored.localLanguage, 'ja|日本語');
+    expect(restored.localProjectLanguages, {'p': 'en|English'});
     expect((await second.read(repoProvider).settings())['language_codes'], '');
   });
 

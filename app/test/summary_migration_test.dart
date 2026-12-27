@@ -34,7 +34,9 @@ void main() {
     addTearDown(db.close);
 
     final row = await db.select(db.summaries).getSingle();
-    expect((await db.customSelect('PRAGMA user_version').getSingle()).read<int>('user_version'), 6);
+    expect((await db.customSelect('PRAGMA user_version').getSingle()).read<int>('user_version'), 7);
+    expect(await db.select(db.recordingNotes).get(), isEmpty);
+    expect(await db.select(db.summaryEdits).get(), isEmpty);
     expect(row.id, 'old');
     expect(row.recordingIds, '["rec"]');
     expect(row.title, 'Example');

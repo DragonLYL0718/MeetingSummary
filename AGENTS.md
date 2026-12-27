@@ -6,6 +6,7 @@
 
 ## Implementation
 
+- Whenever you change the UI, update the affected screens, states and shared components in the [MeetingSummary Figma design](https://www.figma.com/design/La19hlUs0buRazCRTcA2qX/MeetingSummary-App-Design?node-id=75-170) in the same task. Maintain the screen index, keep layers editable, use synthetic data, and separate proposals from the implemented UI. Check the rendered design against the app and link the updated frames in your report. If access is blocked, report which screens still need syncing.
 - Keep shared behavior in Dart. Use the existing platform channels and conditional imports for native and browser differences.
 - Write UI strings in English with `tr(...)` and add matching keys to `app/lib/l10n/zh.dart`. Preserve numbered placeholders. The keys also feed machine translation.
 - Route local data changes through `Repo`. Synced edits must update `updatedAt` and set `dirty`. Keep audio bytes, paths, and local errors out of sync payloads.

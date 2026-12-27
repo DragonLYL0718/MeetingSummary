@@ -11,6 +11,10 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "meeting_summary/model_storage").setMethodCallHandler { call, result ->
+            if (call.method == "freeBytes") result.success(cacheDir.usableSpace)
+            else result.notImplemented()
+        }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "meeting_summary/background").setMethodCallHandler { call, result ->
             val service = Intent(this, RecordingService::class.java)
             try {

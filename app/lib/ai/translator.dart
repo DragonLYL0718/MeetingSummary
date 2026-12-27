@@ -7,7 +7,7 @@ import 'gemini_retry.dart';
 
 /// Translates final utterances one by one in order of submission.
 class LiveTranslator {
-  LiveTranslator(this._translate, {this.onStatus});
+  LiveTranslator(this._translate, {this.onStatus, this.reportBacklog = false});
 
   LiveTranslator.gemini(
     GeminiClient client, {
@@ -15,6 +15,7 @@ class LiveTranslator {
     String fallbackModel = '',
     void Function(String model)? onModelChanged,
     this.onStatus,
+    this.reportBacklog = false,
   }) {
     final models = GeminiModels(model, fallbackModel);
     final history = <String>[];
@@ -45,32 +46,43 @@ class LiveTranslator {
 
   late final Future<String> Function(String, Lang) _translate;
   final void Function(String?)? onStatus;
+  final bool reportBacklog;
   Future<void> _queue = Future.value();
   bool _closed = false;
+  int _pending = 0;
+  bool _failed = false;
+  bool get incomplete => _failed || _pending > 0;
 
   void translate(String text, String target, void Function(String translation) onDone) {
     if (_closed) return;
+    _pending++;
+    if (reportBacklog && _pending == 2) onStatus?.call(tr('Translating live captions…'));
     final lang = Lang.decode(target) ?? const Lang('en', 'English');
     _queue = _queue.then((_) async {
       if (_closed) return;
       try {
         final out = await _translate(text, lang);
         if (_closed) return;
-        onStatus?.call(null);
+        if (!reportBacklog || _pending <= 2) onStatus?.call(null);
         onDone(out.trim());
+        if (out.trim().isEmpty) _failed = true;
       } on GeminiRateLimit catch (e) {
+        _failed = true;
         if (_closed) return;
         _closed = true;
         onStatus?.call(tr('Live translation: {0}', [e.message]));
       } catch (e) {
+        _failed = true;
         if (!_closed && e is StateError) onStatus?.call(e.message);
+      } finally {
+        _pending--;
       }
     });
   }
 
   /// Give the last caption a chance to finish without blocking the save dialog.
-  Future<void> finish() async {
-    await _queue.timeout(const Duration(seconds: 2), onTimeout: () {});
+  Future<void> finish({Duration wait = const Duration(seconds: 2)}) async {
+    await _queue.timeout(wait, onTimeout: () {});
     _closed = true;
   }
 }

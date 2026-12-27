@@ -23,6 +23,9 @@ class Models {
 /// keep: keep audio on this device; afterRefine: delete once refined; none: never keep audio.
 enum AudioPolicy { keep, afterRefine, none }
 
+/// Live services are selected separately for each library on this device.
+enum LiveEngine { gemini, system, local }
+
 AudioPolicy parsePolicy(String? s) =>
     AudioPolicy.values.firstWhere((p) => p.name == s, orElse: () => AudioPolicy.keep);
 
@@ -33,6 +36,22 @@ Map<AudioPolicy, String> get audioPolicyLabels => {
 };
 
 enum ProjectSort { manual, updated, newest, oldest }
+
+Map<String, String> _decodeLocalLanguages(Object? encoded) {
+  if (encoded is! String) return const {};
+  try {
+    final values = jsonDecode(encoded);
+    if (values is Map<String, dynamic>) {
+      return Map.unmodifiable({
+        for (final entry in values.entries)
+          if (entry.value case final String language when language.isNotEmpty) entry.key: language,
+      });
+    }
+  } on FormatException {
+    // A corrupt override should not prevent opening the library.
+  }
+  return const {};
+}
 
 List<String> _decodeProjectOrder(Object? encoded) {
   if (encoded is! String) return const [];
@@ -59,8 +78,12 @@ class AppSettings {
     String refineFallbackModel = '',
     String translateFallbackModel = '',
     String summaryFallbackModel = '',
-    this.systemTranscription = false,
-    this.systemTranslation = false,
+    LiveEngine? transcriptionEngine,
+    LiveEngine? translationEngine,
+    bool systemTranscription = false,
+    bool systemTranslation = false,
+    this.localLanguage = '',
+    this.localProjectLanguages = const {},
     this.autoRefine = true,
     this.audioPolicy = AudioPolicy.keep,
     this.languageCodes = '',
@@ -75,7 +98,9 @@ class AppSettings {
     this.starredProjectIds = const [],
     this.firebaseApiKey = '',
     this.firebaseProjectId = '',
-  }) : liveFallbackModel = liveFallbackModel == liveModel ? '' : liveFallbackModel,
+  }) : transcriptionEngine = transcriptionEngine ?? (systemTranscription ? LiveEngine.system : LiveEngine.gemini),
+       translationEngine = translationEngine ?? (systemTranslation ? LiveEngine.system : LiveEngine.gemini),
+       liveFallbackModel = liveFallbackModel == liveModel ? '' : liveFallbackModel,
        refineFallbackModel = refineFallbackModel == refineModel ? '' : refineFallbackModel,
        translateFallbackModel = translateFallbackModel == translateModel ? '' : translateFallbackModel,
        summaryFallbackModel = summaryFallbackModel == summaryModel ? '' : summaryFallbackModel;
@@ -90,8 +115,15 @@ class AppSettings {
   final String refineFallbackModel;
   final String translateFallbackModel;
   final String summaryFallbackModel;
-  final bool systemTranscription;
-  final bool systemTranslation;
+  final LiveEngine transcriptionEngine;
+  final LiveEngine translationEngine;
+  bool get systemTranscription => transcriptionEngine == LiveEngine.system;
+  bool get systemTranslation => translationEngine == LiveEngine.system;
+  bool get localTranscription => transcriptionEngine == LiveEngine.local;
+  bool get localTranslation => translationEngine == LiveEngine.local;
+  bool get canChooseLocalSource => localTranscription || (localTranslation && !systemTranscription);
+  final String localLanguage;
+  final Map<String, String> localProjectLanguages;
   final bool autoRefine;
   final AudioPolicy audioPolicy;
   final String languageCodes; // encoded Lang list (see lang.dart); empty = auto
@@ -112,6 +144,23 @@ class AppSettings {
 
   List<Lang> get languages => decodeLangs(languageCodes);
   Lang get translateLang => Lang.decode(translateTo) ?? const Lang('en', 'English');
+
+  /// A local choice must never replace a project's multilingual Gemini hints.
+  Lang? localSource(String? projectId, List<Lang> effectiveLanguages, {bool hasProjectLanguage = false}) {
+    // System speech uses exactly the first configured language. An implicit
+    // system locale is unknown to the translator, so never guess its language.
+    if (systemTranscription) return effectiveLanguages.firstOrNull;
+    return Lang.decode(localProjectLanguages[projectId]) ??
+        (hasProjectLanguage ? null : Lang.decode(localLanguage)) ??
+        effectiveLanguages.firstOrNull;
+  }
+
+  AppSettings withLocalSource(String? projectId, String encoded) {
+    if (projectId == null) return copyWith(localLanguage: encoded);
+    final overrides = {...localProjectLanguages}..remove(projectId);
+    if (encoded.isNotEmpty) overrides[projectId] = encoded;
+    return copyWith(localProjectLanguages: overrides);
+  }
 
   // Explicit allowlist. Credentials, capture hardware and on-device services
   // must never be read from or written to Firestore.
@@ -183,8 +232,12 @@ class AppSettings {
     String? refineFallbackModel,
     String? translateFallbackModel,
     String? summaryFallbackModel,
+    LiveEngine? transcriptionEngine,
+    LiveEngine? translationEngine,
     bool? systemTranscription,
     bool? systemTranslation,
+    String? localLanguage,
+    Map<String, String>? localProjectLanguages,
     bool? autoRefine,
     AudioPolicy? audioPolicy,
     String? languageCodes,
@@ -209,8 +262,12 @@ class AppSettings {
     refineFallbackModel: refineFallbackModel ?? this.refineFallbackModel,
     translateFallbackModel: translateFallbackModel ?? this.translateFallbackModel,
     summaryFallbackModel: summaryFallbackModel ?? this.summaryFallbackModel,
-    systemTranscription: systemTranscription ?? this.systemTranscription,
-    systemTranslation: systemTranslation ?? this.systemTranslation,
+    transcriptionEngine: transcriptionEngine ?? (systemTranscription == null ? this.transcriptionEngine : null),
+    translationEngine: translationEngine ?? (systemTranslation == null ? this.translationEngine : null),
+    systemTranscription: systemTranscription ?? false,
+    systemTranslation: systemTranslation ?? false,
+    localLanguage: localLanguage ?? this.localLanguage,
+    localProjectLanguages: localProjectLanguages == null ? this.localProjectLanguages : Map.unmodifiable(localProjectLanguages),
     autoRefine: autoRefine ?? this.autoRefine,
     audioPolicy: audioPolicy ?? this.audioPolicy,
     languageCodes: languageCodes ?? this.languageCodes,
@@ -262,6 +319,13 @@ class SettingsStore {
 
   Future<AppSettings> load({String? receivedKey}) async {
     String s(String k, String d) => _prefs.getString(_key(k)) ?? d;
+    LiveEngine engine(String service) {
+      final saved = LiveEngine.values.asNameMap()[_prefs.get(_key('${service}_engine'))];
+      if (saved != null) return saved;
+      // Libraries created before local packs stored the Apple choice as a flag.
+      return _prefs.get(_key('system_$service')) == true ? LiveEngine.system : LiveEngine.gemini;
+    }
+
     String key = '';
     try {
       key = await secure.read(key: _key('gemini_key')) ?? '';
@@ -282,8 +346,10 @@ class SettingsStore {
       refineFallbackModel: s('refine_fallback_model', '').trim(),
       translateFallbackModel: s('translate_fallback_model', '').trim(),
       summaryFallbackModel: s('summary_fallback_model', '').trim(),
-      systemTranscription: _prefs.getBool(_key('system_transcription')) ?? false,
-      systemTranslation: _prefs.getBool(_key('system_translation')) ?? false,
+      transcriptionEngine: engine('transcription'),
+      translationEngine: engine('translation'),
+      localLanguage: s('local_language', ''),
+      localProjectLanguages: _decodeLocalLanguages(_prefs.get(_key('local_project_languages'))),
       autoRefine: _prefs.getBool(_key('auto_refine')) ?? true,
       audioPolicy: parsePolicy(_prefs.getString(_key('audio_policy'))),
       languageCodes: s('language_codes', ''),
@@ -334,11 +400,15 @@ class SettingsStore {
     if (a.geminiKey != previous?.geminiKey) {
       await secure.write(key: _key('gemini_key'), value: a.geminiKey.trim());
     }
-    if (a.systemTranscription != previous?.systemTranscription) {
-      await _prefs.setBool(_key('system_transcription'), a.systemTranscription);
+    if (a.transcriptionEngine != previous?.transcriptionEngine) {
+      await _prefs.setString(_key('transcription_engine'), a.transcriptionEngine.name);
     }
-    if (a.systemTranslation != previous?.systemTranslation) {
-      await _prefs.setBool(_key('system_translation'), a.systemTranslation);
+    if (a.translationEngine != previous?.translationEngine) {
+      await _prefs.setString(_key('translation_engine'), a.translationEngine.name);
+    }
+    if (a.localLanguage != previous?.localLanguage) await _prefs.setString(_key('local_language'), a.localLanguage);
+    if (a.localProjectLanguages != previous?.localProjectLanguages) {
+      await _prefs.setString(_key('local_project_languages'), jsonEncode(a.localProjectLanguages));
     }
     if (a.audioSource != previous?.audioSource) await _prefs.setString(_key('audio_source'), a.audioSource.name);
     if (a.firebaseApiKey != previous?.firebaseApiKey) await _prefs.setString('firebase_api_key', a.firebaseApiKey.trim());

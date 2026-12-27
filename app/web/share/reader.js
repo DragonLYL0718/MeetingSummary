@@ -55,7 +55,7 @@ function askPassword(wrong) {
   input.focus();
 }
 
-// Summary text, labels and metadata are untrusted. Never interpret markup.
+// Summary text, labels and metadata are untrusted. Never interpret HTML.
 function add(parent, tag, text, className) {
   const node = document.createElement(tag);
   if (typeof text === 'string') node.textContent = text;
@@ -64,17 +64,66 @@ function add(parent, tag, text, className) {
   return node;
 }
 
-function render(data, envelope) {
-  const { lang, title, tldr, labels } = data;
-  if (typeof title !== 'string' || typeof lang !== 'string') throw new Error('Invalid summary');
-  const strings = tr(lang);
-  const locale = strings === chinese ? 'zh-Hans' : 'en';
-  const format = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' });
-  const doc = document.createDocumentFragment();
-  const meta = add(doc, 'div', '', 'meta');
-  add(meta, 'span', strings.updated + ' ' + format.format(envelope.updatedAt));
-  if (envelope.expiresAt) add(meta, 'span', (labels?.expires || strings.expires) + ' ' + format.format(envelope.expiresAt));
+function inline(node, text) {
+  node.dir = 'auto';
+  let offset = 0;
+  // Same supported spans as MarkdownBody. Unrecognised syntax, links and
+  // images remain plain text and cannot issue requests from the reader.
+  for (const match of text.matchAll(/`[^`]+`|\*\*[^*]+\*\*|__[^_]+__|~~[^~]+~~|\*[^*]+\*/g)) {
+    node.append(text.slice(offset, match.index));
+    const span = match[0];
+    const tag = span.startsWith('`') ? 'code' : span.startsWith('~~') ? 's'
+      : span.startsWith('**') || span.startsWith('__') ? 'strong' : 'em';
+    const n = tag === 'code' || tag === 'em' ? 1 : 2;
+    add(node, tag, span.slice(n, -n));
+    offset = match.index + span.length;
+  }
+  node.append(text.slice(offset));
+}
 
+function taskRow(item, row, strings, formatted = false) {
+  const mark = add(item, 'span', row.done ? '✓' : '', row.done ? 'check done' : 'check');
+  mark.setAttribute('role', 'img');
+  mark.setAttribute('aria-label', row.done ? strings.done : strings.pending);
+  const task = add(item, 'div');
+  const body = add(task, row.done ? 's' : 'span', formatted ? '' : row.text);
+  body.dir = 'auto';
+  if (formatted) inline(body, row.text);
+  const details = [row.owner, row.due].filter(Boolean);
+  if (details.length) add(task, 'small', details.join(' · '));
+}
+
+function renderBlocks(doc, blocks, strings) {
+  const body = add(doc, 'div', '', 'markdown');
+  let list;
+  for (const block of blocks) {
+    if (typeof block.text !== 'string') throw new Error('Invalid summary');
+    if (block.kind !== 'task') list = null;
+    switch (block.kind) {
+      case 'heading':
+        if (![1, 2, 3, 4, 5, 6].includes(block.level)) throw new Error('Invalid heading');
+        inline(add(body, 'h' + block.level), block.text);
+        break;
+      case 'task':
+        list ??= add(body, 'ul', '', 'actions');
+        taskRow(add(list, 'li'), block, strings, true);
+        break;
+      case 'code': add(body, 'pre', block.text); break;
+      case 'rule': add(body, 'hr'); break;
+      case 'quote': inline(add(body, 'blockquote'), block.text); break;
+      case 'list': {
+        const line = add(body, 'div', '', 'bullet');
+        add(line, 'span', block.marker);
+        inline(add(line, 'span'), block.text);
+        break;
+      }
+      default: inline(add(body, 'p'), block.text);
+    }
+  }
+}
+
+function renderSections(doc, data, strings) {
+  const { title, tldr, labels } = data;
   add(doc, 'h1', title || strings.title).dir = 'auto';
   if (tldr) add(doc, 'p', tldr, 'overview').dir = 'auto';
   for (const field of ['points', 'decisions', 'actions', 'openQuestions']) {
@@ -86,19 +135,28 @@ function render(data, envelope) {
     for (const row of rows) {
       const item = add(list, 'li');
       if (field === 'actions') {
-        const mark = add(item, 'span', row.done ? '✓' : '', row.done ? 'check done' : 'check');
-        mark.setAttribute('role', 'img');
-        mark.setAttribute('aria-label', row.done ? strings.done : strings.pending);
-        const task = add(item, 'div');
-        add(task, row.done ? 's' : 'span', row.text).dir = 'auto';
-        const details = [row.owner, row.due].filter(Boolean);
-        if (details.length) add(task, 'small', details.join(' · '));
+        taskRow(item, row, strings);
       } else {
         add(item, 'span', field === 'openQuestions' ? row : row.text).dir = 'auto';
         if (row.ref) add(item, 'span', row.ref, 'ref');
       }
     }
   }
+}
+
+function render(data, envelope) {
+  const { lang, title, blocks, labels } = data;
+  if (typeof title !== 'string' || typeof lang !== 'string') throw new Error('Invalid summary');
+  const strings = tr(lang);
+  const locale = strings === chinese ? 'zh-Hans' : 'en';
+  const format = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' });
+  const doc = document.createDocumentFragment();
+  const meta = add(doc, 'div', '', 'meta');
+  add(meta, 'span', strings.updated + ' ' + format.format(envelope.updatedAt));
+  if (envelope.expiresAt) add(meta, 'span', (labels?.expires || strings.expires) + ' ' + format.format(envelope.expiresAt));
+
+  if (Array.isArray(blocks)) renderBlocks(doc, blocks, strings);
+  else renderSections(doc, data, strings);
   article.lang = /^[a-z]{2,3}(-[a-z0-9]{2,8})*$/i.test(lang) ? lang : locale;
   article.dir = /^(ar|he|fa|ur)\b/i.test(lang) ? 'rtl' : 'ltr';
   article.replaceChildren(doc);

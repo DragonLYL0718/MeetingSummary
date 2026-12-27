@@ -1,6 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../data/database.dart';
+import '../data/summary_editor.dart';
 import '../l10n/l10n.dart';
 import '../state/services.dart';
 import 'common.dart';
@@ -26,9 +28,13 @@ class AddTodoButton extends StatelessWidget {
   }
 }
 
+Future<void> editTodo(BuildContext context, ActionItem item) =>
+    showAppDialog<void>(context, (_) => _AddTodoDialog(projectId: item.projectId, item: item));
+
 class _AddTodoDialog extends ConsumerStatefulWidget {
-  const _AddTodoDialog({this.projectId});
+  const _AddTodoDialog({this.projectId, this.item});
   final String? projectId;
+  final ActionItem? item;
 
   @override
   ConsumerState<_AddTodoDialog> createState() => _AddTodoDialogState();
@@ -36,9 +42,9 @@ class _AddTodoDialog extends ConsumerStatefulWidget {
 
 class _AddTodoDialogState extends ConsumerState<_AddTodoDialog> {
   late String? projectId = widget.projectId;
-  String body = '';
-  String owner = '';
-  String due = '';
+  late String body = widget.item?.body ?? '';
+  late String owner = widget.item?.owner ?? '';
+  late String due = widget.item?.due ?? '';
   bool saving = false;
   String? error;
 
@@ -46,7 +52,13 @@ class _AddTodoDialogState extends ConsumerState<_AddTodoDialog> {
     if (saving || body.trim().isEmpty) return;
     setState(() => saving = true);
     try {
-      final id = await ref.read(repoProvider).createActionItem(body, projectId: projectId, owner: owner, due: due);
+      final repo = ref.read(repoProvider);
+      if (widget.item case final item?) {
+        await repo.editActionDetails(item, body, owner, due);
+        if (mounted) Navigator.pop(context);
+        return;
+      }
+      final id = await repo.createActionItem(body, projectId: projectId, owner: owner, due: due);
       if (!mounted) return;
       if (id != null) {
         Navigator.pop(context, true);
@@ -76,32 +88,35 @@ class _AddTodoDialogState extends ConsumerState<_AddTodoDialog> {
       canPop: !saving,
       child: AlertDialog(
         scrollable: true,
-        title: Text(tr('New to-do'), style: TStyle.title(context)),
+        title: Text(widget.item == null ? tr('New to-do') : tr('Edit to-do'), style: TStyle.title(context)),
         content: SizedBox(
           width: 420,
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            TextField(
+            TextFormField(
+              initialValue: widget.item?.body,
               autofocus: true,
-              maxLines: 4,
+              maxLines: widget.item?.summaryId == null ? 4 : 1,
               minLines: 1,
               decoration: InputDecoration(labelText: tr('What needs to be done?')),
               onChanged: (value) => setState(() => body = value),
               textInputAction: TextInputAction.done,
-              onSubmitted: (_) => _save(),
+              onFieldSubmitted: (_) => _save(),
             ),
             const SizedBox(height: 16),
-            TextField(
+            TextFormField(
+              initialValue: widget.item?.owner,
               decoration: InputDecoration(labelText: tr('Owner (optional)')),
               onChanged: (value) => owner = value,
               textInputAction: TextInputAction.next,
             ),
             const SizedBox(height: 16),
-            TextField(
+            TextFormField(
+              initialValue: widget.item?.due,
               decoration: InputDecoration(labelText: tr('Due date (optional)')),
               onChanged: (value) => due = value,
-              onSubmitted: (_) => _save(),
+              onFieldSubmitted: (_) => _save(),
             ),
-            if (widget.projectId == null) ...[
+            if (widget.projectId == null && widget.item == null) ...[
               const SizedBox(height: 16),
               InkWell(
                 onTap: saving ? null : _chooseProject,
@@ -117,7 +132,8 @@ class _AddTodoDialogState extends ConsumerState<_AddTodoDialog> {
         ),
         actions: [
           Btn(tr('Cancel'), kind: BtnKind.ghost, onPressed: saving ? null : () => Navigator.pop(context)),
-          Btn(tr('Add'), kind: BtnKind.primary, busy: saving, onPressed: body.trim().isEmpty ? null : _save),
+          Btn(widget.item == null ? tr('Add') : tr('Save'), kind: BtnKind.primary,
+              busy: saving, onPressed: body.trim().isEmpty ? null : _save),
         ],
       ),
     );

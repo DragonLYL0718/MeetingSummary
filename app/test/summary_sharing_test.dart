@@ -12,6 +12,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:meeting_summary/ai/gemini_client.dart';
 import 'package:meeting_summary/audio/audio_store_io.dart';
 import 'package:meeting_summary/core/lang.dart';
 import 'package:meeting_summary/core/models.dart';
@@ -38,6 +39,7 @@ void main() {
   late bool offline;
   late int? failure;
   late SummaryVersion original;
+  late int translationRequests;
 
   setUp(() async {
     FlutterSecureStorage.setMockInitialValues({});
@@ -46,6 +48,12 @@ void main() {
     calls = [];
     offline = false;
     failure = null;
+    translationRequests = 0;
+    final gemini = GeminiClient('test', client: MockClient((request) async {
+      translationRequests++;
+      return http.Response('unexpected request', 400);
+    }));
+    addTearDown(gemini.close);
     final client = MockClient((request) async {
       calls.add(request);
       if (failure != null) return http.Response('<html>Request rejected</html>', failure!);
@@ -55,6 +63,7 @@ void main() {
     scope = ProviderContainer(overrides: [
       dbProvider.overrideWithValue(db),
       repoProvider.overrideWithValue(repo),
+      geminiProvider.overrideWithValue(gemini),
       initialSettingsProvider.overrideWithValue(const AppSettings()),
       shareApiProvider.overrideWithValue(ShareApi(client)),
     ]);
@@ -155,8 +164,10 @@ void main() {
     await sharing.refresh();
     expect(calls, hasLength(1));
     await repo.updateSummary('one', const SummariesCompanion(title: Value('Revised')));
-    // With no Gemini key the last publication stays in place.
+    // Even on a device with a configured client, link refresh cannot translate.
     await sharing.refresh();
+    await sharing.refresh();
+    expect(translationRequests, 0);
     expect(calls, hasLength(1));
     expect(await sharing.issues.first, contains(id));
     final updated = await translated('修订版');
@@ -175,6 +186,14 @@ void main() {
     await sharing.refresh();
     expect(calls, hasLength(3));
     expect(await sharing.issues.first, isEmpty);
+    await repo.updateSummary('one', const SummariesCompanion(title: Value('Third revision')));
+    await sharing.refresh();
+    expect(calls, hasLength(3));
+    await repo.updateSummary('one', const SummariesCompanion(deleted: Value(true)));
+    await sharing.refresh();
+    expect(calls.last.method, 'DELETE');
+    expect(await repo.activeShares(), isEmpty);
+    expect(translationRequests, 0);
   });
 
   test('a missing proxy or quota rejection never offers a link or schedules a publication', () async {

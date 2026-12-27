@@ -19,6 +19,7 @@ import '../../state/summary_jobs.dart';
 import '../../state/voices.dart';
 import '../common.dart';
 import '../player.dart';
+import '../recording_notes.dart';
 import '../recording_speakers.dart';
 import '../refine_panel.dart';
 import '../theme.dart';
@@ -136,6 +137,14 @@ class _RecordingDetailPageState extends ConsumerState<RecordingDetailPage> {
         .where((s) => s.projectId == rec.projectId && summarizedIds([s]).contains(rec.id)).toList();
     final hasSummary = related.any((s) => matchesSummary(s, rec.projectId, [rec.id]));
     final job = ref.watch(summaryJobsProvider)[summaryJobKey(rec.projectId, [rec.id])];
+
+    Future<void> openVoiceprints() async {
+      if (playback?.playing == true) await playback!.toggle();
+      if (!context.mounted) return;
+      await openPage(context, VoiceSettingsPage(
+        recordingReview: current == null ? null : RecordingSpeakerReview(recordingId: rec.id, transcriptId: current.id),
+      ));
+    }
 
     Widget speaker(int index, Segment s) {
       final label = speakers.matchLabel(s) ?? speakers.name(s);
@@ -261,7 +270,7 @@ class _RecordingDetailPageState extends ConsumerState<RecordingDetailPage> {
                       await repo.deleteAudio(rec);
                     }
                   case 'delete':
-                    if (context.mounted && await confirm(context, tr('Delete "{0}"?', [rec.title]), tr('The transcript and the audio on this device will be deleted.'))) {
+                    if (context.mounted && await confirm(context, tr('Delete "{0}"?', [rec.title]), tr('The transcript, personal notes and the audio on this device will be deleted.'))) {
                       await repo.deleteRecording(rec.id);
                       if (context.mounted) Navigator.of(context).maybePop();
                     }
@@ -294,6 +303,10 @@ class _RecordingDetailPageState extends ConsumerState<RecordingDetailPage> {
           PlayerBar(playback: playback, totalMs: rec.durationMs, marks: [for (final m in marks) m.ms]),
           const SizedBox(height: 18),
         ],
+        if (rec.endedAt != null && !rec.deleted) ...[
+          RecordingNotesPanel(recording: rec, position: playback == null ? null : () => playback.position.inMilliseconds),
+          const SizedBox(height: 18),
+        ],
         Wrap(alignment: WrapAlignment.spaceBetween, crossAxisAlignment: WrapCrossAlignment.center, spacing: 12, runSpacing: 6, children: [
           if (transcripts.length > 1)
             Segmented<String>(
@@ -324,14 +337,12 @@ class _RecordingDetailPageState extends ConsumerState<RecordingDetailPage> {
             ] else if (current?.kind == 'refined' && hasAudio)
               Btn(tr('Extract and learn voiceprints'), dense: true, icon: Icons.auto_awesome_outlined,
                   onPressed: refining || _voiceBusy || voices.hasLockedVault ? null : () => _learn(rec, current!)),
-            Btn(tr('Manage voiceprints'), dense: true, icon: Icons.record_voice_over_outlined, onPressed: () async {
-              if (playback?.playing == true) await playback!.toggle();
-              if (!context.mounted) return;
-              await openPage(context, VoiceSettingsPage(
-                recordingReview: current == null ? null : RecordingSpeakerReview(recordingId: rec.id, transcriptId: current.id),
-              ));
-            }),
-            if (speakers.pending.isNotEmpty) Tag(tr('Groups to review ({0})', [speakers.pending.length]), tone: Tone.amber),
+            Btn(tr('Manage voiceprints'), dense: true, icon: Icons.record_voice_over_outlined, onPressed: openVoiceprints),
+            if (speakers.pending.isNotEmpty)
+              Btn(
+                speakers.pending.length == 1 ? tr('Review 1 group') : tr('Review {0} groups', [speakers.pending.length]),
+                dense: true, kind: BtnKind.attention, trailingIcon: Icons.chevron_right, onPressed: openVoiceprints,
+              ),
           ]),
           if (current?.kind == 'refined' && hasAudio && voices.hasLockedVault)
             Note(tr('Unlock all voiceprints in People and voiceprints to resume learning.'), icon: Icons.lock_outline),

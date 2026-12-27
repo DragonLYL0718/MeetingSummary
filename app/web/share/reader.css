@@ -85,6 +85,16 @@ li::marker { color: var(--brand); }
 .done { border-color: var(--done); background: var(--done); color: var(--paper); }
 .actions small, .actions s { color: var(--secondary); }
 .actions small { display: block; margin-top: 2px; font-weight: 500; }
+.markdown :is(h1, h2, h3, h4, h5, h6) { margin: 1.1em 0 .45em; }
+.markdown :first-child { margin-top: 0; }
+.markdown :is(p, pre):empty { min-height: .7em; }
+.markdown :is(p, pre, blockquote, .bullet) { white-space: pre-wrap; }
+.markdown :is(code, pre) { background: var(--page); color: var(--brand); font-size: .92em; }
+.markdown pre { padding: 3px 12px; margin: 0; }
+.markdown blockquote { background: var(--tint); border-inline-start: 3px solid var(--brand); padding: 8px 16px; margin: 0; }
+.markdown .bullet { display: flex; gap: 10px; }
+.markdown .bullet > :first-child { color: var(--brand); }
+.markdown hr { border: 0; border-top: 1px solid var(--border); margin: 16px 0; }
 @media (max-width: 512px) {
   header { padding: 16px 4px; }
   .wordmark { font-size: 16px; gap: 7px; }

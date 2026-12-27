@@ -195,6 +195,29 @@ void main() {
     expect((await repo.bestTranscript('a'))!.plainText, 'Words');
   });
 
+  for (final keep in [true, false]) {
+    test('partial captions require a decision after changing projects (keep $keep)', () async {
+      setup(AudioPolicy.keep, hasKey: false);
+      final project = await repo.createProject('Synthetic meeting');
+      await repo.updateProject(project, const ProjectsCompanion(audioPolicy: Value('none')));
+      await record(text: 'Later part');
+      Future<SaveResult?> decide(bool? choice) => jobs.saveRecording(
+        'a',
+        projectId: project,
+        title: 'Saved',
+        incomplete: true,
+        keepAudioIfEmpty: () async => choice,
+      );
+      expect(await decide(null), isNull);
+      expect(await audio.exists('db:a'), isTrue);
+      expect(await decide(keep), SaveResult.saved);
+      expect(await audio.exists('db:a'), keep);
+      expect((await repo.bestTranscript('a'))!.plainText, 'Later part');
+      expect((await repo.recording('a'))!.deleted, isFalse);
+      expect(requests, isEmpty);
+    });
+  }
+
   test('recording defaults prevent a later change from deleting or uploading audio on save', () async {
     setup(AudioPolicy.none);
     await record(text: 'Words');

@@ -13,15 +13,19 @@ import 'package:meeting_summary/core/lang.dart';
 import 'package:meeting_summary/core/models.dart';
 import 'package:meeting_summary/data/database.dart';
 import 'package:meeting_summary/data/repo.dart';
+import 'package:meeting_summary/data/summary_editor.dart';
+import 'package:meeting_summary/data/summary_shares.dart';
 import 'package:meeting_summary/data/summary_translations.dart';
 import 'package:meeting_summary/l10n/l10n.dart';
 import 'package:meeting_summary/l10n/zh.dart';
 import 'package:meeting_summary/settings/settings.dart';
 import 'package:meeting_summary/state/services.dart';
 import 'package:meeting_summary/state/summary_languages.dart';
+import 'package:meeting_summary/state/summary_sharing.dart';
 import 'package:meeting_summary/ui/pages/recording_detail.dart';
 import 'package:meeting_summary/ui/pages/summary.dart';
 import 'package:meeting_summary/ui/theme.dart';
+import 'package:meeting_summary/ui/translation_sync.dart';
 import 'package:meeting_summary/ui/widgets.dart';
 
 void main() {
@@ -187,6 +191,59 @@ void main() {
     expect((await repo.summary(id))!.updatedAt, greaterThan(edited.updatedAt));
   });
 
+  test('Markdown translation keeps references and ordering and shares only the visible blocks', () async {
+    const markdown = '# Meeting\n> Personal note (#2 12:35) · **Verify**\n'
+        '- [x] Second @Pat 📅 Monday\n- [ ] Review @Sam 📅 05/11\n'
+        '```\n- [ ] code only\n```\n- Decision (00:24)\n';
+    await repo.saveSummaryEdit(MarkdownEdit(await repo.originalSummary(id), markdown));
+    final copy = await languages.load(id, fr);
+    expect(copy.toMarkdown(), contains('# FR Meeting\n> FR Personal note (#2 12:35)'));
+    expect(copy.toMarkdown(), contains('**FR Verify**'));
+    expect(copy.toMarkdown(), contains('- [x] FR Second @Pat 📅 Monday\n- [ ] FR Review @Sam 📅 05/11'));
+    expect(copy.toMarkdown(), contains('- FR Decision (00:24)'));
+    expect(copy.toMarkdown(), contains('```\n- [ ] code only\n```'));
+    final shared = jsonDecode(shareDocument(copy));
+    expect(shared['actions'], isNull);
+    expect(shared['blocks'].where((b) => b['kind'] == 'task'), hasLength(2));
+    expect(shared['blocks'][1]['text'], contains('FR Personal note (#2 12:35)'));
+    for (final private in ['Sam', '05/11', 'Pat', 'Monday', '12:35', '00:24', 'code only', ...copy.taskIds]) {
+      expect(requests.single, isNot(contains(private)));
+    }
+    for (final private in ['taskIds', 'Private transcript', ...copy.taskIds]) {
+      expect(shareDocument(copy), isNot(contains(private)));
+    }
+    await repo.updateActionItem(copy.taskIds[1], const ActionItemsCompanion(done: Value(true)));
+    final checked = await languages.load(id, fr, refresh: false, create: false);
+    expect(checked.toMarkdown(), contains('- [x] FR Review @Sam'));
+    expect(requests, hasLength(1));
+
+    final stale = (await repo.translation(id, fr))!;
+    await repo.saveSummaryEdit(MarkdownEdit(await repo.originalSummary(id), '# New\nOnly this.'));
+    final source = await repo.originalSummary(id);
+    expect(SummaryVersion.saved(source.summary, source.todos, stale), isNull);
+    final previous = SummaryVersion.snapshot(source.summary, stale)!;
+    expect(previous.taskIds, copy.taskIds);
+    expect(previous.toMarkdown(), copy.toMarkdown());
+    expect(await repo.shareRevision(id, preview: previous), isNull);
+    await expectLater(languages.load(id, fr, refresh: false), throwsA(isA<TranslationPending>()));
+    expect((await languages.load(id, fr, refresh: false, create: false, allowSnapshot: true)).isSnapshot, isTrue);
+    expect(requests, hasLength(1));
+    final synced = await languages.load(id, fr);
+    expect(synced.toMarkdown(), '# FR New\nFR Only this.');
+    expect(requests.last, isNot(contains('Review')));
+    expect(requests.last, isNot(contains('Verify')));
+  });
+
+  test('an incomplete remote task batch is not translated or shared', () async {
+    await repo.saveSummaryEdit(MarkdownEdit(await repo.originalSummary(id), '# Summary\n- [ ] Review'));
+    final source = await repo.originalSummary(id);
+    await (db.update(db.actionItems)..where((t) => t.id.equals(source.taskIds.single)))
+        .write(const ActionItemsCompanion(body: Value('Other device')));
+    expect(await repo.shareRevision(id), isNull);
+    await expectLater(languages.load(id, fr), throwsStateError);
+    expect(requests, isEmpty);
+  });
+
   test('a stale or incomplete translation cannot overwrite a copy; deletion tombstones it', () async {
     final source = await repo.originalSummary(id);
     await languages.load(id, fr);
@@ -226,6 +283,39 @@ void main() {
     await tester.tap(target);
     await tester.pumpAndSettle();
   }
+
+  testWidgets('deferred languages stay frozen and selected languages can retry independently', (tester) async {
+    const de = Lang('de', 'Deutsch');
+    await languages.load(id, fr);
+    await languages.load(id, de);
+    await repo.saveSummaryEdit(MarkdownEdit(await repo.originalSummary(id), '# Edited'));
+    final summary = (await repo.summary(id))!;
+    await showPage(tester, Consumer(builder: (context, ref, child) => Column(children: [
+      TextButton(onPressed: () => promptTranslationSync(context, ref, id), child: const Text('Open')),
+      TranslationSyncNotice(summary: summary),
+    ])));
+    await tap(tester, 'Open');
+    await tap(tester, 'Sync later');
+    expect(requests, hasLength(2));
+    await tap(tester, 'Sync translations');
+    await tap(tester, de.name);
+    incomplete = true;
+    await tap(tester, 'Sync now');
+    expect(requests, hasLength(3));
+    expect(find.text('The translation was incomplete. Please try again.'), findsOneWidget);
+    incomplete = false;
+    await tap(tester, 'Retry');
+    expect(requests, hasLength(4));
+    await tap(tester, 'Close');
+    expect(find.textContaining('Pending sync · Deutsch'), findsOneWidget);
+    await tap(tester, 'Sync translations');
+    await tap(tester, 'Sync now');
+    await tap(tester, 'Close');
+    expect(find.text('Sync translations'), findsNothing);
+    expect(requests, hasLength(5));
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
 
   testWidgets('Chinese recording detail requires an explicit update and confirmation for a new task', (tester) async {
     L10n.use('zh-Hans', '简体中文', zh);

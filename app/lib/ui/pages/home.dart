@@ -8,6 +8,7 @@ import '../../core/format.dart';
 import '../../core/lang.dart';
 import '../../core/models.dart';
 import '../../l10n/l10n.dart';
+import '../../local/packs.dart';
 import '../../settings/settings.dart';
 import '../../state/services.dart';
 import '../../state/summary_sharing.dart';
@@ -15,6 +16,7 @@ import '../add_todo.dart';
 import '../common.dart';
 import '../import_audio.dart';
 import '../lang_picker.dart';
+import '../language_packs.dart';
 import '../shell.dart';
 import '../theme.dart';
 import '../widgets.dart';
@@ -118,23 +120,31 @@ class NewRecordingCard extends ConsumerWidget {
     final projectLangs = decodeLangs(project?.languageCodes ?? '');
     final projectTarget = Lang.decode(project?.translateTo);
     final target = projectTarget ?? s.translateLang;
+    final source = s.localSource(projectId, projectLangs.isEmpty ? s.languages : projectLangs,
+        hasProjectLanguage: projectLangs.isNotEmpty);
+    final targets = s.localTranslation ? localTargets(ref.watch(localPacksProvider), source) : targetPresets;
     final trLabel = !s.liveTranslate
         ? tr('Live translation: off')
-        : s.systemTranslation ? tr('{0} → {1}', [systemLiveName, target.name]) : tr('Live translation: {0}', [target.name]);
+        : switch (s.translationEngine) {
+            LiveEngine.system => tr('{0} → {1}', [systemLiveName, target.name]),
+            LiveEngine.local => tr('{0} → {1}', [tr('Local'), target.name]),
+            LiveEngine.gemini => tr('Live translation: {0}', [target.name]),
+          };
     String? warning;
-    if (!s.hasGemini && !s.systemTranscription) {
+    if (!s.hasGemini && s.transcriptionEngine == LiveEngine.gemini) {
       warning = ref.watch(systemLiveCapabilitiesProvider).value?.transcription == true
           ? tr('Choose {0} in Settings → Live services or add a Gemini API key for live transcription.', [systemLiveName])
           : tr('No Gemini API key yet, so recordings will only save audio.');
-    } else if (!s.hasGemini && s.liveTranslate && !s.systemTranslation) {
+    } else if (!s.hasGemini && s.liveTranslate && s.translationEngine == LiveEngine.gemini) {
       warning = ref.watch(systemLiveCapabilitiesProvider).value?.translation == true
           ? tr('Gemini live translation needs an API key. You can switch to {0} in Settings → Live services.', [systemLiveName])
           : tr('Live translation with Gemini needs an API key.');
+    } else if (s.localTranscription && s.liveTranslate && s.translationEngine == LiveEngine.gemini) {
+      warning = tr('Gemini receives completed captions for live translation.');
     }
     final settings = ref.read(settingsProvider.notifier);
-    return AppCard(
-      padding: const EdgeInsets.all(24),
-      child: Row(children: [
+    final controls = Row(
+      children: [
         RecordButton(onPressed: () => startRecording(context, ref, projectId: projectId)),
         const SizedBox(width: 24),
         Expanded(
@@ -159,9 +169,11 @@ class NewRecordingCard extends ConsumerWidget {
                 disabled: {if (!SystemAudio.supported) ...['system', 'both']},
                 onSelected: (v) => settings.update((a) => a.copyWith(audioSource: AudioSource.values.byName(v))),
               ),
-              if (projectLangs.isNotEmpty)
+              if (s.canChooseLocalSource)
+                LocalSourcePicker(projectId: projectId, projectLanguages: projectLangs),
+              if (!s.localTranscription && projectLangs.isNotEmpty)
                 Tag(speechLabel(projectLangs, system: s.systemTranscription), icon: Icons.translate)
-              else
+              else if (!s.localTranscription)
                 PickerChip(
                   icon: Icons.translate,
                   label: speechLabel(s.languages, system: s.systemTranscription),
@@ -180,7 +192,7 @@ class NewRecordingCard extends ConsumerWidget {
                   if (projectTarget != null)
                     ('project', tr('Into {0}', [projectTarget.name]))
                   else
-                    for (final (v, l) in targetPresets) (v, v == otherLang ? l : tr('Into {0}', [l])),
+                    for (final (v, l) in targets) (v, v == otherLang ? l : tr('Into {0}', [l])),
                 ],
                 onSelected: (v) async {
                   if (v == 'off') return settings.update((a) => a.copyWith(liveTranslate: false));
@@ -196,6 +208,22 @@ class NewRecordingCard extends ConsumerWidget {
             ],
           ]),
         ),
+      ],
+    );
+    return AppCard(
+      color: context.isDark ? c.subtle : null,
+      padding: const EdgeInsets.all(24),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        controls,
+        if (s.localTranscription || (s.localTranslation && s.liveTranslate)) ...[
+          const SizedBox(height: 12),
+          LocalPackRoute(
+            source: source,
+            target: target,
+            speech: s.localTranscription,
+            translation: s.localTranslation && s.liveTranslate,
+          ),
+        ],
       ]),
     );
   }

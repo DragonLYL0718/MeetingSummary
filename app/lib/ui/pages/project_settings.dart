@@ -9,10 +9,12 @@ import '../../core/format.dart';
 import '../../core/lang.dart';
 import '../../data/database.dart';
 import '../../l10n/l10n.dart';
+import '../../local/packs.dart';
 import '../../settings/settings.dart';
 import '../../state/services.dart';
 import '../common.dart';
 import '../lang_picker.dart';
+import '../language_packs.dart';
 import '../shell.dart';
 import '../theme.dart';
 import '../voice_settings.dart';
@@ -306,10 +308,18 @@ class _LangTab extends ConsumerWidget {
     final langs = decodeLangs(p.languageCodes);
     final system = global.systemTranscription;
     final target = Lang.decode(p.translateTo);
+    final source = global.localSource(p.id, langs.isEmpty ? global.languages : langs, hasProjectLanguage: langs.isNotEmpty);
+    final targets = global.localTranslation ? localTargets(ref.watch(localPacksProvider), source) : targetPresets;
     return AppCard(
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        if (global.canChooseLocalSource)
+          FieldRow(
+            label: tr('Local source language'),
+            hint: tr('This choice stays on this device. Gemini keeps its language settings.'),
+            child: LocalSourcePicker(projectId: p.id, projectLanguages: langs),
+          ),
         FieldRow(
-          label: tr('Transcription languages'),
+          label: global.localTranscription ? tr('Languages for Gemini refinement') : tr('Transcription languages'),
           hint: speechHint(system: system),
           child: Align(
             alignment: Alignment.centerLeft,
@@ -331,7 +341,7 @@ class _LangTab extends ConsumerWidget {
             child: PickerChip(
               icon: Icons.language,
               label: target == null ? tr('Use global setting ({0})', [global.translateLang.name]) : target.name,
-              items: [('', tr('Use global setting')), ...targetPresets],
+              items: [('', tr('Use global setting')), ...targets],
               onSelected: (v) async {
                 if (v.isEmpty) return repo.updateProject(p.id, const ProjectsCompanion(translateTo: Value(null)));
                 final lang = v == otherLang ? (await askLanguages(context, ref, speech: false))?.firstOrNull : Lang.decode(v);
@@ -340,6 +350,13 @@ class _LangTab extends ConsumerWidget {
             ),
           ),
         ),
+        if (global.localTranscription || global.localTranslation)
+          LocalPackRoute(
+            source: source,
+            target: target ?? global.translateLang,
+            speech: global.localTranscription,
+            translation: global.localTranslation,
+          ),
       ]),
     );
   }

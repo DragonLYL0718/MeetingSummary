@@ -10,13 +10,16 @@ import 'package:meeting_summary/audio/audio_store_web.dart';
 import 'package:meeting_summary/core/lang.dart';
 import 'package:meeting_summary/core/models.dart';
 import 'package:meeting_summary/data/database.dart';
+import 'package:meeting_summary/data/recording_notes.dart';
 import 'package:meeting_summary/data/refine_checkpoint.dart';
 import 'package:meeting_summary/data/repo.dart';
+import 'package:meeting_summary/data/summary_editor.dart';
 import 'package:meeting_summary/data/summary_shares.dart';
 import 'package:meeting_summary/data/summary_translations.dart';
 import 'package:meeting_summary/sync/firebase_auth.dart';
 import 'package:meeting_summary/sync/firestore_rules.dart';
 import 'package:meeting_summary/sync/firestore_sync.dart';
+import 'package:meeting_summary/ui/summary_updates.dart';
 
 typedef Json = Map<String, dynamic>;
 
@@ -219,12 +222,95 @@ void main() {
     addTearDown(client.close);
     final auth = _Auth();
     addTearDown(auth.close);
-    final sender = FirestoreSync(db: db, auth: auth, projectId: 'test', client: client);
-    final receiver = FirestoreSync(db: other, auth: auth, projectId: 'test', client: client);
     final repo = Repo(db, createAudioStore(db));
     final remote = Repo(other, createAudioStore(other));
+    final sender = FirestoreSync(db: db, auth: auth, projectId: 'test', client: client,
+        reconcileTasks: repo.reconcileSyncedTasks);
+    final receiver = FirestoreSync(db: other, auth: auth, projectId: 'test', client: client,
+        reconcileTasks: remote.reconcileSyncedTasks);
     return (sender: sender, receiver: receiver, repo: repo, remote: remote, cloud: cloud);
   }
+
+  test('only confirmed notes sync, concurrent additions survive and deleted notes stay deleted', () async {
+    final d = devices();
+    await addLocal('r');
+    await d.repo.writeRecordingNoteDraft(const RecordingNote(
+      id: 'n1', recordingId: 'r', ms: 3000, body: 'Local draft', createdAt: 2,
+      updatedAt: 2, deleted: false, dirty: false,
+    ));
+    await d.repo.updateRecording('r', const RecordingsCompanion(endedAt: Value(5001), durationMs: Value(5000)));
+    await d.sender.syncOnce();
+    expect(jsonEncode(d.cloud), isNot(contains('Local draft')));
+    await d.repo.saveRecordingNoteDrafts('r');
+    await d.sender.syncOnce();
+    await d.receiver.syncOnce();
+    expect((await d.remote.recordingNotes('r')).single.ms, 3000);
+    await d.remote.addRecordingNote('r', ms: 4000, body: 'Second device');
+    await d.repo.addRecordingNote('r', ms: 4000, body: 'First device');
+    await d.repo.updateRecording('r', const RecordingsCompanion(title: Value('New title')));
+    await d.sender.syncOnce();
+    await d.receiver.syncOnce();
+    await d.sender.syncOnce();
+    expect((await d.remote.recording('r'))!.title, 'New title');
+    expect((await d.repo.recordingNotes('r')).map((n) => n.body),
+        unorderedEquals(['Local draft', 'First device', 'Second device']));
+    await d.repo.deleteRecording('r');
+    await d.sender.syncOnce();
+    await d.remote.editRecordingNote((await d.remote.recordingNotes('r')).first, 'Late offline change');
+    await d.receiver.syncOnce();
+    expect(await d.remote.recordingNotes('r'), isEmpty);
+    expect(jsonEncode(d.cloud), isNot(contains('Late offline change')));
+    expect(jsonEncode(d.cloud), isNot(contains('Local draft')));
+  });
+
+  test('a task edit from an older client repairs just its Markdown line after sync', () async {
+    final d = devices();
+    await d.repo.insertSummary(SummariesCompanion.insert(id: 's', title: 'Example', createdAt: 1, updatedAt: 1));
+    await d.repo.saveSummaryEdit(MarkdownEdit(await d.repo.originalSummary('s'), '# Custom\n\n- [ ] Call\n\nKeep me.'));
+    await d.sender.syncOnce();
+    await d.receiver.syncOnce();
+    final task = (await d.remote.originalSummary('s')).todos.single;
+    // A pre-editor client only writes the task row.
+    await d.remote.db.update(d.remote.db.actionItems).replace(task.copyWith(
+      body: 'Call again', done: true, updatedAt: task.updatedAt + 100, dirty: true,
+    ));
+    await d.receiver.syncOnce();
+    await d.sender.syncOnce();
+    final result = await d.repo.originalSummary('s');
+    expect(result.complete, isTrue);
+    expect(result.content.markdown, '# Custom\n\n- [x] Call again\n\nKeep me.');
+    await d.sender.syncOnce();
+    await d.receiver.syncOnce();
+    expect((await d.remote.originalSummary('s')).complete, isTrue);
+  });
+
+  test('offline edits retain both versions and resolving the conflict syncs once', () async {
+    final d = devices();
+    await d.repo.insertSummary(SummariesCompanion.insert(id: 's', title: 'Example', createdAt: 1, updatedAt: 1));
+    await d.sender.syncOnce();
+    await d.receiver.syncOnce();
+    await d.repo.saveSummaryEdit(MarkdownEdit(await d.repo.originalSummary('s'), '# Example\nA'));
+    await d.remote.saveSummaryEdit(MarkdownEdit(await d.remote.originalSummary('s'), '# Example\nB'));
+    await d.sender.syncOnce();
+    await d.receiver.syncOnce();
+    await d.sender.syncOnce();
+    final edits = await d.repo.watchSummaryEdits('s').first;
+    expect(edits.map((e) => e.markdown), unorderedEquals(['# Example\nA', '# Example\nB']));
+    final current = await d.repo.originalSummary('s');
+    final other = conflictingEdits(current.summary, edits).single;
+    expect(other.markdown, isNot(current.content.markdown));
+    await d.repo.saveSummaryEdit(MarkdownEdit(current, '# Example\nMerged'), extra: {
+      'resolvedEdits': [other.id],
+    });
+    await d.sender.syncOnce();
+    await d.receiver.syncOnce();
+    final active = (await d.remote.summary('s'))!;
+    expect(conflictingEdits(active, await d.remote.watchSummaryEdits('s').first), isEmpty);
+    await d.repo.updateSummary('s', const SummariesCompanion(deleted: Value(true)));
+    await d.sender.syncOnce();
+    await d.receiver.syncOnce();
+    expect(await d.remote.watchSummaryEdits('s').first, isEmpty);
+  });
 
   test('edited memory, removed and manual to-dos reach a second device with the original summary', () async {
     final (:sender, :receiver, :repo, :remote, cloud: _) = devices();

@@ -10,6 +10,7 @@ import '../core/lang.dart';
 import '../data/database.dart';
 import '../l10n/l10n.dart';
 import '../state/services.dart';
+import 'add_todo.dart';
 import 'row_actions.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -141,7 +142,7 @@ class RecordingRow extends ConsumerWidget {
           await repo.updateRecording(rec.id, RecordingsCompanion(title: Value(t.trim())));
         }
       case 'delete':
-        if (await confirm(context, tr('Delete "{0}"?', [rec.title]), tr('The transcript and the audio on this device will be deleted.'))) {
+        if (await confirm(context, tr('Delete "{0}"?', [rec.title]), tr('The transcript, personal notes and the audio on this device will be deleted.'))) {
           await repo.deleteRecording(rec.id);
         }
     }
@@ -318,15 +319,19 @@ class PageHeader extends StatelessWidget {
     ]);
     return Padding(
       padding: const EdgeInsets.only(bottom: 24),
-      child: desktop || iconActions
-          ? Row(crossAxisAlignment: desktop ? CrossAxisAlignment.end : CrossAxisAlignment.start, children: [
-              Expanded(child: head),
-              Wrap(spacing: 8, runSpacing: 8, children: actions),
-            ])
-          : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              head,
-              if (actions.isNotEmpty) ...[const SizedBox(height: 14), Wrap(spacing: 8, runSpacing: 8, children: actions)],
-            ]),
+      child: LayoutBuilder(builder: (context, box) {
+        // A desktop navigator can be much narrower than the window itself.
+        final buttons = Wrap(spacing: 8, runSpacing: 8, children: actions);
+        if (iconActions || desktop && (actions.length < 3 || box.maxWidth >= 820)) {
+          return Row(crossAxisAlignment: desktop ? CrossAxisAlignment.end : CrossAxisAlignment.start, children: [
+            Expanded(child: head), buttons,
+          ]);
+        }
+        return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          head,
+          if (actions.isNotEmpty) ...[const SizedBox(height: 14), buttons],
+        ]);
+      }),
     );
   }
 }
@@ -345,11 +350,13 @@ class PageFrame extends StatelessWidget {
         );
 }
 
-/// A to-do can be checked off or removed from all lists.
+/// A to-do can be checked off, edited or removed from all lists.
 class TodoTile extends ConsumerWidget {
-  const TodoTile(this.item, {super.key, this.showProject = true});
+  const TodoTile(this.item, {super.key, this.showProject = true, this.editable = true, this.readOnly = false});
   final ActionItem item;
   final bool showProject;
+  final bool editable;
+  final bool readOnly;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -363,7 +370,8 @@ class TodoTile extends ConsumerWidget {
       child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Checkbox(
           value: item.done,
-          onChanged: (v) => ref.read(repoProvider).updateActionItem(item.id, ActionItemsCompanion(done: Value(v ?? false))),
+          onChanged: readOnly ? null : (v) =>
+              ref.read(repoProvider).updateActionItem(item.id, ActionItemsCompanion(done: Value(v ?? false))),
         ),
         const SizedBox(width: 4),
         Expanded(
@@ -379,16 +387,23 @@ class TodoTile extends ConsumerWidget {
             ]),
           ),
         ),
-        IconButton(
-          tooltip: tr('Remove to-do'),
-          icon: Icon(Icons.delete_outline, size: 19, color: c.text3),
-          onPressed: () async {
-            final repo = ref.read(repoProvider);
-            final navigator = Navigator.of(context, rootNavigator: true);
-            final remove = await confirm(context, tr('Remove this to-do?'), item.body, ok: tr('Remove'));
-            if (remove && navigator.mounted) await repo.deleteActionItem(item.id);
-          },
-        ),
+        if (editable && !readOnly)
+          IconButton(
+            tooltip: tr('Edit to-do'),
+            icon: Icon(Icons.edit_outlined, size: 19, color: c.text3),
+            onPressed: () => editTodo(context, item),
+          ),
+        if (!readOnly)
+          IconButton(
+            tooltip: tr('Remove to-do'),
+            icon: Icon(Icons.delete_outline, size: 19, color: c.text3),
+            onPressed: () async {
+              final repo = ref.read(repoProvider);
+              final navigator = Navigator.of(context, rootNavigator: true);
+              final remove = await confirm(context, tr('Remove this to-do?'), item.body, ok: tr('Remove'));
+              if (remove && navigator.mounted) await repo.deleteActionItem(item.id);
+            },
+          ),
       ]),
     );
   }
@@ -422,7 +437,8 @@ class PickerChip extends StatelessWidget {
             child: Row(mainAxisSize: MainAxisSize.min, children: [
               Icon(icon, size: 15, color: highlight ? c.onBrand : c.text2),
               const SizedBox(width: 6),
-              Text(label, style: TextStyle(fontSize: 13, color: highlight ? c.onBrand : c.text1)),
+              Flexible(child: Text(label, maxLines: 2, overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 13, color: highlight ? c.onBrand : c.text1))),
               const SizedBox(width: 4),
               Icon(Icons.expand_more, size: 16, color: highlight ? c.onBrand : c.text3),
             ]),

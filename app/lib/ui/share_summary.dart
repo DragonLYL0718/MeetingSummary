@@ -13,7 +13,9 @@ import '../state/summary_sharing.dart';
 import '../sync/share_api.dart';
 import 'common.dart';
 import 'lang_picker.dart';
+import 'summary_editor.dart';
 import 'theme.dart';
+import 'translation_sync.dart';
 import 'widgets.dart';
 
 Future<void> showSummarySharing(BuildContext context, String summaryId, {Lang? language}) =>
@@ -38,6 +40,7 @@ class SummaryPublicationStatus extends ConsumerWidget {
     final failed = <String>{};
     for (final row in rows) {
       if (expiredShare(row) || row.revoking || row.revision == 0) continue;
+      if (issues[row.id] == TranslationPending().message) continue;
       if (issues.containsKey(row.id)) {
         failed.add(_lang(row.language));
       } else if (latest > row.revision) {
@@ -69,7 +72,7 @@ class SummaryShareNotice extends ConsumerWidget {
       padding: const EdgeInsets.only(top: 8),
       child: Note(deleting
           ? tr('Deleting will revoke links in {0}. Offline links may still work until revocation is confirmed.', [languages.join(', ')])
-          : tr('Updating this summary also updates shared links in {0}.', [languages.join(', ')])),
+          : tr('Shared links in {0} follow the original or their last synced translation.', [languages.join(', ')])),
     );
   }
 }
@@ -153,7 +156,7 @@ class _ShareDialogState extends ConsumerState<_ShareDialog> {
   }
 
   void _preview() => _run(() async {
-    preview = await ref.read(summaryLanguagesProvider).load(widget.id, language);
+    preview = await ref.read(summaryLanguagesProvider).load(widget.id, language, refresh: false);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final heading = previewHeading.currentContext;
       if (heading != null) Scrollable.ensureVisible(heading, duration: const Duration(milliseconds: 200));
@@ -206,7 +209,8 @@ class _ShareDialogState extends ConsumerState<_ShareDialog> {
       if (command == 'password') {
         await _copy(secret.password, tr('Password copied'));
       } else if (command == 'invitation') {
-        final value = await ref.read(summaryLanguagesProvider).load(widget.id, Lang.decode(row.language));
+        final value = await ref.read(summaryLanguagesProvider).load(widget.id, Lang.decode(row.language),
+            refresh: false, create: false, allowSnapshot: true);
         if (mounted) await _copy(shareInvitation(value, url, secret.password, row.expiresAt), tr('Invitation copied'));
       } else {
         await _copy(url, tr('Link copied'));
@@ -250,7 +254,8 @@ class _ShareDialogState extends ConsumerState<_ShareDialog> {
                     PopupMenuItem(value: 'expiry:$days', child: Text(tr('Set expiration · {0}', [label]))),
                   const PopupMenuDivider(),
                 ],
-                if (issue != null) PopupMenuItem(value: 'retry', child: Text(tr('Retry'))),
+                if (issue != null && issue != TranslationPending().message)
+                  PopupMenuItem(value: 'retry', child: Text(tr('Retry'))),
                 PopupMenuItem(value: 'revoke', child: Text(tr('Revoke link'), style: TextStyle(color: context.c.record))),
               ],
             ),
@@ -269,6 +274,10 @@ class _ShareDialogState extends ConsumerState<_ShareDialog> {
     final issues = ref.watch(shareIssuesProvider).value ?? const {};
     final sourceLang = Lang.decode(source?.language);
     final current = language == sourceLang ? null : language;
+    final tasks = ref.watch(summaryTodosProvider(widget.id)).value;
+    final row = translations.where((t) => Lang.decode(t.language) == current).firstOrNull;
+    final stale = current != null && source != null && row != null &&
+        (tasks == null || SummaryVersion.saved(source, tasks, row) == null);
     final options = <Lang>{
       for (final row in translations) ?Lang.decode(row.language),
       ?current,
@@ -292,7 +301,9 @@ class _ShareDialogState extends ConsumerState<_ShareDialog> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 if (creating) ...[
-                  Text(tr('Only this language is shared. This link follows updates to this summary.'), style: TStyle.body(context)),
+                  Text(current == null ? tr('Only this language is shared. This link follows updates to this summary.')
+                      : tr('Only this translation is shared. Sync it manually after editing the original.'),
+                      style: TStyle.body(context)),
                   const SizedBox(height: 16),
                   AbsorbPointer(absorbing: busy, child: Wrap(spacing: 10, runSpacing: 10, children: [
                     PickerChip(icon: Icons.translate, label: current?.name ?? sourceLang?.name ?? tr('Original'),
@@ -306,7 +317,14 @@ class _ShareDialogState extends ConsumerState<_ShareDialog> {
                     PickerChip(icon: Icons.schedule, label: _expiryOptions.firstWhere((e) => e.$1 == days).$2,
                       items: _expiryOptions, onSelected: (v) => setState(() => days = v)),
                   ])),
-                  if (current != null) Padding(
+                  if (stale) ...[
+                    const SizedBox(height: 10),
+                    Note(TranslationPending().message),
+                    Btn(tr('Sync translations'), dense: true, kind: BtnKind.primary, onPressed: busy ? null : () async {
+                      setState(() {preview = null; error = null;});
+                      await promptTranslationSync(context, ref, widget.id);
+                    }),
+                  ] else if (current != null && row == null) Padding(
                     padding: const EdgeInsets.only(top: 10),
                     child: Text(tr('Adding or refreshing a language sends the summary and its to-dos to Gemini and uses your API quota.'),
                         style: TStyle.caption(context)),
@@ -345,7 +363,7 @@ class _ShareDialogState extends ConsumerState<_ShareDialog> {
                       onChanged: busy ? null : (v) => setState(() => includePassword = v == true),
                     ),
                   ],
-                  if (preview case final value?) ...[
+                  if (preview case final value? when !stale) ...[
                     const SizedBox(height: 8),
                     Text(tr('Shared preview'), key: previewHeading, style: TStyle.bodyStrong(context)),
                     const SizedBox(height: 6),
@@ -369,7 +387,7 @@ class _ShareDialogState extends ConsumerState<_ShareDialog> {
                 onPressed: busy ? null : () => setState(() {createdId = null; message = error = null;})),
               if (!creating) Btn(tr('Done'), kind: BtnKind.primary, dense: true,
                 onPressed: busy ? null : () => Navigator.pop(context)),
-              if (creating) Btn(preview == null ? tr('Preview share')
+              if (creating && !stale) Btn(preview == null ? tr('Preview share')
                   : usePassword && !includePassword ? tr('Create and copy link') : tr('Create and copy invitation'),
                 kind: BtnKind.primary, dense: true, busy: busy,
                 onPressed: busy || source?.deleted != false ? null : preview == null ? _preview : _create),
@@ -389,6 +407,11 @@ class _Preview extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final content = version.content;
+    if (content.markdown.isNotEmpty) {
+      return AppCard(padding: const EdgeInsets.all(14), child: MarkdownBody(
+        markdown: content.markdown, taskIds: version.taskIds, todos: version.todos,
+      ));
+    }
     final body = TStyle.body(context);
     final strong = TStyle.bodyStrong(context);
     final muted = TStyle.caption(context);

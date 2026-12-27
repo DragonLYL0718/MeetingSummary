@@ -11,7 +11,9 @@ import '../core/memory.dart';
 import '../core/models.dart';
 import '../l10n/l10n.dart';
 import 'database.dart';
+import 'recording_notes.dart';
 import 'refine_checkpoint.dart';
+import 'summary_editor.dart';
 import 'voice_assignments.dart';
 
 const _uuid = Uuid();
@@ -206,6 +208,7 @@ class Repo {
 
   Future<void> deleteRecording(String id) => db.transaction(() async {
     await deleteAudio(await recording(id));
+    await deleteRecordingNotes(id);
     await clearVoiceHints(db, id);
     await updateRecording(id, const RecordingsCompanion(deleted: Value(true)));
     // Sync the deletion without retaining the transcript in the tombstone.
@@ -406,11 +409,16 @@ class Repo {
     Summary? replacing,
     String language = '',
     Map<String, String> labels = const {},
+    Map<String, dynamic>? noteVersions,
   }) => db.transaction(() async {
     if (!await summarySourcesExist(projectId, recordingIds)) return null;
     final id = replacing?.id ?? newId();
     final t = nowMs();
-    final encoded = {...content.toJson(), if (labels.isNotEmpty) 'labels': labels};
+    final encoded = {
+      ...content.toJson(),
+      if (labels.isNotEmpty) 'labels': labels,
+      'noteVersions': ?noteVersions,
+    };
     final memory = MemorySuggestion.encodeList(projectId == null ? [] : suggestions);
     if (replacing != null) {
       final current = await summary(id);
@@ -484,14 +492,51 @@ class Repo {
 
   Future<void> updateSummary(String id, SummariesCompanion c) => db.transaction(() async {
     final t = await _summaryEditTime(id);
+    if (c.content.present && !(c.deleted.present && c.deleted.value)) {
+      final current = await summary(id);
+      if (current == null) return;
+      final old = jsonDecode(current.content) as Map<String, dynamic>;
+      final next = jsonDecode(c.content.value) as Map<String, dynamic>;
+      final resolved = (next.remove('resolvedEdits') as List?)?.cast<String>() ?? const <String>[];
+      final parent = old['editId'] as String?;
+      if ((old['markdown'] != next['markdown']) || resolved.isNotEmpty ||
+          (parent != null && !next.containsKey('editId'))) {
+        final revision = newId();
+        await db.into(db.summaryEdits).insert(SummaryEditsCompanion.insert(
+          id: revision, summaryId: id,
+          parents: jsonEncode({?parent, ...resolved}.toList()),
+          markdown: next['markdown'] as String? ?? SummaryContent.fromJson(next).toMarkdown(),
+          updatedAt: t,
+        ));
+        next['editId'] = revision;
+        c = c.copyWith(content: Value(jsonEncode(next)));
+      }
+    }
     await (db.update(db.summaries)..where((s) => s.id.equals(id)))
         .write(c.copyWith(updatedAt: Value(t), dirty: const Value(true)));
     if (c.deleted.present && c.deleted.value) {
+      await clearSummaryEdits(db, id);
       await (db.update(db.summaryTranslations)..where((s) => s.summaryId.equals(id))).write(SummaryTranslationsCompanion(
         deleted: const Value(true), content: const Value('{}'), updatedAt: Value(t), dirty: const Value(true),
       ));
     }
   });
+
+  Stream<List<SummaryEdit>> watchSummaryEdits(String id) =>
+      (db.select(db.summaryEdits)
+        ..where((r) => r.summaryId.equals(id) & r.deleted.equals(false))
+        ..orderBy([(r) => OrderingTerm.desc(r.updatedAt)])).watch();
+
+  Stream<List<RecordingNote>> watchSourceNotes(List<String> ids) =>
+      (db.select(db.recordingNotes)
+        ..where((n) => n.recordingId.isIn(ids) & n.deleted.equals(false))).watch();
+
+  static Future<void> clearSummaryEdits(AppDatabase db, String id) => db.customUpdate(
+    "UPDATE summary_edits SET markdown = '', deleted = 1, dirty = 1, updated_at = MAX(updated_at + 1, ?) "
+    "WHERE summary_id = ? AND (deleted = 0 OR markdown != '')",
+    variables: [Variable.withInt(nowMs()), Variable.withString(id)],
+    updates: {db.summaryEdits},
+  );
 
   /// Recheck the exact suggestion before adding an active task. Independent
   /// devices accepting the same suggestion create the same task identity.
@@ -519,6 +564,7 @@ class Repo {
         await updateSummary(s.id, SummariesCompanion(
           pendingActions: Value(jsonEncode(pending.map((a) => a.toJson()).toList())),
         ));
+        if (accept) await refreshTaskLines(s.id);
         return true;
       });
 
@@ -604,6 +650,7 @@ class Repo {
     final t = item.summaryId == null ? max(nowMs(), item.updatedAt + 1) : await _summaryEditTime(item.summaryId!);
     await (db.update(db.actionItems)..where((a) => a.id.equals(id)))
         .write(c.copyWith(updatedAt: Value(t), dirty: const Value(true)));
+    if (item.summaryId case final summaryId?) await refreshTaskLines(summaryId);
   });
 
   Future<void> deleteActionItem(String id) =>

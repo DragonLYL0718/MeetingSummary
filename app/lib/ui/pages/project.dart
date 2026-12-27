@@ -66,7 +66,7 @@ class _ProjectPageState extends ConsumerState<ProjectPage> {
               AddTodoButton(projectId: project.id, iconOnly: !context.isDesktop),
             ],
             if (tab == 'rec' && recs.isNotEmpty)
-              Btn(sel.selected.isEmpty ? tr('Select') : tr('Select all'), kind: BtnKind.ghost, dense: true,
+              Btn(tr('Select all {0}', [recs.length]), kind: BtnKind.ghost, dense: true,
                   onPressed: () => sel.selectAll(recs.map((r) => r.id))),
           ]),
           const SizedBox(height: 16),
@@ -170,7 +170,7 @@ class RecordingSelectionState extends ConsumerState<RecordingSelection> {
     }
 
     Future<void> delete() async {
-      if (!await confirm(context, tr('Delete {0} recordings?', [selected.length]), tr('Their transcripts and the audio on this device will be deleted.'))) return;
+      if (!await confirm(context, tr('Delete {0} recordings?', [selected.length]), tr('Their transcripts, personal notes and the audio on this device will be deleted.'))) return;
       final repo = ref.read(repoProvider);
       for (final id in selected.toList()) {
         await repo.deleteRecording(id);

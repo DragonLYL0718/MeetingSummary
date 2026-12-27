@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 
 import '../ai/gemini_retry.dart';
 import '../core/lang.dart';
+import '../core/summary_markdown.dart';
 import '../data/database.dart';
 import '../data/repo.dart';
 import '../data/summary_shares.dart';
@@ -45,11 +46,25 @@ final shareIssuesProvider = StreamProvider<Map<String, String>>((ref) => ref.wat
 /// row or the model prompt, even inside the encrypted envelope.
 String shareDocument(SummaryVersion version) => jsonEncode({
   'lang': version.language?.code ?? 'und',
-  ...version.content.toJson(),
-  'actions': [
-    for (final a in version.todos)
-      {'text': a.body, 'owner': a.owner, 'due': a.due, 'done': a.done},
-  ],
+  if (version.content.markdown.isNotEmpty) ...{
+    'title': version.content.title,
+    'blocks': [
+      for (final line in markdownLines(version.content.markdown))
+        if (line.kind != MarkdownKind.fence) {
+          'kind': line.kind.name,
+          'text': line.text,
+          if (line.level > 0) 'level': line.level,
+          if (line.marker.isNotEmpty) 'marker': line.marker,
+          if (line.task case final task?) ...{'owner': task.owner, 'due': task.due, 'done': task.done},
+        },
+    ],
+  } else ...{
+    ...version.content.toJson(),
+    'actions': [
+      for (final a in version.todos)
+        {'text': a.body, 'owner': a.owner, 'due': a.due, 'done': a.done},
+    ],
+  },
   'labels': version.labels,
 });
 
@@ -247,7 +262,9 @@ class Sharing {
     if (revision == null || revision <= row.revision || expiredShare(row)) return;
     final secret = await keys(row);
     if (_closed) return;
-    final version = await ref.read(summaryLanguagesProvider).load(row.summaryId, Lang.decode(row.language));
+    final version = await ref.read(summaryLanguagesProvider).load(
+      row.summaryId, Lang.decode(row.language), refresh: false, create: false,
+    );
     final box = await secret.sealContent(shareDocument(version));
     if (_closed) return;
     final current = await repo.shareById(row.id);

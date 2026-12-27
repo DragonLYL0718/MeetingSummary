@@ -27,15 +27,51 @@ Use `flutter run -d <device-id>` to launch the app. For macOS window changes, ch
 | [lib/core](lib/core/) · [lib/data](lib/data/) | Models, project memory, Drift schema, and repository operations |
 | [lib/audio](lib/audio/) | Capture, mixing, import, WAV files, and browser audio chunks |
 | [lib/ai](lib/ai/) | Gemini clients, model selection, transcription, translation, and summaries |
+| [lib/local](lib/local/) · [assets/local](assets/local/) | Offline live recognition, translation, verified pack storage and bundled worker runtimes |
 | [lib/sync](lib/sync/) · [Firestore rules](../firebase/firestore.rules) | Firebase Auth, device sign-in, and Firestore replication |
 
 The native runners handle platform-specific audio. Start with [iOS](ios/Runner/), [macOS](macos/Runner/), [Windows](windows/runner/), or [Android](android/app/src/main/kotlin/top/rayleighlin/meeting_summary/). The [web shell](web/) loads the browser database worker and Google sign-in helper.
+
+## Local caption checks
+
+The [speech engine](assets/local/speech/NOTICE.txt) accepts original Vosk ZIPs from a pinned mirror. The [translation engine](assets/local/translation/NOTICE.txt) loads Mozilla's compressed Firefox models. Executable code ships with the app. Only data files are installed on demand. Each installation is checked against the bundled byte counts and SHA-256 values. Model loading checks the bytes again. A worker decompresses into memory and releases its state when the session ends. On devices with limited memory, test larger packs and two-step translations separately.
+
+The five targets share a Dart controller, 16 kHz mono PCM input, and WebAssembly workers. The browser uses workers directly. Native apps use private, headless web views with no remote document or microphone access. Windows requires WebView2 and Android needs a current system WebView. The browser needs HTTPS or localhost, Cache Storage, WebAssembly and blob workers. Opening the web app itself from a cold start can still require network access.
+
+Run the offline unit tests and catalog checks from this directory.
+
+```sh
+flutter test
+node --test tool/speech_test.mjs tool/translation_test.mjs
+```
+
+For an opt-in end-to-end check on a native target, run `flutter run --release -d macos -t tool/local_runtime_check.dart --dart-define=TEST_VOSK_DIGITS=true` or use a different device ID. This downloads the English speech model, two translation packs and the [Vosk number sample](https://github.com/alphacep/vosk-api/blob/master/python/example/test.wav) into a temporary test session. Omit the define for four seconds of silence. No saved recordings or credentials are read.
+
+For the browser integration test, set `VOSK_TEST_MODEL` to the English ZIP, `BERGAMOT_MODELS` to a directory containing `moz-en-zh/` and `moz-ja-en/` with their catalog filenames, and optionally `VOSK_TEST_WAV` to the number sample. Run `node tool/local_browser_test.mjs` with Chrome, Node 22+ and the Flutter SDK available. The loopback server checks hashes before serving these fixtures and closes before inference.
+
+| Target | Checks performed | Remaining checks |
+| --- | --- | --- |
+| macOS | Apple silicon release build, model downloads, Vosk number sample, English to Chinese and Japanese via English to Chinese | Long recordings and mixed live audio |
+| Web | Release build, Chrome offline integration with the number sample and both translations, WebKit workers | Long meetings, eviction under pressure and additional browsers |
+| iOS and iPadOS | Unsigned device build, iPhone 17 simulator on iOS 27.3 with the number sample and both translations | Physical devices, locking, interruptions and memory pressure |
+| Android | Shared logic and mobile layouts | APK, foreground service with screen locked and device performance |
+| Windows | Shared logic and desktop layouts | Windows build, WebView2, microphone and loopback capture |
+
+On macOS and the iPhone simulator, the 8.3-second English number sample produced 13 partial updates and three final segments. Both runs returned the trailing words on stop. In Chrome and WebKit the middle digit string contained recognition errors. The Japanese and Mandarin speech packs were checked with silence, which tests loading and decoding only. The Japanese translation test uses a text sentence. Results on this small sample do not predict accuracy or latency during a meeting.
+
+For catalog updates see [the Vosk bundling instructions](tool/vendor_vosk.mjs) and [the Mozilla release catalog generator](tool/translation_catalog.mjs). Review compatibility, sizes, licenses and exact hashes before changing a release. Run `node tool/pin_local_assets.mjs` after changing a catalog or runtime. Recheck the tables and counts in the user guide. Tests exercise selected directions and cannot establish recognition accuracy for every pack.
+
+## Recording notes and summary edits
+
+Schema 7 adds per-recording notes and summary revisions. [Note drafts](lib/data/recording_notes.dart) stay in local key-value storage until the user confirms the save. Only saved notes enter summary prompts and sync. The [update preview](lib/ai/summary_update.dart) compares note fingerprints and applies proposed changes to the latest saved text after review.
+
+The [editor](lib/data/summary_editor.dart) converts a structured summary to Markdown when editing begins. The saved summary holds the current source and an ordered list of task IDs. Keep both in the same transaction as linked to-do changes. Independent revisions preserve concurrent edits for review. Test task mapping with [editor tests](test/summary_editor_test.dart) and delayed sync with [Firestore tests](test/firestore_sync_test.dart).
 
 ## Summary sharing
 
 Use Node 22.13 or newer for the Dart-to-reader interoperability test and the [Worker tests](../sharing/README.md). Run `node --test ../sharing/test/*.test.mjs` from this directory. The tests use synthetic meetings, an in-memory SQLite database and the browser reader's Web Crypto module.
 
-The [sharing controller](lib/state/summary_sharing.dart) publishes updates for active links. The [language controller](lib/state/summary_languages.dart) reuses saved translations. The [device authorization service](lib/state/share_authority.dart) stores the management key in secure storage scoped to the library. Check link creation, translation, offline retries and revocation using the [local service](../sharing/README.md#local-verification).
+The [sharing controller](lib/state/summary_sharing.dart) publishes updates for active links. The [language controller](lib/state/summary_languages.dart) reuses saved translations. A translated link keeps its last published text until the user syncs that language. Release the [reader](web/share/reader.js) with the editor so existing links can display Markdown blocks. The [device authorization service](lib/state/share_authority.dart) stores the management key in secure storage scoped to the library. Check link creation, translation, offline retries and revocation using the [local service](../sharing/README.md#local-verification).
 
 The web build includes the standalone reader in `build/web/share/`. On Vercel, run `node tool/configure_share_proxy.mjs` after building with `SHARE_WORKER_ORIGIN` set to the HTTPS Worker origin. CI reads this from the corresponding repository variable. The generated `vercel.json` contains no rewrite when the variable is unset.
 

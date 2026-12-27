@@ -11,12 +11,14 @@ import '../ai/gemini_client.dart';
 import '../ai/gemini_retry.dart';
 import '../ai/refiner.dart';
 import '../ai/summarizer.dart';
+import '../ai/summary_update.dart';
 import '../audio/audio_import.dart';
 import '../audio/audio_store.dart';
 import '../audio/wav.dart';
 import '../core/lang.dart';
 import '../core/models.dart';
 import '../data/database.dart';
+import '../data/recording_notes.dart';
 import '../data/refine_checkpoint.dart';
 import '../data/repo.dart';
 import '../data/voice_store.dart';
@@ -120,6 +122,7 @@ class Jobs {
     required String? projectId,
     required String title,
     required Future<bool?> Function() keepAudioIfEmpty,
+    bool incomplete = false,
     RecordingDefaults? defaults,
   }) => _track(() async {
     final defaultPolicy = defaults?.audioPolicy ?? _settings.audioPolicy;
@@ -131,16 +134,24 @@ class Jobs {
     var deleteAudio = false;
     if (policy == AudioPolicy.none) {
       deleteAudio = (await _repo.bestTranscript(id))?.plainText.trim().isNotEmpty ?? false;
-      if (!deleteAudio) {
+      if (!deleteAudio || incomplete) {
         final keep = await keepAudioIfEmpty();
         if (keep == null) return null;
-        if (!keep) {
+        if (!keep && !deleteAudio) {
           await _repo.deleteRecording(id);
           return SaveResult.discarded;
         }
+        deleteAudio = !keep;
       }
     }
-    await _repo.updateRecording(id, RecordingsCompanion(projectId: Value(projectId), title: Value(title)));
+    final changes = RecordingsCompanion(projectId: Value(projectId), title: Value(title));
+    // Drafts are closed for input after stop. Only a recording with drafts
+    // needs to atomically publish the notes and update its metadata.
+    if ((await _repo.recordingNoteDrafts(id)).isEmpty) {
+      await _repo.updateRecording(id, changes);
+    } else {
+      await _repo.saveRecordingNoteDrafts(id, changes: changes);
+    }
     if (deleteAudio) await _repo.deleteAudio(rec);
     if (policy != AudioPolicy.none && autoRefine && _settings.hasGemini) {
       unawaited(refine(id, defaultPolicy: defaultPolicy).catchError((_) {}));
@@ -337,6 +348,15 @@ class Jobs {
     required List<String> recordingIds,
     required String templateId,
     String extra = '',
+  }) async => (await _summaryInput(
+    projectId: projectId, recordingIds: recordingIds, templateId: templateId, extra: extra,
+  )).prompt;
+
+  Future<SummaryInput> _summaryInput({
+    required String? projectId,
+    required List<String> recordingIds,
+    required String templateId,
+    String extra = '',
   }) async {
     final project = projectId == null ? null : await _repo.project(projectId);
     final memory = projectId == null ? '' : await _repo.currentMemory(projectId);
@@ -344,21 +364,22 @@ class Jobs {
     final sources = <SourceRecording>[];
     for (final r in recs) {
       final t = await _repo.bestTranscript(r.id);
-      sources.add(SourceRecording(r, t == null ? const [] : Segment.decodeList(t.segments)));
+      sources.add(SourceRecording(r, t == null ? const [] : Segment.decodeList(t.segments),
+          await _repo.recordingNotes(r.id)));
     }
     final instructions = [
       templateById(templateId).instructions,
       if ((project?.summaryPrompt ?? '').trim().isNotEmpty) project!.summaryPrompt.trim(),
       if (extra.trim().isNotEmpty) extra.trim(),
     ].join('\n');
-    return buildPrompt(
+    return SummaryInput(buildPrompt(
       project: project,
       memory: memory,
       instructions: instructions,
       sources: sources,
       speakerNames: speakerNames(project),
       people: await _repo.voiceNames(),
-    );
+    ), sources);
   }
 
   Future<String> createSummary({
@@ -378,7 +399,7 @@ class Jobs {
     final models = GeminiModels(settings.summaryModel, settings.summaryFallbackModel);
     final language = Lang.decode(replacing?.language) ?? Lang(L10n.code, L10n.name);
     StateError missingSource() => StateError(tr('A recording or its project was deleted. Summary generation stopped.'));
-    final prompt = await buildSummaryPrompt(
+    final input = await _summaryInput(
       projectId: projectId,
       recordingIds: recordingIds,
       templateId: templateId,
@@ -389,7 +410,8 @@ class Jobs {
     final result = await control.run(
       (model, abort) {
         if (client != _client()) throw StateError(tr('The API key changed. Please generate the summary again.'));
-        return summarize(client, model: model, prompt: prompt, language: language.name, abortTrigger: abort);
+        return summarize(client, model: model, prompt: input.prompt, noteRefs: input.refs,
+            language: language.name, abortTrigger: abort);
       },
       models: models,
       beforeAttempt: () async {
@@ -408,7 +430,8 @@ class Jobs {
       title: c.title.isEmpty ? tr('Summary') : c.title,
       content: c,
       model: models.current,
-      prompt: prompt,
+      prompt: input.prompt,
+      noteVersions: input.versions,
       suggestions: result.suggestions,
       replacing: replacing,
       language: (result.language ?? language).encode(),
@@ -418,7 +441,47 @@ class Jobs {
     return id;
   });
 
+  /// This request has no publishing side effects. The editor rechecks the
+  /// sources inside its save transaction, after the user reviews the diff.
+  Future<({String markdown, SummaryInput input})> previewNoteUpdate(
+    Summary summary, String markdown, GeminiControl control, {RetryProgress? onProgress}
+  ) => _track(() async {
+    final repo = _repo;
+    final client = _client();
+    final ids = (jsonDecode(summary.recordingIds) as List).cast<String>();
+    final input = await _summaryInput(projectId: summary.projectId, recordingIds: ids, templateId: 'general');
+    final unregister = ref.onDispose(control.stop);
+    try {
+      final proposal = await control.run(
+        (model, abort) => proposeSummaryUpdate(client, model: model, input: input, summary: summary,
+            markdown: markdown, abort: abort),
+        models: GeminiModels(_settings.summaryModel, _settings.summaryFallbackModel),
+        waitToRetry: waitToRetry,
+        onProgress: onProgress,
+        beforeAttempt: () async {
+          if (client != _client()) throw StateError(tr('The API key changed. Please generate the summary again.'));
+          if (!await repo.summarySourcesExist(summary.projectId, ids)) {
+            throw StateError(tr('A recording or its project was deleted. Summary generation stopped.'));
+          }
+        },
+      );
+      return (markdown: proposal, input: input);
+    } finally {
+      unregister();
+    }
+  });
+
+  Future<void> validateNoteUpdate(Summary summary, SummaryInput input) async {
+    final ids = (jsonDecode(summary.recordingIds) as List).cast<String>();
+    final next = await _summaryInput(projectId: summary.projectId, recordingIds: ids, templateId: 'general');
+    if (input.prompt != next.prompt || jsonEncode(input.versions) != jsonEncode(next.versions) ||
+        !await _repo.summarySourcesExist(summary.projectId, ids)) {
+      throw StateError(tr('The notes or transcript changed. Review a new preview before saving.'));
+    }
+  }
+
   /// Closes recordings that were still open when the app last quit.
+  /// Note drafts remain local for explicit review on the recording page.
   Future<void> recoverUnfinished() async {
     for (final r in await _repo.unfinishedRecordings()) {
       final ms = r.audioPath == null ? 0 : await ref.read(audioStoreProvider).repair(r.audioPath!);

@@ -114,6 +114,40 @@ void main() {
     await tester.pumpAndSettle();
   });
 
+  testWidgets('select all shows the project recording count even with a partial selection', (tester) async {
+    L10n.use('zh-Hans', '简体中文', zh);
+    await showPage(tester, const Size(360, 800), page: ProjectPage(projectId: project));
+    expect(find.textContaining('全选'), findsNothing);
+    for (var i = 0; i < 15; i++) {
+      await repo.insertRecording(RecordingsCompanion.insert(
+        id: 'r$i',
+        projectId: Value(i == 0 ? null : project),
+        title: 'Recording $i',
+        startedAt: i,
+        endedAt: Value(i + 1000),
+        createdAt: i,
+        updatedAt: i,
+      ));
+    }
+    await tester.pumpAndSettle();
+    await tap(tester, find.text('全选 14 段'));
+    expect(find.text('已选 14 段'), findsOneWidget);
+    await tap(tester, find.byType(Checkbox).first);
+    expect(find.text('已选 13 段'), findsOneWidget);
+    await tap(tester, find.text('全选 14 段'));
+    expect(find.text('已选 14 段'), findsOneWidget);
+    await tap(tester, find.byTooltip('取消选择'));
+    expect(find.text('已选 14 段'), findsNothing);
+    tester.view.physicalSize = const Size(1200, 900);
+    await repo.moveRecordings(['r1'], null);
+    await tester.pumpAndSettle();
+    expect(find.text('全选 13 段'), findsOneWidget);
+    await tap(tester, find.text('总结 1'));
+    expect(find.textContaining('全选'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpAndSettle();
+  });
+
   testWidgets('removing the last project to-do updates its count and clears the card', (tester) async {
     L10n.use('zh-Hans', '简体中文', zh);
     await showPage(tester, const Size(420, 800), page: ProjectPage(projectId: project));

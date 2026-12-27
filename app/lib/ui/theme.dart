@@ -22,6 +22,7 @@ class AppColors extends ThemeExtension<AppColors> {
     required this.recordSoft,
     required this.amber,
     required this.amberSoft,
+    required this.onAmberSoft,
     required this.green,
     required this.greenSoft,
     required this.blueSoft,
@@ -39,7 +40,7 @@ class AppColors extends ThemeExtension<AppColors> {
 
   final Color page, canvas, subtle, selected, inverse, border, borderStrong;
   final Color text1, text2, text3, onBrand, brand, accent;
-  final Color record, recordSoft, amber, amberSoft, green, greenSoft, blueSoft;
+  final Color record, recordSoft, amber, amberSoft, onAmberSoft, green, greenSoft, blueSoft;
   final Color projectBlue, violet;
   final Color glassFill, glassStrong, glassHighlight, glassEdge, shadow;
   final Color dialog, scrim, hover;
@@ -62,6 +63,7 @@ class AppColors extends ThemeExtension<AppColors> {
     recordSoft: Color(0xFFFCE9E8),
     amber: Color(0xFFE08600),
     amberSoft: Color(0xFFFFF2DC),
+    onAmberSoft: Color(0xFF754600),
     green: Color(0xFF1C8742),
     greenSoft: Color(0xFFE2F3E8),
     blueSoft: Color(0xFFE3F2F5),
@@ -78,35 +80,36 @@ class AppColors extends ThemeExtension<AppColors> {
   );
 
   static const dark = AppColors(
-    page: Color(0xFF061118),
-    canvas: Color(0xFF0D1B23),
-    subtle: Color(0xFF16252E),
-    selected: Color(0xFF0F3540),
-    inverse: Color(0xFFE1EAEC),
-    border: Color(0xFF2C373E),
-    borderStrong: Color(0xFF405059),
-    text1: Color(0xFFE1EAEC),
-    text2: Color(0xFFA1ADB2),
-    text3: Color(0xFF89949A),
-    onBrand: Color(0xFF061118),
-    brand: Color(0xFF32CDE3),
-    accent: Color(0xFF32CDE3),
-    record: Color(0xFFFF5A52),
-    recordSoft: Color(0xFF3A1A1C),
-    amber: Color(0xFFFFB547),
-    amberSoft: Color(0xFF3A2A10),
-    green: Color(0xFF58C97D),
-    greenSoft: Color(0xFF12301E),
-    blueSoft: Color(0xFF0F2E36),
-    projectBlue: Color(0xFF7FA2FF),
-    violet: Color(0xFFA57BFF),
-    glassFill: Color(0x941B2C36),
-    glassStrong: Color(0xD11B2C36),
-    glassHighlight: Color(0x29FFFFFF),
-    glassEdge: Color(0x73000000),
-    shadow: Color(0x59000000),
-    dialog: Color(0xF2182832),
-    scrim: Color(0x80000000),
+    page: Color(0xFF10141B),
+    canvas: Color(0xFF1C232E),
+    subtle: Color(0xFF252F3D),
+    selected: Color(0xFF1F4651),
+    inverse: Color(0xFFEDF2F8),
+    border: Color(0xFF364150),
+    borderStrong: Color(0xFF788A9E),
+    text1: Color(0xFFEDF2F8),
+    text2: Color(0xFFB7C4D4),
+    text3: Color(0xFFA0AFC2),
+    onBrand: Color(0xFF0B1921),
+    brand: Color(0xFF72DCE3),
+    accent: Color(0xFF58C6D3),
+    record: Color(0xFFFF8076),
+    recordSoft: Color(0xFF492A32),
+    amber: Color(0xFFFFC471),
+    amberSoft: Color(0xFF413220),
+    onAmberSoft: Color(0xFFFFD08A),
+    green: Color(0xFF76D6A1),
+    greenSoft: Color(0xFF1C3B32),
+    blueSoft: Color(0xFF1C3744),
+    projectBlue: Color(0xFF92B2FF),
+    violet: Color(0xFFBA9CFF),
+    glassFill: Color(0xD11B2330),
+    glassStrong: Color(0xEB303D4C),
+    glassHighlight: Color(0x12FFFFFF),
+    glassEdge: Color(0x29D1E2F5),
+    shadow: Color(0x33000000),
+    dialog: Color(0xFA232C39),
+    scrim: Color(0x9905080E),
     hover: Color(0x12FFFFFF),
   );
 
@@ -130,6 +133,7 @@ double get contentTopInset => macTitlebar > 0 ? macTitlebar - 24 : 0;
 
 extension Tokens on BuildContext {
   AppColors get c => Theme.of(this).extension<AppColors>()!;
+  bool get isDark => Theme.of(this).brightness == Brightness.dark;
   bool get isDesktop {
     final size = MediaQuery.sizeOf(this);
     // Keep the compact navigation on landscape iPhones and short iPad windows.
@@ -216,7 +220,7 @@ ThemeData buildTheme(Brightness b) {
     inputDecorationTheme: InputDecorationTheme(
       isDense: true,
       filled: true,
-      fillColor: c.canvas,
+      fillColor: b == Brightness.dark ? c.page : c.canvas,
       contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
       hintStyle: TextStyle(color: c.text3, fontSize: 14),
       border: border(c.borderStrong),

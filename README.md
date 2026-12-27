@@ -7,7 +7,7 @@ Record or import a meeting, follow the transcript as people speak, and turn one 
 ## Record your first meeting
 
 1. Open the web app or install a build below. You can record audio without an account or API key. Leave **Default audio retention** set to **Keep on the recording device** if you want to transcribe it later.
-2. For Gemini, create an API key in [Google AI Studio](https://aistudio.google.com/). Open **Settings → Models and API key**, paste the key, and choose **Save and verify**. On supported [iPhones and iPads](#iphone-and-ipad) and [Macs](#on-device-captions-on-mac), you can also use on-device captions without a key.
+2. For Gemini, create an API key in [Google AI Studio](https://aistudio.google.com/). Open **Settings → Models and API key**, paste the key, and choose **Save and verify**. For captions without a key, use [local language packs](#local-language-packs) or the system services on supported [iPhones and iPads](#iphone-and-ipad) and [Macs](#on-device-captions-on-mac).
 3. Choose **Start recording** or **Import audio file**. On desktop, select the microphone, system audio, or both on the Home page. During a recording, you can pause, add markers, and turn on translation.
 4. Save the recording to a project or leave it in **Unfiled**. Open the recording to review the transcript, jump to a sentence in the audio, or choose **Summarize**.
 
@@ -27,6 +27,18 @@ Open a successful [Build run on main](https://github.com/DragonLYL0718/MeetingSu
 | iPhone and iPad | [Build with Xcode](app/README.md#ios-development) | Requires iOS or iPadOS 15 or later. CI checks an unsigned build. Installation on a device requires signing. |
 | Web | `MeetingSummary-web` | Use the [hosted app](https://meeting.rayleigh-lin.top) or serve the extracted files over HTTPS. The browser captures microphone audio only. |
 
+## Local language packs
+
+1. In **Settings → Live services**, select **Local** independently for transcription and translation. Choose one spoken language for local captions. You can override it for a project without changing the languages used for Gemini refinement.
+2. Choose a translation target and enable live translation if you want bilingual captions. Download the suggested packs before recording or open **Manage language packs** to search, check sizes and delete unused packs. Downloads begin only when you request them.
+3. If a pack is missing, start recording anyway. You can download it from the live page. Transcription starts with new audio once the speech pack is installed. A missing translation pack leaves the original captions visible. Earlier gaps are not filled automatically. Keep the audio if you might need to recover missing text later.
+
+The [Vosk speech catalog](app/assets/local/speech/catalog.json) covers 29 languages. The [Mozilla translation catalog](app/assets/local/translation/catalog.json) has 114 directions between English and 57 other language codes, counting Simplified and Traditional Chinese separately. For Japanese to Chinese, download Japanese speech, Japanese to English and English to Chinese. The app reuses the English to Chinese pack and saves only the final translation alongside the original. Esperanto, Georgian, Kazakh, Kyrgyz, Tajik and Uzbek currently have local speech packs only.
+
+Packs are shared by libraries on this device. Mobile systems and browsers may evict cached files. On the web, open the app and install packs while online, then keep the tab open for offline use. See [runtime requirements and tested combinations](app/README.md#local-caption-checks).
+
+**Privacy.** Local services process audio or captions on this device and never fall back to Gemini. Selecting Gemini for either live service sends that service its input. Import, refinement, summaries and optional sync keep their existing settings. To keep a meeting on the device, select local services, disable automatic refinement and sync, and avoid cloud actions.
+
 ## iPhone and iPad
 
 - **Recording.** Tap the microphone and allow access. You can lock the screen during a recording. The app uses the active microphone, including compatible Bluetooth headsets. It does not capture another app's call audio. After an interruption, check the timer and tap **Resume** if recording is still paused.
@@ -37,7 +49,7 @@ Open a successful [Build run on main](https://github.com/DragonLYL0718/MeetingSu
 
 ## On-device captions on Mac
 
-On a supported Mac running macOS 26 or later, open **Settings → Live services**. Choose **Gemini** or **macOS** separately for **Live transcript** and **Live translation**. Both default to Gemini. Changes apply to the next recording in this library.
+On a supported Mac running macOS 26 or later, open **Settings → Live services**. Choose **Gemini**, **Local** or **macOS** separately for transcription and translation. Both default to Gemini. Changes apply to the next recording in this library.
 
 - **Transcription** uses the first speech language set for the project or, if the project has no preference, the first language in Settings. With neither set, it uses the Mac's language. The first use may download a speech model. The app buffers up to one minute of audio for live transcription while the model loads.
 - **Translation** uses Apple's installed language models. [Download both languages](https://support.apple.com/guide/mac-help/mchldd8b3c15/mac) under **System Settings → General → Language & Region → Translation Languages**. Choose a translation target on the Home page or in project settings, then turn on live translation.
@@ -56,13 +68,25 @@ On a supported Mac running macOS 26 or later, open **Settings → Live services*
 - **Keep project context.** Set the project's languages, custom terms, speakers, and summary instructions. Review suggested changes to project memory, accept or dismiss each change, and restore earlier versions.
 - **Choose a language.** English and Simplified Chinese are built in. Gemini can translate the interface into other languages and the app caches the result. You can enter speech and translation languages by name.
 
+## Take notes during a recording
+
+Choose **Take notes** and start typing. Each note shows the recording time of the first character. The timestamp is a label. Choose **Add note** to start another one or **Done** to keep the last entry and return to the recording. Drafts stay on this device until you confirm the recording save. If the app closes unexpectedly, open the recording to save or discard recovered notes.
+
+In the recording details, add, edit or delete notes. During playback a new note uses the position where you start typing. Without audio, enter a time within the recording. Removing the audio keeps the notes. Deleting the recording removes its notes.
+
 ## Update, translate and share a summary
+
+Summaries use saved notes alongside the selected transcripts. Information supported only by a note belongs under open questions with a personal-note label and timestamp. Check the wording before sharing. Saved generation prompts can retain earlier note text even after a note changes or is deleted.
+
+Choose **Edit summary** to edit the original Markdown and **Preview** to check its appearance. Use `- [ ] Send draft @Sam 📅 05/11` for an open task and `- [x]` for a completed one. Review task changes when saving. Removing a line keeps the global to-do unless you explicitly choose to delete it. Editing a linked to-do in the global list changes its task line and leaves the surrounding meeting record intact.
+
+After a note changes, choose **Update now** to review suggested changes against your latest saved summary. **Update later** keeps the current text and an entry point for a later review. Only applying the preview changes the summary and its original-language links.
 
 Open the same recording or select the same set of recordings in a project. **Summarize again** lets you update a specific summary or save a separate one. Updating replaces that summary after generation succeeds. Existing to-dos keep their status. Review the new suggestions to add any you want.
 
-Choose **Add language** on the summary page to translate the summary and its current to-dos with Gemini. Use the language menu to switch between saved copies. The app keeps one current copy per language. A stale translation refreshes when you open it or when a shared link needs it. Translating uses your Gemini quota.
+Choose **Add language** to translate the summary and its current to-dos with Gemini. After saving edits, use **Sync now** to update selected languages or **Sync later** to keep the previous translations. Switching languages and reopening a link do not request a new translation. Use **Sync translations** when ready. Translating uses your Gemini quota.
 
-**Share link** requires a [configured sharing service](sharing/README.md). Pick a language and expiration, preview the content, then create the invitation. Readers can open it without an account. They see only that summary in the selected language, including its current to-dos. Check the preview for sensitive details.
+**Share link** requires a [configured sharing service](sharing/README.md). Pick a language and expiration, preview the content, then create the invitation. Readers can open it without an account. They see the selected summary and its to-dos, including any note-based text and its source labels. The full note list and generation prompt stay private. An older translation link can still show deleted details until the new translation is published. Revoke the link if access must end sooner.
 
 - **Password protection** generates an editable password. The invitation puts the password on a separate line. Clear **Include password when copying** to copy only the URL and send the password separately. Anyone with the complete invitation can read the summary.
 - **Shared links** lets you copy an invitation again, change its expiration or revoke it. Each link follows updates to its own summary. An authorized device must run the app online to publish changes. If translation or publishing fails, readers see the last successful copy. Revocation takes effect when the service confirms it and cannot erase downloaded copies.
@@ -154,4 +178,4 @@ flutter run -d macos
 
 Replace `macos` with `windows`, `chrome`, or an Android or iOS device ID from `flutter devices`.
 
-The [developer guide](app/README.md) covers the source layout, checks, and release builds. The [original architecture proposal](docs/architecture.html) is in Chinese. [Design mockups](docs/design/) and the [Figma file](https://www.figma.com/design/La19hlUs0buRazCRTcA2qX) show the initial layouts.
+The [developer guide](app/README.md) covers the source layout, checks, and release builds. The [original architecture proposal](docs/architecture.html) is in Chinese. The [Figma screen index](https://www.figma.com/design/La19hlUs0buRazCRTcA2qX/MeetingSummary-App-Design?node-id=75-170) links to the editable designs. Update the affected frames and shared components with each UI change. The [original mockups](docs/design/) are historical snapshots.

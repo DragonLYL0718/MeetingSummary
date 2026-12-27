@@ -2362,6 +2362,516 @@ class RecordingsCompanion extends UpdateCompanion<Recording> {
   }
 }
 
+class $RecordingNotesTable extends RecordingNotes
+    with TableInfo<$RecordingNotesTable, RecordingNote> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $RecordingNotesTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _recordingIdMeta = const VerificationMeta(
+    'recordingId',
+  );
+  @override
+  late final GeneratedColumn<String> recordingId = GeneratedColumn<String>(
+    'recording_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _msMeta = const VerificationMeta('ms');
+  @override
+  late final GeneratedColumn<int> ms = GeneratedColumn<int>(
+    'ms',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _bodyMeta = const VerificationMeta('body');
+  @override
+  late final GeneratedColumn<String> body = GeneratedColumn<String>(
+    'body',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<int> createdAt = GeneratedColumn<int>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<int> updatedAt = GeneratedColumn<int>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _deletedMeta = const VerificationMeta(
+    'deleted',
+  );
+  @override
+  late final GeneratedColumn<bool> deleted = GeneratedColumn<bool>(
+    'deleted',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("deleted" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _dirtyMeta = const VerificationMeta('dirty');
+  @override
+  late final GeneratedColumn<bool> dirty = GeneratedColumn<bool>(
+    'dirty',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("dirty" IN (0, 1))',
+    ),
+    defaultValue: const Constant(true),
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    recordingId,
+    ms,
+    body,
+    createdAt,
+    updatedAt,
+    deleted,
+    dirty,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'recording_notes';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<RecordingNote> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('recording_id')) {
+      context.handle(
+        _recordingIdMeta,
+        recordingId.isAcceptableOrUnknown(
+          data['recording_id']!,
+          _recordingIdMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_recordingIdMeta);
+    }
+    if (data.containsKey('ms')) {
+      context.handle(_msMeta, ms.isAcceptableOrUnknown(data['ms']!, _msMeta));
+    } else if (isInserting) {
+      context.missing(_msMeta);
+    }
+    if (data.containsKey('body')) {
+      context.handle(
+        _bodyMeta,
+        body.isAcceptableOrUnknown(data['body']!, _bodyMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_bodyMeta);
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_createdAtMeta);
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_updatedAtMeta);
+    }
+    if (data.containsKey('deleted')) {
+      context.handle(
+        _deletedMeta,
+        deleted.isAcceptableOrUnknown(data['deleted']!, _deletedMeta),
+      );
+    }
+    if (data.containsKey('dirty')) {
+      context.handle(
+        _dirtyMeta,
+        dirty.isAcceptableOrUnknown(data['dirty']!, _dirtyMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  RecordingNote map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return RecordingNote(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      recordingId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}recording_id'],
+      )!,
+      ms: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}ms'],
+      )!,
+      body: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}body'],
+      )!,
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}created_at'],
+      )!,
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}updated_at'],
+      )!,
+      deleted: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}deleted'],
+      )!,
+      dirty: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}dirty'],
+      )!,
+    );
+  }
+
+  @override
+  $RecordingNotesTable createAlias(String alias) {
+    return $RecordingNotesTable(attachedDatabase, alias);
+  }
+}
+
+class RecordingNote extends DataClass implements Insertable<RecordingNote> {
+  final String id;
+  final String recordingId;
+  final int ms;
+  final String body;
+  final int createdAt;
+  final int updatedAt;
+  final bool deleted;
+  final bool dirty;
+  const RecordingNote({
+    required this.id,
+    required this.recordingId,
+    required this.ms,
+    required this.body,
+    required this.createdAt,
+    required this.updatedAt,
+    required this.deleted,
+    required this.dirty,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['recording_id'] = Variable<String>(recordingId);
+    map['ms'] = Variable<int>(ms);
+    map['body'] = Variable<String>(body);
+    map['created_at'] = Variable<int>(createdAt);
+    map['updated_at'] = Variable<int>(updatedAt);
+    map['deleted'] = Variable<bool>(deleted);
+    map['dirty'] = Variable<bool>(dirty);
+    return map;
+  }
+
+  RecordingNotesCompanion toCompanion(bool nullToAbsent) {
+    return RecordingNotesCompanion(
+      id: Value(id),
+      recordingId: Value(recordingId),
+      ms: Value(ms),
+      body: Value(body),
+      createdAt: Value(createdAt),
+      updatedAt: Value(updatedAt),
+      deleted: Value(deleted),
+      dirty: Value(dirty),
+    );
+  }
+
+  factory RecordingNote.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return RecordingNote(
+      id: serializer.fromJson<String>(json['id']),
+      recordingId: serializer.fromJson<String>(json['recordingId']),
+      ms: serializer.fromJson<int>(json['ms']),
+      body: serializer.fromJson<String>(json['body']),
+      createdAt: serializer.fromJson<int>(json['createdAt']),
+      updatedAt: serializer.fromJson<int>(json['updatedAt']),
+      deleted: serializer.fromJson<bool>(json['deleted']),
+      dirty: serializer.fromJson<bool>(json['dirty']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'recordingId': serializer.toJson<String>(recordingId),
+      'ms': serializer.toJson<int>(ms),
+      'body': serializer.toJson<String>(body),
+      'createdAt': serializer.toJson<int>(createdAt),
+      'updatedAt': serializer.toJson<int>(updatedAt),
+      'deleted': serializer.toJson<bool>(deleted),
+      'dirty': serializer.toJson<bool>(dirty),
+    };
+  }
+
+  RecordingNote copyWith({
+    String? id,
+    String? recordingId,
+    int? ms,
+    String? body,
+    int? createdAt,
+    int? updatedAt,
+    bool? deleted,
+    bool? dirty,
+  }) => RecordingNote(
+    id: id ?? this.id,
+    recordingId: recordingId ?? this.recordingId,
+    ms: ms ?? this.ms,
+    body: body ?? this.body,
+    createdAt: createdAt ?? this.createdAt,
+    updatedAt: updatedAt ?? this.updatedAt,
+    deleted: deleted ?? this.deleted,
+    dirty: dirty ?? this.dirty,
+  );
+  RecordingNote copyWithCompanion(RecordingNotesCompanion data) {
+    return RecordingNote(
+      id: data.id.present ? data.id.value : this.id,
+      recordingId: data.recordingId.present
+          ? data.recordingId.value
+          : this.recordingId,
+      ms: data.ms.present ? data.ms.value : this.ms,
+      body: data.body.present ? data.body.value : this.body,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+      deleted: data.deleted.present ? data.deleted.value : this.deleted,
+      dirty: data.dirty.present ? data.dirty.value : this.dirty,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('RecordingNote(')
+          ..write('id: $id, ')
+          ..write('recordingId: $recordingId, ')
+          ..write('ms: $ms, ')
+          ..write('body: $body, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('deleted: $deleted, ')
+          ..write('dirty: $dirty')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    recordingId,
+    ms,
+    body,
+    createdAt,
+    updatedAt,
+    deleted,
+    dirty,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is RecordingNote &&
+          other.id == this.id &&
+          other.recordingId == this.recordingId &&
+          other.ms == this.ms &&
+          other.body == this.body &&
+          other.createdAt == this.createdAt &&
+          other.updatedAt == this.updatedAt &&
+          other.deleted == this.deleted &&
+          other.dirty == this.dirty);
+}
+
+class RecordingNotesCompanion extends UpdateCompanion<RecordingNote> {
+  final Value<String> id;
+  final Value<String> recordingId;
+  final Value<int> ms;
+  final Value<String> body;
+  final Value<int> createdAt;
+  final Value<int> updatedAt;
+  final Value<bool> deleted;
+  final Value<bool> dirty;
+  final Value<int> rowid;
+  const RecordingNotesCompanion({
+    this.id = const Value.absent(),
+    this.recordingId = const Value.absent(),
+    this.ms = const Value.absent(),
+    this.body = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.deleted = const Value.absent(),
+    this.dirty = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  RecordingNotesCompanion.insert({
+    required String id,
+    required String recordingId,
+    required int ms,
+    required String body,
+    required int createdAt,
+    required int updatedAt,
+    this.deleted = const Value.absent(),
+    this.dirty = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       recordingId = Value(recordingId),
+       ms = Value(ms),
+       body = Value(body),
+       createdAt = Value(createdAt),
+       updatedAt = Value(updatedAt);
+  static Insertable<RecordingNote> custom({
+    Expression<String>? id,
+    Expression<String>? recordingId,
+    Expression<int>? ms,
+    Expression<String>? body,
+    Expression<int>? createdAt,
+    Expression<int>? updatedAt,
+    Expression<bool>? deleted,
+    Expression<bool>? dirty,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (recordingId != null) 'recording_id': recordingId,
+      if (ms != null) 'ms': ms,
+      if (body != null) 'body': body,
+      if (createdAt != null) 'created_at': createdAt,
+      if (updatedAt != null) 'updated_at': updatedAt,
+      if (deleted != null) 'deleted': deleted,
+      if (dirty != null) 'dirty': dirty,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  RecordingNotesCompanion copyWith({
+    Value<String>? id,
+    Value<String>? recordingId,
+    Value<int>? ms,
+    Value<String>? body,
+    Value<int>? createdAt,
+    Value<int>? updatedAt,
+    Value<bool>? deleted,
+    Value<bool>? dirty,
+    Value<int>? rowid,
+  }) {
+    return RecordingNotesCompanion(
+      id: id ?? this.id,
+      recordingId: recordingId ?? this.recordingId,
+      ms: ms ?? this.ms,
+      body: body ?? this.body,
+      createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+      deleted: deleted ?? this.deleted,
+      dirty: dirty ?? this.dirty,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (recordingId.present) {
+      map['recording_id'] = Variable<String>(recordingId.value);
+    }
+    if (ms.present) {
+      map['ms'] = Variable<int>(ms.value);
+    }
+    if (body.present) {
+      map['body'] = Variable<String>(body.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<int>(createdAt.value);
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<int>(updatedAt.value);
+    }
+    if (deleted.present) {
+      map['deleted'] = Variable<bool>(deleted.value);
+    }
+    if (dirty.present) {
+      map['dirty'] = Variable<bool>(dirty.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('RecordingNotesCompanion(')
+          ..write('id: $id, ')
+          ..write('recordingId: $recordingId, ')
+          ..write('ms: $ms, ')
+          ..write('body: $body, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('deleted: $deleted, ')
+          ..write('dirty: $dirty, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 class $TranscriptsTable extends Transcripts
     with TableInfo<$TranscriptsTable, Transcript> {
   @override
@@ -3752,6 +4262,463 @@ class SummariesCompanion extends UpdateCompanion<Summary> {
           ..write('language: $language, ')
           ..write('pendingActions: $pendingActions, ')
           ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('deleted: $deleted, ')
+          ..write('dirty: $dirty, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $SummaryEditsTable extends SummaryEdits
+    with TableInfo<$SummaryEditsTable, SummaryEdit> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $SummaryEditsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _summaryIdMeta = const VerificationMeta(
+    'summaryId',
+  );
+  @override
+  late final GeneratedColumn<String> summaryId = GeneratedColumn<String>(
+    'summary_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _parentsMeta = const VerificationMeta(
+    'parents',
+  );
+  @override
+  late final GeneratedColumn<String> parents = GeneratedColumn<String>(
+    'parents',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _markdownMeta = const VerificationMeta(
+    'markdown',
+  );
+  @override
+  late final GeneratedColumn<String> markdown = GeneratedColumn<String>(
+    'markdown',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<int> updatedAt = GeneratedColumn<int>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _deletedMeta = const VerificationMeta(
+    'deleted',
+  );
+  @override
+  late final GeneratedColumn<bool> deleted = GeneratedColumn<bool>(
+    'deleted',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("deleted" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _dirtyMeta = const VerificationMeta('dirty');
+  @override
+  late final GeneratedColumn<bool> dirty = GeneratedColumn<bool>(
+    'dirty',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("dirty" IN (0, 1))',
+    ),
+    defaultValue: const Constant(true),
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    summaryId,
+    parents,
+    markdown,
+    updatedAt,
+    deleted,
+    dirty,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'summary_edits';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<SummaryEdit> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('summary_id')) {
+      context.handle(
+        _summaryIdMeta,
+        summaryId.isAcceptableOrUnknown(data['summary_id']!, _summaryIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_summaryIdMeta);
+    }
+    if (data.containsKey('parents')) {
+      context.handle(
+        _parentsMeta,
+        parents.isAcceptableOrUnknown(data['parents']!, _parentsMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_parentsMeta);
+    }
+    if (data.containsKey('markdown')) {
+      context.handle(
+        _markdownMeta,
+        markdown.isAcceptableOrUnknown(data['markdown']!, _markdownMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_markdownMeta);
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_updatedAtMeta);
+    }
+    if (data.containsKey('deleted')) {
+      context.handle(
+        _deletedMeta,
+        deleted.isAcceptableOrUnknown(data['deleted']!, _deletedMeta),
+      );
+    }
+    if (data.containsKey('dirty')) {
+      context.handle(
+        _dirtyMeta,
+        dirty.isAcceptableOrUnknown(data['dirty']!, _dirtyMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  SummaryEdit map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return SummaryEdit(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      summaryId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}summary_id'],
+      )!,
+      parents: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}parents'],
+      )!,
+      markdown: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}markdown'],
+      )!,
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}updated_at'],
+      )!,
+      deleted: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}deleted'],
+      )!,
+      dirty: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}dirty'],
+      )!,
+    );
+  }
+
+  @override
+  $SummaryEditsTable createAlias(String alias) {
+    return $SummaryEditsTable(attachedDatabase, alias);
+  }
+}
+
+class SummaryEdit extends DataClass implements Insertable<SummaryEdit> {
+  final String id;
+  final String summaryId;
+  final String parents;
+  final String markdown;
+  final int updatedAt;
+  final bool deleted;
+  final bool dirty;
+  const SummaryEdit({
+    required this.id,
+    required this.summaryId,
+    required this.parents,
+    required this.markdown,
+    required this.updatedAt,
+    required this.deleted,
+    required this.dirty,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['summary_id'] = Variable<String>(summaryId);
+    map['parents'] = Variable<String>(parents);
+    map['markdown'] = Variable<String>(markdown);
+    map['updated_at'] = Variable<int>(updatedAt);
+    map['deleted'] = Variable<bool>(deleted);
+    map['dirty'] = Variable<bool>(dirty);
+    return map;
+  }
+
+  SummaryEditsCompanion toCompanion(bool nullToAbsent) {
+    return SummaryEditsCompanion(
+      id: Value(id),
+      summaryId: Value(summaryId),
+      parents: Value(parents),
+      markdown: Value(markdown),
+      updatedAt: Value(updatedAt),
+      deleted: Value(deleted),
+      dirty: Value(dirty),
+    );
+  }
+
+  factory SummaryEdit.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return SummaryEdit(
+      id: serializer.fromJson<String>(json['id']),
+      summaryId: serializer.fromJson<String>(json['summaryId']),
+      parents: serializer.fromJson<String>(json['parents']),
+      markdown: serializer.fromJson<String>(json['markdown']),
+      updatedAt: serializer.fromJson<int>(json['updatedAt']),
+      deleted: serializer.fromJson<bool>(json['deleted']),
+      dirty: serializer.fromJson<bool>(json['dirty']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'summaryId': serializer.toJson<String>(summaryId),
+      'parents': serializer.toJson<String>(parents),
+      'markdown': serializer.toJson<String>(markdown),
+      'updatedAt': serializer.toJson<int>(updatedAt),
+      'deleted': serializer.toJson<bool>(deleted),
+      'dirty': serializer.toJson<bool>(dirty),
+    };
+  }
+
+  SummaryEdit copyWith({
+    String? id,
+    String? summaryId,
+    String? parents,
+    String? markdown,
+    int? updatedAt,
+    bool? deleted,
+    bool? dirty,
+  }) => SummaryEdit(
+    id: id ?? this.id,
+    summaryId: summaryId ?? this.summaryId,
+    parents: parents ?? this.parents,
+    markdown: markdown ?? this.markdown,
+    updatedAt: updatedAt ?? this.updatedAt,
+    deleted: deleted ?? this.deleted,
+    dirty: dirty ?? this.dirty,
+  );
+  SummaryEdit copyWithCompanion(SummaryEditsCompanion data) {
+    return SummaryEdit(
+      id: data.id.present ? data.id.value : this.id,
+      summaryId: data.summaryId.present ? data.summaryId.value : this.summaryId,
+      parents: data.parents.present ? data.parents.value : this.parents,
+      markdown: data.markdown.present ? data.markdown.value : this.markdown,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+      deleted: data.deleted.present ? data.deleted.value : this.deleted,
+      dirty: data.dirty.present ? data.dirty.value : this.dirty,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SummaryEdit(')
+          ..write('id: $id, ')
+          ..write('summaryId: $summaryId, ')
+          ..write('parents: $parents, ')
+          ..write('markdown: $markdown, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('deleted: $deleted, ')
+          ..write('dirty: $dirty')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode =>
+      Object.hash(id, summaryId, parents, markdown, updatedAt, deleted, dirty);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is SummaryEdit &&
+          other.id == this.id &&
+          other.summaryId == this.summaryId &&
+          other.parents == this.parents &&
+          other.markdown == this.markdown &&
+          other.updatedAt == this.updatedAt &&
+          other.deleted == this.deleted &&
+          other.dirty == this.dirty);
+}
+
+class SummaryEditsCompanion extends UpdateCompanion<SummaryEdit> {
+  final Value<String> id;
+  final Value<String> summaryId;
+  final Value<String> parents;
+  final Value<String> markdown;
+  final Value<int> updatedAt;
+  final Value<bool> deleted;
+  final Value<bool> dirty;
+  final Value<int> rowid;
+  const SummaryEditsCompanion({
+    this.id = const Value.absent(),
+    this.summaryId = const Value.absent(),
+    this.parents = const Value.absent(),
+    this.markdown = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.deleted = const Value.absent(),
+    this.dirty = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  SummaryEditsCompanion.insert({
+    required String id,
+    required String summaryId,
+    required String parents,
+    required String markdown,
+    required int updatedAt,
+    this.deleted = const Value.absent(),
+    this.dirty = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       summaryId = Value(summaryId),
+       parents = Value(parents),
+       markdown = Value(markdown),
+       updatedAt = Value(updatedAt);
+  static Insertable<SummaryEdit> custom({
+    Expression<String>? id,
+    Expression<String>? summaryId,
+    Expression<String>? parents,
+    Expression<String>? markdown,
+    Expression<int>? updatedAt,
+    Expression<bool>? deleted,
+    Expression<bool>? dirty,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (summaryId != null) 'summary_id': summaryId,
+      if (parents != null) 'parents': parents,
+      if (markdown != null) 'markdown': markdown,
+      if (updatedAt != null) 'updated_at': updatedAt,
+      if (deleted != null) 'deleted': deleted,
+      if (dirty != null) 'dirty': dirty,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  SummaryEditsCompanion copyWith({
+    Value<String>? id,
+    Value<String>? summaryId,
+    Value<String>? parents,
+    Value<String>? markdown,
+    Value<int>? updatedAt,
+    Value<bool>? deleted,
+    Value<bool>? dirty,
+    Value<int>? rowid,
+  }) {
+    return SummaryEditsCompanion(
+      id: id ?? this.id,
+      summaryId: summaryId ?? this.summaryId,
+      parents: parents ?? this.parents,
+      markdown: markdown ?? this.markdown,
+      updatedAt: updatedAt ?? this.updatedAt,
+      deleted: deleted ?? this.deleted,
+      dirty: dirty ?? this.dirty,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (summaryId.present) {
+      map['summary_id'] = Variable<String>(summaryId.value);
+    }
+    if (parents.present) {
+      map['parents'] = Variable<String>(parents.value);
+    }
+    if (markdown.present) {
+      map['markdown'] = Variable<String>(markdown.value);
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<int>(updatedAt.value);
+    }
+    if (deleted.present) {
+      map['deleted'] = Variable<bool>(deleted.value);
+    }
+    if (dirty.present) {
+      map['dirty'] = Variable<bool>(dirty.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SummaryEditsCompanion(')
+          ..write('id: $id, ')
+          ..write('summaryId: $summaryId, ')
+          ..write('parents: $parents, ')
+          ..write('markdown: $markdown, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('deleted: $deleted, ')
           ..write('dirty: $dirty, ')
@@ -7193,8 +8160,10 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     this,
   );
   late final $RecordingsTable recordings = $RecordingsTable(this);
+  late final $RecordingNotesTable recordingNotes = $RecordingNotesTable(this);
   late final $TranscriptsTable transcripts = $TranscriptsTable(this);
   late final $SummariesTable summaries = $SummariesTable(this);
+  late final $SummaryEditsTable summaryEdits = $SummaryEditsTable(this);
   late final $SummaryTranslationsTable summaryTranslations =
       $SummaryTranslationsTable(this);
   late final $SummarySharesTable summaryShares = $SummarySharesTable(this);
@@ -7214,8 +8183,10 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     projects,
     memoryRevisions,
     recordings,
+    recordingNotes,
     transcripts,
     summaries,
+    summaryEdits,
     summaryTranslations,
     summaryShares,
     actionItems,
@@ -8361,6 +9332,276 @@ typedef $$RecordingsTableProcessedTableManager =
       Recording,
       PrefetchHooks Function()
     >;
+typedef $$RecordingNotesTableCreateCompanionBuilder =
+    RecordingNotesCompanion Function({
+      required String id,
+      required String recordingId,
+      required int ms,
+      required String body,
+      required int createdAt,
+      required int updatedAt,
+      Value<bool> deleted,
+      Value<bool> dirty,
+      Value<int> rowid,
+    });
+typedef $$RecordingNotesTableUpdateCompanionBuilder =
+    RecordingNotesCompanion Function({
+      Value<String> id,
+      Value<String> recordingId,
+      Value<int> ms,
+      Value<String> body,
+      Value<int> createdAt,
+      Value<int> updatedAt,
+      Value<bool> deleted,
+      Value<bool> dirty,
+      Value<int> rowid,
+    });
+
+class $$RecordingNotesTableFilterComposer
+    extends Composer<_$AppDatabase, $RecordingNotesTable> {
+  $$RecordingNotesTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get recordingId => $composableBuilder(
+    column: $table.recordingId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get ms => $composableBuilder(
+    column: $table.ms,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get body => $composableBuilder(
+    column: $table.body,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get deleted => $composableBuilder(
+    column: $table.deleted,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get dirty => $composableBuilder(
+    column: $table.dirty,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$RecordingNotesTableOrderingComposer
+    extends Composer<_$AppDatabase, $RecordingNotesTable> {
+  $$RecordingNotesTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get recordingId => $composableBuilder(
+    column: $table.recordingId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get ms => $composableBuilder(
+    column: $table.ms,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get body => $composableBuilder(
+    column: $table.body,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get deleted => $composableBuilder(
+    column: $table.deleted,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get dirty => $composableBuilder(
+    column: $table.dirty,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$RecordingNotesTableAnnotationComposer
+    extends Composer<_$AppDatabase, $RecordingNotesTable> {
+  $$RecordingNotesTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get recordingId => $composableBuilder(
+    column: $table.recordingId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get ms =>
+      $composableBuilder(column: $table.ms, builder: (column) => column);
+
+  GeneratedColumn<String> get body =>
+      $composableBuilder(column: $table.body, builder: (column) => column);
+
+  GeneratedColumn<int> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  GeneratedColumn<int> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+
+  GeneratedColumn<bool> get deleted =>
+      $composableBuilder(column: $table.deleted, builder: (column) => column);
+
+  GeneratedColumn<bool> get dirty =>
+      $composableBuilder(column: $table.dirty, builder: (column) => column);
+}
+
+class $$RecordingNotesTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $RecordingNotesTable,
+          RecordingNote,
+          $$RecordingNotesTableFilterComposer,
+          $$RecordingNotesTableOrderingComposer,
+          $$RecordingNotesTableAnnotationComposer,
+          $$RecordingNotesTableCreateCompanionBuilder,
+          $$RecordingNotesTableUpdateCompanionBuilder,
+          (
+            RecordingNote,
+            BaseReferences<_$AppDatabase, $RecordingNotesTable, RecordingNote>,
+          ),
+          RecordingNote,
+          PrefetchHooks Function()
+        > {
+  $$RecordingNotesTableTableManager(
+    _$AppDatabase db,
+    $RecordingNotesTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$RecordingNotesTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$RecordingNotesTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$RecordingNotesTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> recordingId = const Value.absent(),
+                Value<int> ms = const Value.absent(),
+                Value<String> body = const Value.absent(),
+                Value<int> createdAt = const Value.absent(),
+                Value<int> updatedAt = const Value.absent(),
+                Value<bool> deleted = const Value.absent(),
+                Value<bool> dirty = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => RecordingNotesCompanion(
+                id: id,
+                recordingId: recordingId,
+                ms: ms,
+                body: body,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+                deleted: deleted,
+                dirty: dirty,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String recordingId,
+                required int ms,
+                required String body,
+                required int createdAt,
+                required int updatedAt,
+                Value<bool> deleted = const Value.absent(),
+                Value<bool> dirty = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => RecordingNotesCompanion.insert(
+                id: id,
+                recordingId: recordingId,
+                ms: ms,
+                body: body,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+                deleted: deleted,
+                dirty: dirty,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$RecordingNotesTable, RecordingNote>(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $RecordingNotesTable,
+                    RecordingNote
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$RecordingNotesTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $RecordingNotesTable,
+      RecordingNote,
+      $$RecordingNotesTableFilterComposer,
+      $$RecordingNotesTableOrderingComposer,
+      $$RecordingNotesTableAnnotationComposer,
+      $$RecordingNotesTableCreateCompanionBuilder,
+      $$RecordingNotesTableUpdateCompanionBuilder,
+      (
+        RecordingNote,
+        BaseReferences<_$AppDatabase, $RecordingNotesTable, RecordingNote>,
+      ),
+      RecordingNote,
+      PrefetchHooks Function()
+    >;
 typedef $$TranscriptsTableCreateCompanionBuilder =
     TranscriptsCompanion Function({
       required String id,
@@ -9043,6 +10284,253 @@ typedef $$SummariesTableProcessedTableManager =
       $$SummariesTableUpdateCompanionBuilder,
       (Summary, BaseReferences<_$AppDatabase, $SummariesTable, Summary>),
       Summary,
+      PrefetchHooks Function()
+    >;
+typedef $$SummaryEditsTableCreateCompanionBuilder =
+    SummaryEditsCompanion Function({
+      required String id,
+      required String summaryId,
+      required String parents,
+      required String markdown,
+      required int updatedAt,
+      Value<bool> deleted,
+      Value<bool> dirty,
+      Value<int> rowid,
+    });
+typedef $$SummaryEditsTableUpdateCompanionBuilder =
+    SummaryEditsCompanion Function({
+      Value<String> id,
+      Value<String> summaryId,
+      Value<String> parents,
+      Value<String> markdown,
+      Value<int> updatedAt,
+      Value<bool> deleted,
+      Value<bool> dirty,
+      Value<int> rowid,
+    });
+
+class $$SummaryEditsTableFilterComposer
+    extends Composer<_$AppDatabase, $SummaryEditsTable> {
+  $$SummaryEditsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get summaryId => $composableBuilder(
+    column: $table.summaryId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get parents => $composableBuilder(
+    column: $table.parents,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get markdown => $composableBuilder(
+    column: $table.markdown,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get deleted => $composableBuilder(
+    column: $table.deleted,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get dirty => $composableBuilder(
+    column: $table.dirty,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$SummaryEditsTableOrderingComposer
+    extends Composer<_$AppDatabase, $SummaryEditsTable> {
+  $$SummaryEditsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get summaryId => $composableBuilder(
+    column: $table.summaryId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get parents => $composableBuilder(
+    column: $table.parents,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get markdown => $composableBuilder(
+    column: $table.markdown,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get deleted => $composableBuilder(
+    column: $table.deleted,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get dirty => $composableBuilder(
+    column: $table.dirty,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$SummaryEditsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $SummaryEditsTable> {
+  $$SummaryEditsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get summaryId =>
+      $composableBuilder(column: $table.summaryId, builder: (column) => column);
+
+  GeneratedColumn<String> get parents =>
+      $composableBuilder(column: $table.parents, builder: (column) => column);
+
+  GeneratedColumn<String> get markdown =>
+      $composableBuilder(column: $table.markdown, builder: (column) => column);
+
+  GeneratedColumn<int> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+
+  GeneratedColumn<bool> get deleted =>
+      $composableBuilder(column: $table.deleted, builder: (column) => column);
+
+  GeneratedColumn<bool> get dirty =>
+      $composableBuilder(column: $table.dirty, builder: (column) => column);
+}
+
+class $$SummaryEditsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $SummaryEditsTable,
+          SummaryEdit,
+          $$SummaryEditsTableFilterComposer,
+          $$SummaryEditsTableOrderingComposer,
+          $$SummaryEditsTableAnnotationComposer,
+          $$SummaryEditsTableCreateCompanionBuilder,
+          $$SummaryEditsTableUpdateCompanionBuilder,
+          (
+            SummaryEdit,
+            BaseReferences<_$AppDatabase, $SummaryEditsTable, SummaryEdit>,
+          ),
+          SummaryEdit,
+          PrefetchHooks Function()
+        > {
+  $$SummaryEditsTableTableManager(_$AppDatabase db, $SummaryEditsTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$SummaryEditsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$SummaryEditsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$SummaryEditsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> summaryId = const Value.absent(),
+                Value<String> parents = const Value.absent(),
+                Value<String> markdown = const Value.absent(),
+                Value<int> updatedAt = const Value.absent(),
+                Value<bool> deleted = const Value.absent(),
+                Value<bool> dirty = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => SummaryEditsCompanion(
+                id: id,
+                summaryId: summaryId,
+                parents: parents,
+                markdown: markdown,
+                updatedAt: updatedAt,
+                deleted: deleted,
+                dirty: dirty,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String summaryId,
+                required String parents,
+                required String markdown,
+                required int updatedAt,
+                Value<bool> deleted = const Value.absent(),
+                Value<bool> dirty = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => SummaryEditsCompanion.insert(
+                id: id,
+                summaryId: summaryId,
+                parents: parents,
+                markdown: markdown,
+                updatedAt: updatedAt,
+                deleted: deleted,
+                dirty: dirty,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$SummaryEditsTable, SummaryEdit>(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $SummaryEditsTable,
+                    SummaryEdit
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$SummaryEditsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $SummaryEditsTable,
+      SummaryEdit,
+      $$SummaryEditsTableFilterComposer,
+      $$SummaryEditsTableOrderingComposer,
+      $$SummaryEditsTableAnnotationComposer,
+      $$SummaryEditsTableCreateCompanionBuilder,
+      $$SummaryEditsTableUpdateCompanionBuilder,
+      (
+        SummaryEdit,
+        BaseReferences<_$AppDatabase, $SummaryEditsTable, SummaryEdit>,
+      ),
+      SummaryEdit,
       PrefetchHooks Function()
     >;
 typedef $$SummaryTranslationsTableCreateCompanionBuilder =
@@ -10953,10 +12441,14 @@ class $AppDatabaseManager {
       $$MemoryRevisionsTableTableManager(_db, _db.memoryRevisions);
   $$RecordingsTableTableManager get recordings =>
       $$RecordingsTableTableManager(_db, _db.recordings);
+  $$RecordingNotesTableTableManager get recordingNotes =>
+      $$RecordingNotesTableTableManager(_db, _db.recordingNotes);
   $$TranscriptsTableTableManager get transcripts =>
       $$TranscriptsTableTableManager(_db, _db.transcripts);
   $$SummariesTableTableManager get summaries =>
       $$SummariesTableTableManager(_db, _db.summaries);
+  $$SummaryEditsTableTableManager get summaryEdits =>
+      $$SummaryEditsTableTableManager(_db, _db.summaryEdits);
   $$SummaryTranslationsTableTableManager get summaryTranslations =>
       $$SummaryTranslationsTableTableManager(_db, _db.summaryTranslations);
   $$SummarySharesTableTableManager get summaryShares =>

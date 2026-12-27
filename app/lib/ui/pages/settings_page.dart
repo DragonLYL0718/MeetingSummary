@@ -10,6 +10,7 @@ import '../../ai/system_live.dart';
 import '../../core/format.dart';
 import '../../core/lang.dart';
 import '../../l10n/l10n.dart';
+import '../../local/packs.dart';
 import '../../settings/settings.dart';
 import '../../state/sync.dart';
 import '../../state/ui_language.dart';
@@ -19,6 +20,7 @@ import '../common.dart';
 import '../device_login_dialogs.dart';
 import '../firestore_rules_status.dart';
 import '../lang_picker.dart';
+import '../language_packs.dart';
 import '../model_picker.dart';
 import '../setup_guide.dart';
 import '../share_authorization.dart';
@@ -168,6 +170,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     final ui = ref.watch(uiLangProvider);
     final c = context.c;
     final live = systemLivePlatform ? ref.watch(systemLiveCapabilitiesProvider).value : null;
+    final source = s.localSource(null, s.languages);
+    final targets = s.localTranslation ? localTargets(ref.watch(localPacksProvider), source) : targetPresets;
 
     final models = ref.watch(availableModelsProvider);
     final modelStatus = switch (models) {
@@ -208,33 +212,60 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               Btn(tr('Retry'), dense: true, onPressed: () => ref.read(uiLangProvider.notifier).translateMissing()),
             ]),
         ]),
-        if (live != null)
-          _section(tr('Live services'), kicker: 'LIVE', [
-            if (live.transcription || s.systemTranscription)
-              FieldRow(
-                label: tr('Live transcript'),
-                hint: tr('{0} transcribes on this device in one language. The first use may download a speech model.', [systemLiveName]),
-                child: Segmented<bool>(
-                  options: [(false, tr('Gemini')), (true, systemLiveName)],
-                  value: s.systemTranscription,
-                  onChanged: (v) => _n.update((a) => a.copyWith(systemTranscription: v)),
-                ),
-              ),
-            if (live.translation || s.systemTranslation)
-              FieldRow(
-                label: tr('Live translation'),
-                hint: translationDownloadHint,
-                child: Segmented<bool>(
-                  options: [(false, tr('Gemini')), (true, systemLiveName)],
-                  value: s.systemTranslation,
-                  onChanged: (v) => _n.update((a) => a.copyWith(systemTranslation: v)),
-                ),
-              ),
-            if (!live.transcription || !live.translation)
-              Text(tr('System services require {0} 26 or later and a supported device.', [systemLiveName]), style: TStyle.caption(context)),
-            if (live.transcription || live.translation)
-              Note(tr('Changes apply to your next recording. Automatic refinement still sends audio to Gemini when enabled with an API key.'), tone: Tone.blue),
-          ]),
+        _section(tr('Live services'), kicker: 'LIVE', [
+          FieldRow(
+            label: tr('Transcription engine'),
+            hint: s.localTranscription
+                ? tr('Local packs transcribe one language at a time without an API key.')
+                : live?.transcription == true || s.systemTranscription
+                    ? tr('{0} transcribes on this device in one language. The first use may download a speech model.', [systemLiveName])
+                    : null,
+            child: Segmented<LiveEngine>(
+              options: [
+                (LiveEngine.gemini, tr('Gemini')),
+                if (live?.transcription == true || s.systemTranscription) (LiveEngine.system, systemLiveName),
+                (LiveEngine.local, tr('Local')),
+              ],
+              value: s.transcriptionEngine,
+              onChanged: (v) => _n.update((a) => a.copyWith(transcriptionEngine: v)),
+            ),
+          ),
+          FieldRow(
+            label: tr('Translation engine'),
+            hint: s.localTranslation
+                ? tr('Local translation uses a direct pack when available. Otherwise it can translate through English.')
+                : live?.translation == true || s.systemTranslation ? translationDownloadHint : null,
+            child: Segmented<LiveEngine>(
+              options: [
+                (LiveEngine.gemini, tr('Gemini')),
+                if (live?.translation == true || s.systemTranslation) (LiveEngine.system, systemLiveName),
+                (LiveEngine.local, tr('Local')),
+              ],
+              value: s.translationEngine,
+              onChanged: (v) => _n.update((a) => a.copyWith(translationEngine: v)),
+            ),
+          ),
+          if (live != null && (!live.transcription || !live.translation))
+            Text(tr('System services require {0} 26 or later and a supported device.', [systemLiveName]), style: TStyle.caption(context)),
+          if (s.canChooseLocalSource)
+            FieldRow(
+              label: tr('Local source language'),
+              hint: s.localTranscription
+                  ? tr('This choice stays on this device. Gemini keeps its language settings.')
+                  : tr('Choose one source language for local translation, even when Gemini transcribes multiple languages.'),
+              child: const LocalSourcePicker(),
+            ),
+          if (s.systemTranscription && s.localTranslation)
+            Note(tr('Local translation uses the first transcription language. Select it explicitly instead of the device language.')),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Btn(tr('Manage language packs'), icon: Icons.download_outlined, onPressed: () => manageLanguagePacks(context)),
+          ),
+          const SizedBox(height: 12),
+          if (s.localTranscription && s.translationEngine == LiveEngine.gemini && s.liveTranslate)
+            Note(tr('Gemini receives completed captions for live translation.')),
+          Note(tr('Changes apply to your next recording. Automatic refinement still sends audio to Gemini when enabled with an API key.'), tone: Tone.blue),
+        ]),
         _section(tr('Models and API key'), kicker: 'GEMINI', guide: SetupGuide.gemini, [
           FieldRow(
             label: 'Gemini API Key',
@@ -291,7 +322,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             tr('When the primary model reaches a rate limit (429), the app switches to the fallback for this task. If the fallback is off or also rate limited, the app stops retrying.'),
             style: TStyle.caption(context),
           ),
-          if (!s.systemTranscription) ...[
+          if (s.transcriptionEngine == LiveEngine.gemini) ...[
             ModelRow(
               slot: ModelSlot.live,
               label: tr('Live transcript'),
@@ -315,8 +346,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
           divider,
           ModelRow(
             slot: ModelSlot.translate,
-            label: s.systemTranslation ? tr('Interface translation') : tr('Live translation'),
-            hint: s.systemTranslation
+            label: s.translationEngine != LiveEngine.gemini ? tr('Interface translation') : tr('Live translation'),
+            hint: s.translationEngine != LiveEngine.gemini
                 ? tr('Translates the interface and recognizes language names. Live translation stays on this device.')
                 : tr('Translates each line in context. Also translates the interface and recognizes language names.'),
             value: s.translateModel,
@@ -355,7 +386,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             title: Text(tr('Turn on live translation by default'), style: TStyle.body(context)),
           ),
           FieldRow(
-            label: tr('Transcription languages'),
+            label: s.localTranscription ? tr('Languages for Gemini refinement') : tr('Transcription languages'),
             hint: speechHint(system: s.systemTranscription),
             child: Align(
               alignment: Alignment.centerLeft,
@@ -374,10 +405,10 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             label: tr('Translate into'),
             child: Align(
               alignment: Alignment.centerLeft,
-              child: PickerChip(
+              child: targets.isEmpty ? Text(s.translateLang.name, style: TStyle.body(context)) : PickerChip(
                 icon: Icons.language,
                 label: s.translateLang.name,
-                items: targetPresets,
+                items: targets,
                 onSelected: (v) async {
                   final lang = v == otherLang ? (await askLanguages(context, ref, speech: false))?.firstOrNull : Lang.decode(v);
                   if (lang != null) await _n.update((a) => a.copyWith(translateTo: lang.encode()));
@@ -385,6 +416,13 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               ),
             ),
           ),
+          if (s.localTranscription || (s.localTranslation && s.liveTranslate))
+            LocalPackRoute(
+              source: source,
+              target: s.translateLang,
+              speech: s.localTranscription,
+              translation: s.localTranslation && s.liveTranslate,
+            ),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             value: s.bilingual,

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../data/summary_editor.dart';
 import '../data/voice_store.dart';
 import '../l10n/l10n.dart';
 import '../settings/settings.dart';
@@ -49,6 +50,7 @@ class SyncController extends Notifier<SyncState> {
       db: ref.read(dbProvider),
       auth: session,
       projectId: session.projectId,
+      reconcileTasks: repo.reconcileSyncedTasks,
       reconcileVoices: repo.reconcileAccountVoices,
       activeVoiceKey: () => repo.voiceAccess?.active,
     );

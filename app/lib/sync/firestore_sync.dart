@@ -5,6 +5,7 @@ import 'package:drift/drift.dart';
 import 'package:http/http.dart' as http;
 
 import '../data/database.dart';
+import '../data/recording_notes.dart';
 import '../data/repo.dart' show Repo;
 import '../data/voice_store.dart' show VoiceStore, managedVoicePrefix;
 import '../l10n/l10n.dart';
@@ -18,10 +19,12 @@ typedef FirestoreUsage = ({int documentBytes, int indexBytes});
 /// protects that decision from other writers until the commit completes.
 class FirestoreSync {
   FirestoreSync({required this.db, required this.auth, required this.projectId, this.reconcileVoices,
-      this.activeVoiceKey, http.Client? client})
+      this.activeVoiceKey, this.reconcileTasks, http.Client? client})
     : _http = client ?? http.Client();
 
   final Future<bool> Function()? reconcileVoices;
+  final Future<void> Function(Set<String>)? reconcileTasks;
+  final _changedSummaries = <String>{};
   final String? Function()? activeVoiceKey;
   final AppDatabase db;
   final FirebaseAuthRest auth;
@@ -43,7 +46,9 @@ class FirestoreSync {
     db.projects,
     db.memoryRevisions,
     db.recordings,
+    db.recordingNotes,
     db.transcripts,
+    db.summaryEdits,
     db.summaries,
     db.actionItems,
     db.summaryTranslations,
@@ -54,7 +59,8 @@ class FirestoreSync {
   ];
 
   // These IDs are never reused. Even a fast clock cannot resurrect them.
-  bool _permanentDeletes(TableInfo t) => t == db.voiceProfiles || t == db.encryptedVoices || t == db.summaryShares;
+  bool _permanentDeletes(TableInfo t) => t == db.voiceProfiles || t == db.encryptedVoices ||
+      t == db.summaryShares || t == db.recordingNotes || t == db.summaryEdits;
 
   // An offline revocation must survive a newer edit from another device.
   // Confirmed deletion outranks revocation, which outranks an active link.
@@ -109,6 +115,10 @@ class FirestoreSync {
       pulled += await _pull(t, uid);
     }
     _checkUser(uid);
+    if (_changedSummaries.isNotEmpty && reconcileTasks != null) {
+      await reconcileTasks!(Set.of(_changedSummaries));
+      _changedSummaries.clear();
+    }
     if (_repairedAssignments) {
       _repairedAssignments = false;
       pushed += await _push(db.transcripts, uid);
@@ -379,6 +389,11 @@ class FirestoreSync {
   }
 
   Future<void> _upsert(TableInfo t, Map<String, Object?> row) async {
+    String? taskParent = row['summary_id'] as String?;
+    if (t == db.actionItems && reconcileTasks != null && taskParent == null) {
+      final existing = await (db.select(db.actionItems)..where((a) => a.id.equals(row['id'] as String))).getSingleOrNull();
+      taskParent = existing?.summaryId;
+    }
     final cols = row.keys.toList();
     final name = t.actualTableName;
     final fields = cols.where((c) => c != 'id');
@@ -399,9 +414,29 @@ class FirestoreSync {
       variables: [for (final c in cols) Variable(row[c])],
       updates: {t},
     );
+    if (applied > 0 && reconcileTasks != null) {
+      if (t == db.summaries) _changedSummaries.add(row['id'] as String);
+      if (t == db.actionItems && taskParent != null) _changedSummaries.add(taskParent);
+    }
     if (applied > 0 && t == db.recordings && row['deleted'] == 1) {
       await Repo.deleteLocalCheckpoint(db, row['id'] as String);
       await Repo.clearVoiceHints(db, row['id'] as String);
+      await clearRecordingNotes(db, row['id'] as String);
+    }
+    // Older clients can delete a recording without knowing its notes exist.
+    // A delayed upload must also respect a parent deleted on an earlier pull.
+    if (applied > 0 && t == db.recordingNotes && row['deleted'] == 0) {
+      final id = row['recording_id'] as String;
+      final parent = await (db.select(db.recordings)..where((r) => r.id.equals(id))).getSingleOrNull();
+      if (parent?.deleted == true) await clearRecordingNotes(db, id);
+    }
+    if (applied > 0 && t == db.summaries && row['deleted'] == 1) {
+      await Repo.clearSummaryEdits(db, row['id'] as String);
+    }
+    if (applied > 0 && t == db.summaryEdits && row['deleted'] == 0) {
+      final id = row['summary_id'] as String;
+      final parent = await (db.select(db.summaries)..where((r) => r.id.equals(id))).getSingleOrNull();
+      if (parent?.deleted == true) await Repo.clearSummaryEdits(db, id);
     }
     final retired = t == db.voiceProfiles && row['deleted'] == 1;
     final assigned = t == db.transcripts && row['deleted'] == 0 && (row['segments'] as String).contains('"pid"');

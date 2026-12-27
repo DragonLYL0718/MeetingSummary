@@ -16,6 +16,9 @@ import '../core/models.dart';
 import '../data/database.dart';
 import '../data/repo.dart';
 import '../l10n/l10n.dart';
+import '../local/live.dart';
+import '../local/packs.dart';
+import '../local/runtime.dart';
 import '../settings/settings.dart';
 import 'services.dart';
 import 'voices.dart';
@@ -39,6 +42,10 @@ class RecState {
     this.translationFallback,
     this.languages = const [],
     this.systemTranslation = false,
+    this.localTranscription = false,
+    this.localTranslation = false,
+    this.localSource,
+    this.localStartMs,
     this.translationProblem,
     this.translate = false,
     this.translateTo = 'en|English',
@@ -61,6 +68,10 @@ class RecState {
   final String? translationFallback;
   final List<Lang> languages;
   final bool systemTranslation;
+  final bool localTranscription;
+  final bool localTranslation;
+  final Lang? localSource;
+  final int? localStartMs;
   final String? translationProblem;
   final bool translate;
   final String translateTo;
@@ -84,6 +95,8 @@ class RecState {
     bool? usingLiveFallback,
     String? translationFallback,
     List<Lang>? languages,
+    Lang? localSource,
+    int? localStartMs,
     String? Function()? translationProblem,
     bool? translate,
     String? translateTo,
@@ -105,6 +118,10 @@ class RecState {
     translationFallback: translationFallback ?? this.translationFallback,
     languages: languages ?? this.languages,
     systemTranslation: systemTranslation,
+    localTranscription: localTranscription,
+    localTranslation: localTranslation,
+    localSource: localSource ?? this.localSource,
+    localStartMs: localStartMs ?? this.localStartMs,
     translationProblem: translationProblem == null ? this.translationProblem : translationProblem(),
     translate: translate ?? this.translate,
     translateTo: translateTo ?? this.translateTo,
@@ -118,6 +135,10 @@ class RecordingController extends Notifier<RecState> {
   AudioSink? _wav;
   Transcriber? _stt;
   LiveTranslator? _translator;
+  LocalTranslation? _local;
+  bool lastIncomplete = false;
+  bool lastTranslationIncomplete = false;
+  bool lastHasText = false;
   Future<void> _writes = Future.value();
   Timer? _saveTimer;
   String _transcriptId = '';
@@ -125,20 +146,32 @@ class RecordingController extends Notifier<RecState> {
   int _captureVersion = 0;
 
   @override
-  RecState build() => const RecState();
+  RecState build() {
+    ref.onDispose(() {
+      final stt = _stt;
+      if (stt is LocalTranscriber) stt.close();
+      _local?.dispose();
+    });
+    return const RecState();
+  }
 
   Repo get _repo => ref.read(repoProvider);
 
   /// Starts recording. [projectId] is where the recording will be saved by default.
   Future<void> start({String? projectId}) async {
     if (state.active) return;
+    lastIncomplete = false;
+    lastTranslationIncomplete = false;
+    lastHasText = false;
     final settings = ref.read(settingsProvider);
     state = RecState(
       status: RecStatus.starting,
       projectId: projectId,
       defaults: (audioPolicy: settings.audioPolicy, autoRefine: settings.autoRefine),
-      liveModel: settings.systemTranscription ? SystemTranscriber.model : settings.liveModel,
+      liveModel: settings.systemTranscription ? SystemTranscriber.model : settings.localTranscription ? 'vosk' : settings.liveModel,
       systemTranslation: settings.systemTranslation,
+      localTranscription: settings.localTranscription,
+      localTranslation: settings.localTranslation,
       translate: settings.liveTranslate,
       translateTo: settings.translateTo,
     );
@@ -166,12 +199,30 @@ class RecordingController extends Notifier<RecState> {
       _transcriptModels.clear();
       _wav = sink;
 
-      final languages = transcriptionLanguages(project, settings);
+      final configured = transcriptionLanguages(project, settings);
+      final localSource = settings.localSource(projectId, configured,
+          hasProjectLanguage: (project?.languageCodes ?? '').isNotEmpty);
+      final languages = settings.localTranscription ? <Lang>[?localSource] : configured;
       final vocabulary = vocabularyOf(project);
       void interim(String text) => state = state.copyWith(interim: text);
       void status(String? problem) => state = state.copyWith(problem: () => problem);
 
-      if (settings.systemTranscription) {
+      PackState catalog() => ref.read(localPacksProvider);
+      if (settings.localTranscription) {
+        _stt = LocalTranscriber(
+          source: localSource?.code ?? '',
+          catalog: catalog,
+          create: ref.read(localRuntimeProvider),
+          onInterim: interim,
+          onFinal: _onFinal,
+          onStatus: status,
+          onStart: (offset, model) {
+            if (ref.mounted && state.recordingId == id) {
+              state = state.copyWith(localStartMs: offset, liveModel: model);
+            }
+          },
+        );
+      } else if (settings.systemTranscription) {
         _stt = SystemTranscriber(
           language: languages.firstOrNull?.code,
           vocabulary: vocabulary,
@@ -193,7 +244,14 @@ class RecordingController extends Notifier<RecState> {
         );
       }
 
-      if (settings.systemTranslation && _stt != null) {
+      if (settings.localTranslation) {
+        _local = LocalTranslation(localSource?.code ?? '', catalog, ref.read(localRuntimeProvider));
+        _translator = LiveTranslator(
+          _local!.translate,
+          reportBacklog: true,
+          onStatus: (problem) => state = state.copyWith(translationProblem: () => problem),
+        );
+      } else if (settings.systemTranslation) {
         final source = settings.systemTranscription || languages.length == 1 ? languages.firstOrNull?.code : null;
         _translator = LiveTranslator(
           (text, target) => translateOnDevice(text, source, target.code),
@@ -216,6 +274,7 @@ class RecordingController extends Notifier<RecState> {
         recordingId: id,
         startedAt: now.millisecondsSinceEpoch,
         languages: languages,
+        localSource: localSource,
         translateTo: project?.translateTo ?? settings.translateTo,
         problem: () => _stt == null ? tr('No Gemini API key: recording audio only, no transcript') : null,
         translationProblem: () => _stt != null && _translator == null ? tr('Live translation with Gemini needs an API key.') : null,
@@ -262,7 +321,11 @@ class RecordingController extends Notifier<RecState> {
     _transcriptModels.add(state.liveModel);
     final seg = Segment(startMs: startMs, endMs: endMs, text: text);
     state = state.copyWith(segments: [...state.segments, seg]);
-    if (state.translate) {
+    final target = Lang.decode(state.translateTo)?.code ?? 'en';
+    final local = state.translate ? _local?.route(target) : null;
+    if (local != null && (!local.translationSupported || local.missing.isNotEmpty)) {
+      lastTranslationIncomplete = true;
+    } else if (state.translate && (local == null || local.packs.isNotEmpty)) {
       final recordingId = state.recordingId;
       _translator?.translate(text, state.translateTo, (tr) {
         if (!ref.mounted || state.recordingId != recordingId) return;
@@ -338,6 +401,7 @@ class RecordingController extends Notifier<RecState> {
     await _wav?.close();
     _wav = null;
     await _finishCaptions();
+    lastHasText = state.segments.any((s) => s.text.trim().isNotEmpty);
     _saveTimer?.cancel();
     await _saveTranscript();
     // Live captions have no per-word language tags. Only a single source
@@ -355,13 +419,18 @@ class RecordingController extends Notifier<RecState> {
   }
 
   Future<void> _finishCaptions() async {
-    await _stt?.finish();
+    final stt = _stt;
+    await stt?.finish();
+    if (stt is LocalTranscriber) lastIncomplete = stt.incomplete;
     _stt = null;
     if (_translator != null) {
-      await _translator!.finish();
+      await _translator!.finish(wait: _local == null ? const Duration(seconds: 2) : const Duration(seconds: 8));
+      if (_local != null && _translator!.incomplete) lastTranslationIncomplete = true;
       if (state.systemTranslation) await endSystemTranslation();
     }
     _translator = null;
+    _local?.dispose();
+    _local = null;
   }
 
   Future<void> _teardown() async {

@@ -110,6 +110,7 @@ class SummaryAction {
 /// Structured summary as returned by the model.
 class SummaryContent {
   SummaryContent({
+    this.markdown = '',
     this.title = '',
     this.tldr = '',
     this.points = const [],
@@ -118,6 +119,7 @@ class SummaryContent {
     this.openQuestions = const [],
   });
 
+  final String markdown;
   final String title;
   final String tldr;
   final List<SummaryPoint> points;
@@ -126,6 +128,7 @@ class SummaryContent {
   final List<String> openQuestions;
 
   Map<String, dynamic> toJson() => {
+    if (markdown.isNotEmpty) 'markdown': markdown,
     'title': title,
     'tldr': tldr,
     'points': points.map((p) => p.toJson()).toList(),
@@ -139,6 +142,7 @@ class SummaryContent {
         .map((e) => SummaryPoint.fromJson(e as Map<String, dynamic>))
         .toList();
     return SummaryContent(
+      markdown: j['markdown'] as String? ?? '',
       title: j['title'] as String? ?? '',
       tldr: j['tldr'] as String? ?? '',
       points: pts('points'),
@@ -154,6 +158,7 @@ class SummaryContent {
       SummaryContent.fromJson(jsonDecode(raw.isEmpty ? '{}' : raw) as Map<String, dynamic>);
 
   String toMarkdown({Iterable<SummaryAction>? currentActions, Map<String, String>? labels}) {
+    if (markdown.isNotEmpty) return markdown;
     final b = StringBuffer('# $title\n\n');
     if (tldr.isNotEmpty) b.writeln('> $tldr\n');
     void section(String h, Iterable<String> lines) {
