@@ -8,8 +8,7 @@ $setup = Get-Item "$windows\installer\MeetingSummary-Setup-x64.exe"
 $install = Join-Path $env:LOCALAPPDATA 'Programs\MeetingSummary'
 $registration = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\top.rayleighlin.MeetingSummary_is1'
 $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'MeetingSummary.lnk'
-$staging = Join-Path ([IO.Path]::GetTempPath()) 'meeting-summary-updates'
-foreach ($path in $registration, $install, $shortcut, $staging) {
+foreach ($path in $registration, $install, $shortcut) {
     if (Test-Path -LiteralPath $path) { throw "Expected a clean profile, found $path" }
 }
 
@@ -40,20 +39,17 @@ try {
     $mutex.Dispose()
 }
 
-$null = New-Item -ItemType Directory $staging
-$update = Join-Path $staging $setup.Name
-Copy-Item -LiteralPath $setup.FullName -Destination $update
-$sha = (Get-FileHash $update -Algorithm SHA256).Hash.ToLowerInvariant()
+$sha = (Get-FileHash -LiteralPath $setup.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
 $info = $setup.VersionInfo
 $name = "$($info.FileMajorPart).$($info.FileMinorPart).$($info.FileBuildPart)"
-& "$tests\Release\installer_test.exe" $update $sha $name $info.FilePrivatePart
+& "$tests\Release\installer_test.exe" $setup.FullName $sha $name $info.FilePrivatePart
 if ($LASTEXITCODE) { throw 'The native updater test failed.' }
 
 $deadline = [DateTime]::UtcNow.AddMinutes(2)
 do {
     Start-Sleep -Milliseconds 500
     $app = Get-Process meeting_summary -ErrorAction SilentlyContinue |
-        Where-Object { $_.Path -eq "$install\meeting_summary.exe" -and $_.MainWindowHandle }
+        Where-Object { $_.Path -eq "$install\meeting_summary.exe" -and $_.MainWindowHandle -ne [IntPtr]::Zero }
 } until ($app -or [DateTime]::UtcNow -gt $deadline)
 if (!$app) { throw 'Upgrade did not open the installed Flutter window.' }
 if (!$app.CloseMainWindow() -or !$app.WaitForExit(30000)) { throw 'The updated app did not close normally.' }
