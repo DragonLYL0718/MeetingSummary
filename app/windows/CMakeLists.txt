@@ -57,10 +57,13 @@ add_subdirectory("runner")
 # them to the application.
 include(flutter/generated_plugins.cmake)
 
-# The WebView plugin uses C++/WinRT. In C++17 it includes the experimental
-# coroutine header rejected by recent MSVC toolsets (STL1011).
+# The pinned WebView plugin relies on MSVC's C++17 template parsing. C++20
+# enables strict lookup and rejects its legacy headers (C4596/C3861/C2065).
+# Keep the C++/WinRT coroutine shim enabled only for this plugin until it
+# supports standard coroutines without the legacy MSVC extensions.
 if(MSVC AND TARGET flutter_inappwebview_windows_plugin)
-  target_compile_features(flutter_inappwebview_windows_plugin PRIVATE cxx_std_20)
+  target_compile_definitions(flutter_inappwebview_windows_plugin PRIVATE
+    _SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS)
   # Flutter copies the plugin DLL, but not its adjacent WebView2Loader.dll.
   set_property(TARGET flutter_inappwebview_windows_plugin
     PROPERTY VS_GLOBAL_WebView2LoaderPreference Static)
