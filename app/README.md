@@ -132,4 +132,26 @@ dart compile js -O4 tool/drift_worker.dart -o web/drift_worker.js
 | Android (JDK 21 in CI) | `flutter build apk --release` | `app/outputs/flutter-apk/app-release.apk` |
 | Web | `flutter build web --release` | `web/` |
 
-Pushes and pull requests run analysis, tests, and platform builds. Only pushes to `main` can publish. Once analysis, tests, and the web build pass, CI checks that the commit is still the tip of `main` and publishes the generated site to `web-dist` for Vercel.
+Pushes and pull requests run analysis, tests, and platform builds. Only pushes to `main` publish the generated site to `web-dist` for Vercel, after tests and the web build pass and CI verifies the current head. The macOS CI build sets `XCODE_XCCONFIG_FILE="$PWD/tool/macos-ci.xcconfig"` so Swift packages use the same minimum macOS version as Runner.
+
+### Android and Windows releases
+
+Use **Actions → Build → Run workflow** on `main` and enable **Publish the Android and Windows installers from main** only for an intentional release. Supply 1–8000 characters of plain-text release notes. Update both the three-part version and build number in `pubspec.yaml` first. Each part must fit in 16 bits. The workflow checks the previous release, signs both file hashes in one manifest, and publishes the tested commit as `vX.Y.Z`. It refuses a stale main revision. Normal pushes, pull requests and manual checks with publishing disabled never publish installers.
+
+Configure signing once, outside the checkout, and keep independent backups of both private keys. Restrict changes to `main` and release workflows to trusted maintainers.
+
+| GitHub setting | Value |
+| --- | --- |
+| Secret `ANDROID_KEYSTORE_BASE64` | Base64 of the Android release keystore as a single line |
+| Secrets `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` | Store password, signing alias and key password |
+| Variable `ANDROID_CERT_SHA256` | Lowercase SHA-256 certificate fingerprint without colons, verified against `apksigner verify --print-certs` |
+| Secret `MEETING_UPDATE_PRIVATE_KEY` | Base64 of a separate Ed25519 PKCS#8 DER private key |
+| Variable `MEETING_UPDATE_PUBLIC_KEY` | Base64 of the corresponding raw 32-byte public key |
+
+For local distribution builds set `MEETING_REQUIRE_RELEASE_SIGNING=true`, set `ANDROID_KEYSTORE_PATH` to the absolute path of the keystore and provide the three Android credentials above. Pass the same `--dart-define=MEETING_UPDATE_PUBLIC_KEY=...` to both Flutter build commands. An unconfigured build cannot authorize an update. Never ship a debug keystore or a private key with the app. This APK workflow is for direct distribution and uses Android's system package installer.
+
+On a Windows x64 builder with Visual Studio C++ tools and Inno Setup 6.3 or newer in the 6.x series, run `./tool/windows/build-installer.ps1` after the Flutter build. The output is `build/windows/installer/MeetingSummary-Setup-x64.exe`. The script includes the local CRT and verifies Microsoft's WebView2 bootstrapper. The installer has no Authenticode certificate by default. The CI-only [smoke test](tool/windows/test-installer.ps1) exercises the installer in a fresh Windows profile, including rejection cases, directory identity, relaunch and uninstall.
+
+The [release signer](tool/release.mjs) emits `updates.json` and `SHA256SUMS`. The [client](lib/updates/release.dart) looks up the latest stable GitHub release, verifies its signed metadata and fetches only a fixed asset for that tag. It checks the size and digest before [requesting installation](lib/state/app_updates.dart). Keep the same Android certificate, update key and Windows AppId across releases. Test a real upgrade with synthetic data on both platforms before broad distribution.
+
+Run `node --test tool/release.test.mjs` and `flutter test test/app_updates_test.dart test/app_updates_ui_test.dart` for local checks. They use temporary keys, simulated downloads, fake installer responses and in-memory data. They require no release credentials.

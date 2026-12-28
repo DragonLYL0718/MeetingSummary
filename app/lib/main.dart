@@ -9,12 +9,14 @@ import 'data/libraries.dart';
 import 'data/voice_store.dart';
 import 'l10n/l10n.dart';
 import 'settings/settings.dart';
+import 'state/app_updates.dart';
 import 'state/services.dart';
 import 'state/summary_sharing.dart';
 import 'state/sync.dart';
 import 'state/ui_language.dart';
 import 'state/voice_authority.dart';
 import 'sync/firebase_auth.dart';
+import 'ui/app_updates.dart';
 import 'ui/ios_recording.dart';
 import 'ui/shell.dart';
 import 'ui/theme.dart';
@@ -261,7 +263,8 @@ class _MeetingSummaryAppState extends ConsumerState<MeetingSummaryApp> {
     ref.watch(uiLangProvider.select((s) => s.lang.code));
     final base = L10n.code.split('-').first;
     final locale = Locale(kMaterialSupportedLanguages.contains(base) ? base : 'en');
-    return MaterialApp(
+    final updates = ref.watch(updatesSupportedProvider);
+    final app = MaterialApp(
       title: 'MeetingSummary',
       debugShowCheckedModeBanner: false,
       theme: buildTheme(Brightness.light),
@@ -294,7 +297,53 @@ class _MeetingSummaryAppState extends ConsumerState<MeetingSummaryApp> {
               },
               child: const Shell(),
             )
-          : const Shell(),
+          : updates ? const _UpdateReminder() : const Shell(),
+    );
+    if (!updates) return app;
+    // Block new interactions during native verification and installer handoff.
+    return AbsorbPointer(
+      absorbing: ref.watch(appUpdatesProvider.select((s) => s.phase == UpdatePhase.installing)),
+      child: app,
     );
   }
+}
+
+class _UpdateReminder extends ConsumerStatefulWidget {
+  const _UpdateReminder();
+
+  @override
+  ConsumerState<_UpdateReminder> createState() => _UpdateReminderState();
+}
+
+class _UpdateReminderState extends ConsumerState<_UpdateReminder> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted || !await ref.read(appUpdatesProvider.notifier).remindIfDue()) return;
+      if (!mounted || ModalRoute.of(context)?.isCurrent != true ||
+          ref.read(sectionProvider).kind != SectionKind.home ||
+          ref.read(contentNavKeyProvider).currentState?.canPop() == true) {
+        return;
+      }
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => Dialog(
+          backgroundColor: Colors.transparent,
+          insetPadding: const EdgeInsets.all(20),
+          constraints: const BoxConstraints(maxWidth: 500),
+          child: Consumer(builder: (context, ref, _) {
+            final phase = ref.watch(appUpdatesProvider.select((s) => s.phase));
+            return PopScope(
+              canPop: phase != UpdatePhase.downloading && phase != UpdatePhase.installing,
+              child: SingleChildScrollView(child: AppUpdatesCard(onLater: () => Navigator.of(ctx).pop())),
+            );
+          }),
+        ),
+      );
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => const Shell();
 }

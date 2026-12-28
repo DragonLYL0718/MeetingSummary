@@ -1,0 +1,3 @@
+// Match Runner's deployment target for Swift packages. The WebView plugin's
+// 10.14 target conflicts with its macOS 10.15 authentication delegate.
+MACOSX_DEPLOYMENT_TARGET = 12.0

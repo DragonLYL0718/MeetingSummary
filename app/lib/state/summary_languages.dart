@@ -30,6 +30,7 @@ class SummaryLanguages {
   SummaryLanguages(this.ref);
   final Ref ref;
   final _requests = <(String, String), Future<SummaryVersion>>{};
+  bool get busy => _requests.isNotEmpty;
 
   /// Only a user-initiated sync may refresh a saved version. Link management
   /// also passes create: false, even when a row has not arrived from sync yet.

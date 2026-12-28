@@ -2,7 +2,7 @@
 
 Record or import a meeting, follow the transcript as people speak, and turn one or more recordings into a summary with decisions, timestamps, and to-dos. Each project can keep its own vocabulary, speaker names, and notes for the next meeting.
 
-[Open the web app](https://meeting.rayleigh-lin.top) · [Download builds](https://github.com/DragonLYL0718/MeetingSummary/actions/workflows/build.yml?query=branch%3Amain) · [Developer guide](app/README.md) · [MIT license](LICENSE)
+[Open the web app](https://meeting.rayleigh-lin.top) · [Releases](https://github.com/DragonLYL0718/MeetingSummary/releases) · [Developer guide](app/README.md) · [MIT license](LICENSE)
 
 ## Record your first meeting
 
@@ -17,13 +17,23 @@ In **Settings → Models and API key**, each step has an optional **Fallback** m
 
 ## Platforms and downloads
 
-Open a successful [Build run on main](https://github.com/DragonLYL0718/MeetingSummary/actions/workflows/build.yml?query=branch%3Amain) and download the artifact for your platform. These are development builds.
+The [Releases page](https://github.com/DragonLYL0718/MeetingSummary/releases) lists public installers when available. For Android, download `MeetingSummary.apk` and follow the system prompts. For Windows x64, run `MeetingSummary-Setup-x64.exe`. It installs for your user account and may need internet access to install Microsoft Edge WebView2. Windows can show a publisher warning for unsigned installers. Check the download source and the release checksums before running an installer.
+
+On Android and Windows, go to **Settings → Software updates → Check for updates**. Review the release notes and file size, then choose **Download and install** or **Update later**. You can cancel an active download. If recording or processing is still active, finish it before choosing **Install update**. Android may ask you to allow installs from MeetingSummary and confirm the upgrade. Windows closes the app, updates it in place and reopens it.
+
+Automatic checks run at startup at most once a day after a successful check. You can turn them off on each device and still check manually. Checks contact GitHub without sending meeting content or account credentials. Downloads start only when you choose them.
+
+**Moving from a development build** — Android requires a compatible signing certificate for an in-place upgrade. Save irreplaceable recordings and unsynced changes before removing an older build. Routine sync excludes audio. Switching from the Windows portable folder to the installer can require voiceprint authorization again.
+
+### Development builds
+
+Open a successful [Build run on main](https://github.com/DragonLYL0718/MeetingSummary/actions/workflows/build.yml?query=branch%3Amain) and download the artifact for your platform. GitHub requires sign-in for these temporary downloads.
 
 | Platform | Artifact | Installation and audio capture |
 | --- | --- | --- |
 | macOS | `MeetingSummary-macos` | Extract `MeetingSummary.app` from the included ZIP. The build is not notarized. System audio requires macOS 13 or later. Grant **Screen & System Audio Recording** access and restart the app. |
-| Windows | `MeetingSummary-windows` | Extract the entire folder and run `meeting_summary.exe`. System audio follows the default playback device. |
-| Android | `MeetingSummary-android` | Install `app-release.apk`. It uses a debug signing key. Android captures microphone audio only and shows a notification while recording with the screen locked. |
+| Windows | `MeetingSummary-windows-setup` or `MeetingSummary-windows` | Run the setup executable or extract the entire portable folder and run `meeting_summary.exe`. System audio follows the default playback device. |
+| Android | `MeetingSummary-android` | Install `app-release.apk`. Ordinary CI builds use a debug signing key. Android captures microphone audio only and shows a notification while recording with the screen locked. |
 | iPhone and iPad | [Build with Xcode](app/README.md#ios-development) | Requires iOS or iPadOS 15 or later. CI checks an unsigned build. Installation on a device requires signing. |
 | Web | `MeetingSummary-web` | Use the [hosted app](https://meeting.rayleigh-lin.top) or serve the extracted files over HTTPS. The browser captures microphone audio only. |
 

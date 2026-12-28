@@ -12,10 +12,12 @@ import '../../core/lang.dart';
 import '../../l10n/l10n.dart';
 import '../../local/packs.dart';
 import '../../settings/settings.dart';
+import '../../state/app_updates.dart';
 import '../../state/sync.dart';
 import '../../state/ui_language.dart';
 import '../../sync/firestore_rules.dart';
 import '../../sync/google_sign_in.dart';
+import '../app_updates.dart';
 import '../common.dart';
 import '../device_login_dialogs.dart';
 import '../firestore_rules_status.dart';
@@ -540,6 +542,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             onChanged: (v) => _n.update((a) => a.copyWith(themeMode: v)),
           ),
         ]),
+        if (ref.watch(updatesSupportedProvider))
+          const Padding(padding: EdgeInsets.only(bottom: 20), child: AppUpdatesCard()),
         Text('MeetingSummary · MIT · github.com/DragonLYL0718/MeetingSummary', style: TStyle.caption(context), textAlign: TextAlign.center),
       ]),
     );

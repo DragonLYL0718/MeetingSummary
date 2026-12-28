@@ -4,6 +4,15 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+// Only the distribution job opts into signing. Never fall back to a debug
+// certificate when that job is missing a secret.
+val requireReleaseSigning = providers.environmentVariable("MEETING_REQUIRE_RELEASE_SIGNING")
+    .orElse("false").get().toBooleanStrict()
+
+fun signingValue(name: String): String =
+    providers.environmentVariable(name).orNull?.takeIf { it.isNotBlank() }
+        ?: error("Missing $name for Android release signing")
+
 android {
     namespace = "top.rayleighlin.meeting_summary"
     compileSdk = flutter.compileSdkVersion
@@ -15,7 +24,6 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = "top.rayleighlin.meeting_summary"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
@@ -29,13 +37,27 @@ android {
         versionName = flutter.versionName
     }
 
-    buildTypes {
-        release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+    if (requireReleaseSigning) {
+        signingConfigs.create("distribution") {
+            storeFile = file(signingValue("ANDROID_KEYSTORE_PATH")).also {
+                require(it.isFile) { "Android release keystore not found" }
+            }
+            storePassword = signingValue("ANDROID_KEYSTORE_PASSWORD")
+            keyAlias = signingValue("ANDROID_KEY_ALIAS")
+            keyPassword = signingValue("ANDROID_KEY_PASSWORD")
         }
     }
+
+    buildTypes {
+        release {
+            signingConfig = signingConfigs.getByName(if (requireReleaseSigning) "distribution" else "debug")
+        }
+    }
+}
+
+dependencies {
+    implementation("androidx.core:core:1.17.0")
+    testImplementation("junit:junit:4.13.2")
 }
 
 kotlin {

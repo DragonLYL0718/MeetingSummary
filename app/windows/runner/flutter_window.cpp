@@ -6,6 +6,53 @@
 #include <flutter/standard_method_codec.h>
 
 #include "flutter/generated_plugin_registrant.h"
+#include "updates.h"
+
+namespace {
+
+using flutter::EncodableMap;
+using flutter::EncodableValue;
+
+void RegisterUpdates(flutter::BinaryMessenger* messenger) {
+  flutter::MethodChannel<EncodableValue>(
+      messenger, "meeting_summary/updates", &flutter::StandardMethodCodec::GetInstance())
+      .SetMethodCallHandler([](const auto& call, auto result) {
+        if (call.method_name() == "currentVersion") {
+          result->Success(EncodableValue(EncodableMap{
+              {EncodableValue("version"), EncodableValue(updates::CurrentVersion())},
+              {EncodableValue("build"), EncodableValue(FLUTTER_VERSION_BUILD)},
+          }));
+          return;
+        }
+        if (call.method_name() != "install") {
+          result->NotImplemented();
+          return;
+        }
+        const auto* args = std::get_if<EncodableMap>(call.arguments());
+        const auto field = [args](const char* key) -> const EncodableValue* {
+          if (!args) return nullptr;
+          auto it = args->find(EncodableValue(key));
+          return it == args->end() ? nullptr : &it->second;
+        };
+        const auto* path = std::get_if<std::string>(field("path"));
+        const auto* digest = std::get_if<std::string>(field("sha256"));
+        const auto* version = std::get_if<std::string>(field("version"));
+        const auto* number = field("build");
+        const auto build = number ? number->TryGetLongValue() : std::nullopt;
+        if (!path || !digest || !version || !build) {
+          result->Error("invalid_update", "Invalid installer arguments");
+          return;
+        }
+        const auto error = updates::StartInstaller(*path, *digest, *version, *build);
+        if (error.empty()) {
+          result->Success(EncodableValue("started"));
+        } else {
+          result->Error("install_failed", error);
+        }
+      });
+}
+
+}  // namespace
 
 FlutterWindow::FlutterWindow(const flutter::DartProject& project)
     : project_(project) {}
@@ -28,6 +75,7 @@ bool FlutterWindow::OnCreate() {
     return false;
   }
   RegisterPlugins(flutter_controller_->engine());
+  RegisterUpdates(flutter_controller_->engine()->messenger());
   flutter::MethodChannel<flutter::EncodableValue>(
       flutter_controller_->engine()->messenger(), "meeting_summary/model_storage",
       &flutter::StandardMethodCodec::GetInstance())
